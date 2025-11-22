@@ -1,14 +1,16 @@
 """
-TUSAŞ/Boeing Digital Cockpit Main Window - Phase 9.5
+TUSAŞ/Boeing Digital Cockpit Main Window - Phase 9.6
 Configuration Studio with Hybrid Control System.
 
-Major Update: Tabbed interface with Auto/Manual panel configuration.
+Phase 9.6 Updates:
+- Added Disorientation Rule checkbox
+- Fixed GUI vertical resizing issues
 """
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGroupBox,
     QLabel, QSpinBox, QCheckBox, QPushButton, QTextEdit, QProgressBar,
     QMessageBox, QSplitter, QFrame, QComboBox, QTabWidget, QRadioButton,
-    QButtonGroup, QSlider, QDoubleSpinBox
+    QButtonGroup, QSlider, QDoubleSpinBox, QSizePolicy
 )
 from PySide6.QtCore import Qt, Slot
 from PySide6.QtGui import QFont
@@ -55,7 +57,7 @@ class MatplotlibCanvas(FigureCanvasQTAgg):
 
 
 # ============================================================================
-# MAIN WINDOW CLASS - PHASE 9.5 CONFIGURATION STUDIO
+# MAIN WINDOW CLASS - PHASE 9.6 CONFIGURATION STUDIO
 # ============================================================================
 
 class MainWindow(QMainWindow):
@@ -78,6 +80,10 @@ class MainWindow(QMainWindow):
         ├───────────────┴─────────────────────────────────────────┤
         │  PROGRESS BAR (Status)                                  │
         └─────────────────────────────────────────────────────────┘
+
+    Phase 9.6 Updates:
+    - Disorientation Rule checkbox added
+    - Improved vertical resizing behavior
     """
 
     def __init__(self):
@@ -99,7 +105,9 @@ class MainWindow(QMainWindow):
     def _init_ui(self):
         """Initialize the user interface."""
         self.setWindowTitle(tr('WINDOW_TITLE'))
-        self.setGeometry(100, 50, 1600, 1000)
+        # Phase 9.6: Smaller minimum size for better resizing
+        self.setGeometry(100, 50, 1400, 800)
+        self.setMinimumSize(1000, 700)
 
         # Central widget container
         central_widget = QWidget()
@@ -180,7 +188,7 @@ class MainWindow(QMainWindow):
         layout.addStretch()
 
         # Subtitle
-        subtitle = QLabel("Configuration Studio v9.5")
+        subtitle = QLabel("Configuration Studio v9.6")
         subtitle_font = QFont()
         subtitle_font.setPointSize(10)
         subtitle.setFont(subtitle_font)
@@ -212,7 +220,7 @@ class MainWindow(QMainWindow):
 
 
     # ========================================================================
-    # CONFIGURATION STUDIO (NEW TABBED INTERFACE)
+    # CONFIGURATION STUDIO (TABBED INTERFACE)
     # ========================================================================
 
     def _create_config_studio(self) -> QWidget:
@@ -293,6 +301,12 @@ class MainWindow(QMainWindow):
         self.check_damtol = QCheckBox(tr('LBL_DAMTOL'))
         self.check_damtol.setChecked(True)
         rules_layout.addWidget(self.check_damtol)
+
+        # Phase 9.6: NEW - Disorientation Rule checkbox
+        self.check_disorientation = QCheckBox("Disorientation Rule (< 45°)")
+        self.check_disorientation.setChecked(True)
+        self.check_disorientation.setToolTip("Limits angle jump between adjacent plies to 45°")
+        rules_layout.addWidget(self.check_disorientation)
 
         # Contiguity
         contiguity_row = QHBoxLayout()
@@ -510,7 +524,7 @@ class MainWindow(QMainWindow):
 
 
     # ========================================================================
-    # VISUALIZATION AREA (Same as Phase 9)
+    # VISUALIZATION AREA (Phase 9.6: Fixed Resizing)
     # ========================================================================
 
     def _create_visualization_area(self) -> QWidget:
@@ -520,6 +534,9 @@ class MainWindow(QMainWindow):
         layout.setSpacing(8)
 
         splitter = QSplitter(Qt.Vertical)
+        # Phase 9.6: Allow collapsing of splitter sections
+        splitter.setCollapsible(0, False)
+        splitter.setCollapsible(1, False)
 
         # Top: Canvas
         canvas_container = self._create_canvas_container()
@@ -545,6 +562,9 @@ class MainWindow(QMainWindow):
         layout.addWidget(title)
 
         self.canvas = MatplotlibCanvas(self, width=8, height=5, dpi=100)
+        # Phase 9.6: Allow canvas to shrink vertically
+        self.canvas.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.canvas.setMinimumSize(100, 100)
         layout.addWidget(self.canvas)
 
         return container
@@ -561,6 +581,9 @@ class MainWindow(QMainWindow):
 
         self.log_text = QTextEdit()
         self.log_text.setReadOnly(True)
+        # Phase 9.6: Allow log console to shrink vertically
+        self.log_text.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.log_text.setMinimumHeight(50)
         layout.addWidget(self.log_text)
 
         return container
@@ -649,11 +672,13 @@ class MainWindow(QMainWindow):
             -45: self.spin_m45.value()
         }
 
+        # Phase 9.6: Include disorientation_rule in config
         rule_config = RuleConfig(
             symmetry_enforced=self.check_symmetry.isChecked(),
             balance_enforced=self.check_balance.isChecked(),
             ten_percent_rule=self.check_ten_percent.isChecked(),
             damtol_rule=self.check_damtol.isChecked(),
+            disorientation_rule=self.check_disorientation.isChecked(),
             max_contiguity=self.spin_contiguity.value()
         )
 

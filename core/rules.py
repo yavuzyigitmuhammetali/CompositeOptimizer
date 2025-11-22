@@ -7,11 +7,14 @@ class RuleConfig:
     """
     Configuration object for the composite design rules.
     This allows the UI/User to toggle constraints on or off.
+
+    Phase 9.6 Update: Added disorientation_rule flag.
     """
     symmetry_enforced: bool = True
     balance_enforced: bool = True
     ten_percent_rule: bool = True
     damtol_rule: bool = True  # Outer plies cannot be 0 degree
+    disorientation_rule: bool = True  # Max 45° angle jump between adjacent plies
     max_contiguity: int = 3   # Max consecutive plies of same angle
     min_percentage: float = 0.10
 

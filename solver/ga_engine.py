@@ -1,6 +1,6 @@
 """
-Genetic Algorithm Engine - Phase 9.5 Bug Fix.
-Now respects symmetry_enforced flag throughout the GA lifecycle.
+Genetic Algorithm Engine - Phase 9.6 Update.
+Now respects all rule flags including disorientation_rule.
 """
 import numpy as np
 import random
@@ -9,7 +9,11 @@ from copy import deepcopy
 from core.rules import RuleConfig
 from core.dna import PLY_0, PLY_90, PLY_45, PLY_M45
 from solver.construct import StackBuilder
-from solver.repair import repair_contiguity_lamarckian, repair_damtol_lamarckian
+from solver.repair import (
+    repair_contiguity_lamarckian,
+    repair_damtol_lamarckian,
+    repair_disorientation_lamarckian
+)
 
 
 class GeneticOptimizer:
@@ -21,6 +25,9 @@ class GeneticOptimizer:
       * Population initialization
       * Crossover operations
       * Mutation operations
+
+    Phase 9.6 Update:
+    - Added disorientation_rule support
     """
 
     def __init__(self, target_counts: Dict[int, int], config: RuleConfig, pop_size=100, mutation_rate=0.1):
@@ -39,6 +46,7 @@ class GeneticOptimizer:
         Generates initial population using Smart Seeds.
 
         Phase 9.5 Fix: Passes symmetry_enforced flag to StackBuilder!
+        Phase 9.6 Update: Applies disorientation repair if enabled.
         """
         self.population = []
         for _ in range(self.pop_size):
@@ -48,11 +56,13 @@ class GeneticOptimizer:
                 symmetry_enforced=self.config.symmetry_enforced
             )
 
-            # Apply repair to ensure Contiguity constraints are met from start
+            # Apply repairs to ensure constraints are met from start
             if self.config.max_contiguity > 0:
                 ind = repair_contiguity_lamarckian(ind, self.config.max_contiguity)
             if self.config.damtol_rule:
                 ind = repair_damtol_lamarckian(ind)
+            if self.config.disorientation_rule:
+                ind = repair_disorientation_lamarckian(ind)
 
             self.population.append(ind)
 
@@ -85,7 +95,11 @@ class GeneticOptimizer:
         return 1.0 / (1.0 + error)
 
     def evolve(self, generations=50):
-        """Runs the GA loop."""
+        """
+        Runs the GA loop.
+
+        Phase 9.6 Update: Applies disorientation repair conditionally.
+        """
         for gen in range(generations):
             # 1. Evaluate
             fitness_scores = [self.calculate_fitness(ind) for ind in self.population]
@@ -107,6 +121,8 @@ class GeneticOptimizer:
                     child = repair_contiguity_lamarckian(child, self.config.max_contiguity)
                 if self.config.damtol_rule:
                     child = repair_damtol_lamarckian(child)
+                if self.config.disorientation_rule:
+                    child = repair_disorientation_lamarckian(child)
 
                 new_pop.append(child)
 
