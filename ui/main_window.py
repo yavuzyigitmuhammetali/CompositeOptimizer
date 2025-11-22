@@ -209,7 +209,12 @@ class MainWindow(QMainWindow):
     # ========================================================================
 
     def _create_config_studio(self) -> QWidget:
-        """Create the Configuration Studio with SCROLLABLE tabbed interface."""
+        """
+        Create the Configuration Studio with SCROLLABLE tab content.
+
+        Phase 9.7: Only tab content scrolls, not the entire studio.
+        Title, tabs, and buttons always visible.
+        """
         # Outer container (fixed width)
         studio_container = QWidget()
         studio_container.setMaximumWidth(450)
@@ -218,11 +223,50 @@ class MainWindow(QMainWindow):
         container_layout.setContentsMargins(0, 0, 0, 0)
         container_layout.setSpacing(0)
 
-        # Title (outside scroll area)
+        # Title (always visible)
         self.studio_title = QLabel()
         self.studio_title.setProperty('class', 'section-header')
         self.studio_title.setStyleSheet("padding: 4px; margin-bottom: 4px;")
         container_layout.addWidget(self.studio_title)
+
+        # Tab Widget (always visible, but content scrolls)
+        self.config_tabs = QTabWidget()
+        self.config_tabs.addTab(self._create_global_settings_tab(), "")  # Text set later
+        self.config_tabs.addTab(self._create_panel_config_tab(), "")  # Text set later
+        container_layout.addWidget(self.config_tabs)
+
+        # Action Buttons (always visible)
+        buttons_container = QWidget()
+        buttons_layout = QVBoxLayout(buttons_container)
+        buttons_layout.setContentsMargins(4, 4, 4, 4)
+        buttons_layout.setSpacing(6)
+
+        self.btn_start = QPushButton()
+        self.btn_start.setProperty('class', 'launch')
+        self.btn_start.clicked.connect(self._on_start_clicked)
+        buttons_layout.addWidget(self.btn_start)
+
+        self.btn_stop = QPushButton()
+        self.btn_stop.setProperty('class', 'stop')
+        self.btn_stop.setEnabled(False)
+        self.btn_stop.clicked.connect(self._on_stop_clicked)
+        buttons_layout.addWidget(self.btn_stop)
+
+        container_layout.addWidget(buttons_container)
+
+        return studio_container
+
+    def _create_global_settings_tab(self) -> QWidget:
+        """
+        Tab 1: Global Settings (GA + Rules) - COMPACT with SCROLLABLE content.
+
+        Phase 9.7: Only the content area scrolls, tab itself stays fixed.
+        """
+        # Tab container
+        tab = QWidget()
+        tab_layout = QVBoxLayout(tab)
+        tab_layout.setContentsMargins(0, 0, 0, 0)
+        tab_layout.setSpacing(0)
 
         # Scrollable content area
         scroll_area = QScrollArea()
@@ -231,41 +275,9 @@ class MainWindow(QMainWindow):
         scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         scroll_area.setFrameShape(QFrame.NoFrame)
 
-        # Content widget inside scroll area
-        scroll_content = QWidget()
-        scroll_layout = QVBoxLayout(scroll_content)
-        scroll_layout.setContentsMargins(4, 4, 4, 4)
-        scroll_layout.setSpacing(6)
-
-        # Tab Widget (inside scroll area)
-        self.config_tabs = QTabWidget()
-        self.config_tabs.addTab(self._create_global_settings_tab(), "")  # Text set later
-        self.config_tabs.addTab(self._create_panel_config_tab(), "")  # Text set later
-        scroll_layout.addWidget(self.config_tabs)
-
-        scroll_layout.addStretch()
-
-        # Action Buttons (inside scroll area)
-        self.btn_start = QPushButton()
-        self.btn_start.setProperty('class', 'launch')
-        self.btn_start.clicked.connect(self._on_start_clicked)
-        scroll_layout.addWidget(self.btn_start)
-
-        self.btn_stop = QPushButton()
-        self.btn_stop.setProperty('class', 'stop')
-        self.btn_stop.setEnabled(False)
-        self.btn_stop.clicked.connect(self._on_stop_clicked)
-        scroll_layout.addWidget(self.btn_stop)
-
-        scroll_area.setWidget(scroll_content)
-        container_layout.addWidget(scroll_area)
-
-        return studio_container
-
-    def _create_global_settings_tab(self) -> QWidget:
-        """Tab 1: Global Settings (GA + Rules) - COMPACT."""
-        tab = QWidget()
-        layout = QVBoxLayout(tab)
+        # Content widget
+        content = QWidget()
+        layout = QVBoxLayout(content)
         layout.setSpacing(6)
         layout.setContentsMargins(4, 4, 4, 4)
 
@@ -364,12 +376,34 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.ga_group)
 
         layout.addStretch()
+
+        scroll_area.setWidget(content)
+        tab_layout.addWidget(scroll_area)
+
         return tab
 
     def _create_panel_config_tab(self) -> QWidget:
-        """Tab 2: Panel Configuration (Auto vs Manual) - COMPACT."""
+        """
+        Tab 2: Panel Configuration (Auto vs Manual) - COMPACT with SCROLLABLE content.
+
+        Phase 9.7: Only the content area scrolls, tab itself stays fixed.
+        """
+        # Tab container
         tab = QWidget()
-        layout = QVBoxLayout(tab)
+        tab_layout = QVBoxLayout(tab)
+        tab_layout.setContentsMargins(0, 0, 0, 0)
+        tab_layout.setSpacing(0)
+
+        # Scrollable content area
+        scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll_area.setFrameShape(QFrame.NoFrame)
+
+        # Content widget
+        content = QWidget()
+        layout = QVBoxLayout(content)
         layout.setSpacing(6)
         layout.setContentsMargins(4, 4, 4, 4)
 
@@ -403,6 +437,10 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.manual_settings_widget)
 
         layout.addStretch()
+
+        scroll_area.setWidget(content)
+        tab_layout.addWidget(scroll_area)
+
         return tab
 
     def _create_auto_settings(self) -> QWidget:
