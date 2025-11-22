@@ -1,22 +1,28 @@
 """
 Background Worker Thread for Optimization.
 Prevents GUI freezing during long-running computations.
+
+Phase 9.5 Update: Hybrid Control Support
+- Auto Mode: Progressive taper with automatic drop calculation
+- Manual Mode: Explicit panel definitions with custom drop strategy
 """
 from PySide6.QtCore import QThread, Signal
-from typing import Dict
+from typing import Dict, Optional
 import sys
 from io import StringIO
 
 from core.rules import RuleConfig, InputValidator
 from core.sst import SST
 from solver.ga_engine import GeneticOptimizer
-from solver.drop_manager import DropManager
+from solver.drop_manager import DropManager, generate_progressive_targets
 
 
 class OptimizationWorker(QThread):
     """
     QThread worker that runs the optimization in the background.
     Emits signals to update the GUI with progress and results.
+
+    Phase 9.5: Supports Auto and Manual panel configuration modes.
     """
 
     # Signals
@@ -25,17 +31,32 @@ class OptimizationWorker(QThread):
     log_message = Signal(str)  # Log text
     error_occurred = Signal(str)  # Error message
 
-    def __init__(self, target_counts: Dict[int, int], rule_config: RuleConfig,
-                 num_panels: int = 5, generations: int = 100, pop_size: int = 100):
+    def __init__(
+        self,
+        target_counts: Dict[int, int],
+        rule_config: RuleConfig,
+        num_panels: int = 5,
+        generations: int = 100,
+        pop_size: int = 100,
+        panel_definitions: Optional[Dict[int, Dict[int, int]]] = None,
+        drop_strategy: str = "balanced",
+        taper_factor: float = 0.5
+    ):
         """
         Initialize the optimization worker.
 
         Args:
-            target_counts: Dictionary {0: count, 90: count, 45: count, -45: count}
+            target_counts: Master laminate ply counts {0: n, 90: n, 45: n, -45: n}
             rule_config: RuleConfig object with constraint settings
-            num_panels: Number of panels in the SST (default 5)
-            generations: Number of GA generations (default 100)
-            pop_size: Population size for GA (default 100)
+            num_panels: Number of panels in the SST
+            generations: Number of GA generations
+            pop_size: Population size for GA
+
+            Phase 9.5 Parameters:
+            panel_definitions: Optional explicit panel configs {panel_idx: {0: n, 90: n, ...}}
+                             If None, uses Auto Mode with progressive taper
+            drop_strategy: "balanced" | "drop_90_first" | "drop_0_first" | "outer_first"
+            taper_factor: For auto mode, how much to taper (0.0 - 1.0)
         """
         super().__init__()
         self.target_counts = target_counts
@@ -43,6 +64,9 @@ class OptimizationWorker(QThread):
         self.num_panels = num_panels
         self.generations = generations
         self.pop_size = pop_size
+        self.panel_definitions = panel_definitions  # NEW: Manual mode
+        self.drop_strategy = drop_strategy  # NEW: Drop strategy
+        self.taper_factor = taper_factor  # NEW: Auto taper factor
         self._is_running = True
 
     def run(self):
@@ -156,21 +180,42 @@ class OptimizationWorker(QThread):
             sst = SST(num_panels=self.num_panels, guide_ply_count=total_plies)
             sst.guide_stack = best_stack
 
-            # Step 4: Generate Drop Patterns
-            self.log_message.emit("Generating optimized drop patterns...")
+            # Step 4: Generate Drop Patterns (Phase 9.5: Hybrid Mode)
+            if self.panel_definitions is not None:
+                # MANUAL MODE: Use explicit panel definitions
+                self.log_message.emit("Using MANUAL panel definitions...")
+                self.log_message.emit(f"Drop Strategy: {self.drop_strategy}")
+                for p_idx, counts in self.panel_definitions.items():
+                    self.log_message.emit(f"  Panel {p_idx}: {counts}")
 
-            # Create progressive drop pattern (each panel has fewer plies)
-            panel_targets = {}
-            for i in range(self.num_panels):
-                # Linear taper: First panel has all plies, last has 50%
-                factor = 1.0 - (i / self.num_panels) * 0.5
-                panel_targets[i] = int(total_plies * factor)
+                sst = DropManager.optimize_sst_drops(
+                    sst,
+                    explicit_targets=self.panel_definitions,
+                    drop_strategy=self.drop_strategy
+                )
 
-            self.log_message.emit(f"Panel targets: {panel_targets}")
+                self.log_message.emit("✓ Explicit drop patterns applied!")
 
-            sst = DropManager.optimize_sst_drops(sst, panel_targets)
+            else:
+                # AUTO MODE: Use progressive taper
+                self.log_message.emit("Using AUTO-TAPER mode...")
+                self.log_message.emit(f"Taper Factor: {self.taper_factor}")
 
-            self.log_message.emit("✓ Drop patterns optimized!")
+                # Generate progressive targets
+                panel_targets = generate_progressive_targets(
+                    total_plies,
+                    self.num_panels,
+                    self.taper_factor
+                )
+
+                self.log_message.emit(f"Generated panel targets: {panel_targets}")
+
+                sst = DropManager.optimize_sst_drops(
+                    sst,
+                    panel_targets=panel_targets
+                )
+
+                self.log_message.emit("✓ Auto-taper patterns optimized!")
             self.log_message.emit("")
             self.log_message.emit("=" * 60)
             self.log_message.emit("OPTIMIZATION COMPLETE - SST READY!")

@@ -1,13 +1,14 @@
 """
-TUSAŞ/Boeing Digital Cockpit Main Window.
-Aerospace-grade professional interface with internationalization support.
+TUSAŞ/Boeing Digital Cockpit Main Window - Phase 9.5
+Configuration Studio with Hybrid Control System.
 
-Phase 9: Professional GUI with Digital Cockpit Aesthetic
+Major Update: Tabbed interface with Auto/Manual panel configuration.
 """
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGroupBox,
     QLabel, QSpinBox, QCheckBox, QPushButton, QTextEdit, QProgressBar,
-    QMessageBox, QSplitter, QFrame, QComboBox
+    QMessageBox, QSplitter, QFrame, QComboBox, QTabWidget, QRadioButton,
+    QButtonGroup, QSlider, QDoubleSpinBox
 )
 from PySide6.QtCore import Qt, Slot
 from PySide6.QtGui import QFont
@@ -34,14 +35,11 @@ class MatplotlibCanvas(FigureCanvasQTAgg):
     """Embedded Matplotlib Figure with dark aerospace theme."""
 
     def __init__(self, parent=None, width=8, height=6, dpi=100):
-        # Configure matplotlib for dark theme
         self.fig = Figure(figsize=(width, height), dpi=dpi, facecolor=DEEP_SPACE)
         self.axes = self.fig.add_subplot(111)
         self.axes.set_facecolor(DEEP_SPACE)
         super().__init__(self.fig)
         self.setParent(parent)
-
-        # Initial placeholder
         self._show_placeholder(tr('PLACEHOLDER_VIS'))
 
     def _show_placeholder(self, text: str, color: str = TEXT_MUTED):
@@ -57,22 +55,26 @@ class MatplotlibCanvas(FigureCanvasQTAgg):
 
 
 # ============================================================================
-# MAIN WINDOW CLASS
+# MAIN WINDOW CLASS - PHASE 9.5 CONFIGURATION STUDIO
 # ============================================================================
 
 class MainWindow(QMainWindow):
     """
-    Main Application Window - Digital Cockpit Interface.
+    Main Application Window - Configuration Studio Interface.
 
-    Layout Architecture:
+    Phase 9.5 Architecture:
         ┌─────────────────────────────────────────────────────────┐
         │  HEADER BAR (TUSAŞ/Boeing + Language Selector)          │
         ├───────────────┬─────────────────────────────────────────┤
         │               │                                         │
-        │   CONTROL     │      VISUALIZATION AREA (HUD)           │
-        │   PANEL       │      - Matplotlib Canvas                │
-        │   (Settings)  │      - Log Console                      │
+        │  [TAB 1]      │      VISUALIZATION AREA (HUD)           │
+        │  Global       │      - Matplotlib Canvas                │
+        │  Settings     │      - Log Console                      │
         │               │                                         │
+        │  [TAB 2]      │                                         │
+        │  Panel        │                                         │
+        │  Config       │                                         │
+        │  (Auto/Manual)│                                         │
         ├───────────────┴─────────────────────────────────────────┤
         │  PROGRESS BAR (Status)                                  │
         └─────────────────────────────────────────────────────────┘
@@ -83,6 +85,10 @@ class MainWindow(QMainWindow):
         self.worker = None
         self.current_sst = None
         self.lang_manager = LanguageManager()
+
+        # Phase 9.5: Panel definitions storage (for manual mode)
+        self.panel_definitions = {}  # {panel_idx: {0: n, 90: n, 45: n, -45: n}}
+        self.current_panel_idx = 0
 
         # Apply aerospace theme
         self.setStyleSheet(get_stylesheet())
@@ -106,14 +112,14 @@ class MainWindow(QMainWindow):
         header = self._create_header()
         main_layout.addWidget(header)
 
-        # Main Content (Sidebar + Content Area)
+        # Main Content (Config Studio + Visualization)
         content_layout = QHBoxLayout()
         content_layout.setContentsMargins(8, 8, 8, 8)
         content_layout.setSpacing(8)
 
-        # Left: Control Panel
-        sidebar = self._create_control_panel()
-        content_layout.addWidget(sidebar, stretch=1)
+        # Left: Configuration Studio (Tabbed)
+        config_studio = self._create_config_studio()
+        content_layout.addWidget(config_studio, stretch=1)
 
         # Right: Visualization + Logs
         viz_area = self._create_visualization_area()
@@ -135,7 +141,7 @@ class MainWindow(QMainWindow):
 
 
     # ========================================================================
-    # HEADER BAR
+    # HEADER BAR (Same as Phase 9)
     # ========================================================================
 
     def _create_header(self) -> QWidget:
@@ -174,7 +180,7 @@ class MainWindow(QMainWindow):
         layout.addStretch()
 
         # Subtitle
-        subtitle = QLabel(tr('APP_SUBTITLE'))
+        subtitle = QLabel("Configuration Studio v9.5")
         subtitle_font = QFont()
         subtitle_font.setPointSize(10)
         subtitle.setFont(subtitle_font)
@@ -192,7 +198,6 @@ class MainWindow(QMainWindow):
         for code, name in languages.items():
             self.language_combo.addItem(name, code)
 
-        # Set current language
         current_lang = self.lang_manager.get_language()
         index = self.language_combo.findData(current_lang)
         if index >= 0:
@@ -207,32 +212,31 @@ class MainWindow(QMainWindow):
 
 
     # ========================================================================
-    # CONTROL PANEL (LEFT SIDEBAR)
+    # CONFIGURATION STUDIO (NEW TABBED INTERFACE)
     # ========================================================================
 
-    def _create_control_panel(self) -> QWidget:
-        """Create the left control panel with all settings."""
-        panel_widget = QWidget()
-        panel_widget.setMaximumWidth(400)
-        layout = QVBoxLayout(panel_widget)
-        layout.setSpacing(12)
+    def _create_config_studio(self) -> QWidget:
+        """
+        Create the Configuration Studio with tabbed interface.
 
-        # Section Title
-        title = QLabel(tr('SECTION_SETTINGS'))
+        Tab 1: Global Settings (GA params, Rules)
+        Tab 2: Panel Configuration (Auto vs Manual)
+        """
+        studio_widget = QWidget()
+        studio_widget.setMaximumWidth(450)
+        layout = QVBoxLayout(studio_widget)
+        layout.setSpacing(8)
+
+        # Title
+        title = QLabel("⚙️ CONFIGURATION STUDIO")
         title.setProperty('class', 'section-header')
         layout.addWidget(title)
 
-        # Ply Count Group
-        ply_group = self._create_ply_count_group()
-        layout.addWidget(ply_group)
-
-        # Rules Group
-        rules_group = self._create_rules_group()
-        layout.addWidget(rules_group)
-
-        # Advanced Settings Group
-        advanced_group = self._create_advanced_group()
-        layout.addWidget(advanced_group)
+        # Tab Widget
+        self.config_tabs = QTabWidget()
+        self.config_tabs.addTab(self._create_global_settings_tab(), "Global Settings")
+        self.config_tabs.addTab(self._create_panel_config_tab(), "Panel Config")
+        layout.addWidget(self.config_tabs)
 
         layout.addStretch()
 
@@ -248,129 +252,257 @@ class MainWindow(QMainWindow):
         self.btn_stop.clicked.connect(self._on_stop_clicked)
         layout.addWidget(self.btn_stop)
 
-        return panel_widget
+        return studio_widget
 
-    def _create_ply_count_group(self) -> QGroupBox:
-        """Create ply count input group."""
-        group = QGroupBox(tr('GRP_PLY_COUNTS'))
-        layout = QVBoxLayout()
-        layout.setSpacing(8)
+    def _create_global_settings_tab(self) -> QWidget:
+        """Tab 1: Global Settings (GA + Rules)."""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setSpacing(12)
 
-        self.spin_0 = self._create_spinbox_row(
-            tr('LBL_PLY_0'), 10, layout, tr('TIP_PLY_0'))
-        self.spin_90 = self._create_spinbox_row(
-            tr('LBL_PLY_90'), 10, layout, tr('TIP_PLY_90'))
-        self.spin_45 = self._create_spinbox_row(
-            tr('LBL_PLY_45'), 10, layout, tr('TIP_PLY_45'))
-        self.spin_m45 = self._create_spinbox_row(
-            tr('LBL_PLY_M45'), 10, layout, tr('TIP_PLY_M45'))
+        # Master Ply Counts
+        master_group = QGroupBox("Master Laminate (Guide Stack)")
+        master_layout = QVBoxLayout()
+        master_layout.setSpacing(8)
 
-        group.setLayout(layout)
-        return group
+        self.spin_0 = self._create_spinbox_row("0° Plies:", 10, master_layout)
+        self.spin_90 = self._create_spinbox_row("90° Plies:", 10, master_layout)
+        self.spin_45 = self._create_spinbox_row("+45° Plies:", 10, master_layout)
+        self.spin_m45 = self._create_spinbox_row("-45° Plies:", 10, master_layout)
 
-    def _create_rules_group(self) -> QGroupBox:
-        """Create design rules group."""
-        group = QGroupBox(tr('GRP_RULES'))
-        layout = QVBoxLayout()
-        layout.setSpacing(10)
+        master_group.setLayout(master_layout)
+        layout.addWidget(master_group)
+
+        # Design Rules
+        rules_group = QGroupBox(tr('GRP_RULES'))
+        rules_layout = QVBoxLayout()
+        rules_layout.setSpacing(10)
 
         self.check_symmetry = QCheckBox(tr('LBL_SYMMETRY'))
         self.check_symmetry.setChecked(True)
-        self.check_symmetry.setToolTip(tr('TIP_SYMMETRY'))
-        layout.addWidget(self.check_symmetry)
+        rules_layout.addWidget(self.check_symmetry)
 
         self.check_balance = QCheckBox(tr('LBL_BALANCE'))
         self.check_balance.setChecked(True)
-        self.check_balance.setToolTip(tr('TIP_BALANCE'))
-        layout.addWidget(self.check_balance)
+        rules_layout.addWidget(self.check_balance)
 
         self.check_ten_percent = QCheckBox(tr('LBL_TEN_PERCENT'))
         self.check_ten_percent.setChecked(True)
-        self.check_ten_percent.setToolTip(tr('TIP_TEN_PERCENT'))
-        layout.addWidget(self.check_ten_percent)
+        rules_layout.addWidget(self.check_ten_percent)
 
         self.check_damtol = QCheckBox(tr('LBL_DAMTOL'))
         self.check_damtol.setChecked(True)
-        self.check_damtol.setToolTip(tr('TIP_DAMTOL'))
-        layout.addWidget(self.check_damtol)
+        rules_layout.addWidget(self.check_damtol)
 
-        # Contiguity setting
+        # Contiguity
         contiguity_row = QHBoxLayout()
-        contiguity_label = QLabel(tr('LBL_CONTIGUITY'))
-        contiguity_row.addWidget(contiguity_label)
-
+        contiguity_row.addWidget(QLabel(tr('LBL_CONTIGUITY')))
         self.spin_contiguity = QSpinBox()
-        self.spin_contiguity.setMinimum(2)
+        self.spin_contiguity.setMinimum(0)
         self.spin_contiguity.setMaximum(10)
         self.spin_contiguity.setValue(3)
-        self.spin_contiguity.setToolTip(tr('TIP_CONTIGUITY'))
         contiguity_row.addWidget(self.spin_contiguity)
+        rules_layout.addLayout(contiguity_row)
 
-        layout.addLayout(contiguity_row)
+        rules_group.setLayout(rules_layout)
+        layout.addWidget(rules_group)
 
-        group.setLayout(layout)
-        return group
+        # GA Parameters
+        ga_group = QGroupBox("Genetic Algorithm")
+        ga_layout = QVBoxLayout()
 
-    def _create_advanced_group(self) -> QGroupBox:
-        """Create advanced settings group."""
-        group = QGroupBox(tr('GRP_ADVANCED'))
-        layout = QVBoxLayout()
-        layout.setSpacing(8)
-
-        # Panels
-        panels_row = QHBoxLayout()
-        panels_row.addWidget(QLabel(tr('LBL_PANELS')))
-        self.spin_panels = QSpinBox()
-        self.spin_panels.setMinimum(1)
-        self.spin_panels.setMaximum(20)
-        self.spin_panels.setValue(5)
-        self.spin_panels.setToolTip(tr('TIP_PANELS'))
-        panels_row.addWidget(self.spin_panels)
-        layout.addLayout(panels_row)
-
-        # Generations
         gen_row = QHBoxLayout()
-        gen_row.addWidget(QLabel(tr('LBL_GENERATIONS')))
+        gen_row.addWidget(QLabel("Generations:"))
         self.spin_generations = QSpinBox()
         self.spin_generations.setMinimum(10)
         self.spin_generations.setMaximum(1000)
         self.spin_generations.setValue(100)
         self.spin_generations.setSingleStep(10)
-        self.spin_generations.setToolTip(tr('TIP_GENERATIONS'))
         gen_row.addWidget(self.spin_generations)
-        layout.addLayout(gen_row)
+        ga_layout.addLayout(gen_row)
 
-        # Population
         pop_row = QHBoxLayout()
-        pop_row.addWidget(QLabel(tr('LBL_POPULATION')))
+        pop_row.addWidget(QLabel("Population:"))
         self.spin_population = QSpinBox()
         self.spin_population.setMinimum(20)
         self.spin_population.setMaximum(500)
         self.spin_population.setValue(100)
         self.spin_population.setSingleStep(10)
-        self.spin_population.setToolTip(tr('TIP_POPULATION'))
         pop_row.addWidget(self.spin_population)
-        layout.addLayout(pop_row)
+        ga_layout.addLayout(pop_row)
 
-        group.setLayout(layout)
-        return group
+        ga_group.setLayout(ga_layout)
+        layout.addWidget(ga_group)
+
+        layout.addStretch()
+        return tab
+
+    def _create_panel_config_tab(self) -> QWidget:
+        """
+        Tab 2: Panel Configuration (Auto vs Manual).
+
+        NEW PHASE 9.5 FEATURE: Hybrid control!
+        """
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setSpacing(12)
+
+        # Mode Selection
+        mode_group = QGroupBox("Configuration Mode")
+        mode_layout = QVBoxLayout()
+
+        self.mode_button_group = QButtonGroup()
+        self.radio_auto = QRadioButton("Auto-Taper (Progressive)")
+        self.radio_manual = QRadioButton("Manual Definition (Per-Panel)")
+        self.mode_button_group.addButton(self.radio_auto)
+        self.mode_button_group.addButton(self.radio_manual)
+        self.radio_auto.setChecked(True)
+
+        self.radio_auto.toggled.connect(self._on_mode_changed)
+
+        mode_layout.addWidget(self.radio_auto)
+        mode_layout.addWidget(self.radio_manual)
+        mode_group.setLayout(mode_layout)
+        layout.addWidget(mode_group)
+
+        # Auto Mode Settings
+        self.auto_settings_widget = self._create_auto_settings()
+        layout.addWidget(self.auto_settings_widget)
+
+        # Manual Mode Settings
+        self.manual_settings_widget = self._create_manual_settings()
+        self.manual_settings_widget.setVisible(False)
+        layout.addWidget(self.manual_settings_widget)
+
+        layout.addStretch()
+        return tab
+
+    def _create_auto_settings(self) -> QWidget:
+        """Auto-Taper settings."""
+        widget = QGroupBox("Auto-Taper Settings")
+        layout = QVBoxLayout()
+
+        # Number of panels
+        panels_row = QHBoxLayout()
+        panels_row.addWidget(QLabel("Number of Panels:"))
+        self.spin_panels = QSpinBox()
+        self.spin_panels.setMinimum(1)
+        self.spin_panels.setMaximum(20)
+        self.spin_panels.setValue(5)
+        panels_row.addWidget(self.spin_panels)
+        layout.addLayout(panels_row)
+
+        # Taper Factor
+        taper_row = QHBoxLayout()
+        taper_row.addWidget(QLabel("Taper Factor:"))
+        self.spin_taper = QDoubleSpinBox()
+        self.spin_taper.setMinimum(0.0)
+        self.spin_taper.setMaximum(1.0)
+        self.spin_taper.setValue(0.5)
+        self.spin_taper.setSingleStep(0.1)
+        self.spin_taper.setDecimals(2)
+        taper_row.addWidget(self.spin_taper)
+        layout.addLayout(taper_row)
+
+        help_label = QLabel("0.0 = No taper, 1.0 = Full taper (100%)")
+        help_label.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 9px;")
+        layout.addWidget(help_label)
+
+        widget.setLayout(layout)
+        return widget
+
+    def _create_manual_settings(self) -> QWidget:
+        """Manual panel definition settings."""
+        widget = QGroupBox("Manual Panel Definition")
+        layout = QVBoxLayout()
+
+        # Number of panels
+        panels_row = QHBoxLayout()
+        panels_row.addWidget(QLabel("Number of Panels:"))
+        self.spin_panels_manual = QSpinBox()
+        self.spin_panels_manual.setMinimum(1)
+        self.spin_panels_manual.setMaximum(20)
+        self.spin_panels_manual.setValue(5)
+        self.spin_panels_manual.valueChanged.connect(self._on_manual_panels_changed)
+        panels_row.addWidget(self.spin_panels_manual)
+        layout.addLayout(panels_row)
+
+        # Panel Selector
+        selector_row = QHBoxLayout()
+        selector_row.addWidget(QLabel("Configure Panel:"))
+        self.panel_selector = QComboBox()
+        for i in range(5):
+            self.panel_selector.addItem(f"Panel {i+1}", i)
+        self.panel_selector.currentIndexChanged.connect(self._on_panel_selected)
+        selector_row.addWidget(self.panel_selector)
+        layout.addLayout(selector_row)
+
+        # Panel Ply Counts (for selected panel)
+        panel_counts_group = QGroupBox("Ply Counts for Selected Panel")
+        panel_counts_layout = QVBoxLayout()
+
+        self.spin_panel_0 = self._create_spinbox_row("0° Plies:", 10, panel_counts_layout)
+        self.spin_panel_90 = self._create_spinbox_row("90° Plies:", 10, panel_counts_layout)
+        self.spin_panel_45 = self._create_spinbox_row("+45° Plies:", 10, panel_counts_layout)
+        self.spin_panel_m45 = self._create_spinbox_row("-45° Plies:", 10, panel_counts_layout)
+
+        # Apply button
+        self.btn_apply_panel = QPushButton("Apply to Panel")
+        self.btn_apply_panel.clicked.connect(self._on_apply_panel_config)
+        panel_counts_layout.addWidget(self.btn_apply_panel)
+
+        panel_counts_group.setLayout(panel_counts_layout)
+        layout.addWidget(panel_counts_group)
+
+        # Drop Strategy
+        strategy_row = QHBoxLayout()
+        strategy_row.addWidget(QLabel("Drop Strategy:"))
+        self.strategy_combo = QComboBox()
+        self.strategy_combo.addItem("Balanced", "balanced")
+        self.strategy_combo.addItem("Drop 90° First", "drop_90_first")
+        self.strategy_combo.addItem("Drop 0° First", "drop_0_first")
+        self.strategy_combo.addItem("Outer First", "outer_first")
+        strategy_row.addWidget(self.strategy_combo)
+        layout.addLayout(strategy_row)
+
+        # Status
+        self.manual_status = QLabel("⚠ Configure all panels before starting")
+        self.manual_status.setStyleSheet(f"color: #ffc107; font-size: 10px;")
+        layout.addWidget(self.manual_status)
+
+        widget.setLayout(layout)
+
+        # Initialize panel_definitions with defaults
+        self._initialize_panel_definitions()
+
+        return widget
+
+    def _initialize_panel_definitions(self):
+        """Initialize panel definitions with default values."""
+        num_panels = self.spin_panels_manual.value()
+        for i in range(num_panels):
+            if i not in self.panel_definitions:
+                self.panel_definitions[i] = {0: 10, 90: 10, 45: 10, -45: 10}
+
+        # Load first panel into spinboxes
+        if 0 in self.panel_definitions:
+            self.spin_panel_0.setValue(self.panel_definitions[0][0])
+            self.spin_panel_90.setValue(self.panel_definitions[0][90])
+            self.spin_panel_45.setValue(self.panel_definitions[0][45])
+            self.spin_panel_m45.setValue(self.panel_definitions[0][-45])
 
     def _create_spinbox_row(self, label_text: str, default_value: int,
-                           parent_layout: QVBoxLayout, tooltip: str = "") -> QSpinBox:
+                           parent_layout: QVBoxLayout) -> QSpinBox:
         """Helper to create a labeled spinbox."""
         row = QHBoxLayout()
         label = QLabel(label_text)
-        label.setMinimumWidth(120)
-        if tooltip:
-            label.setToolTip(tooltip)
+        label.setMinimumWidth(100)
         row.addWidget(label)
 
         spinbox = QSpinBox()
         spinbox.setMinimum(0)
         spinbox.setMaximum(200)
         spinbox.setValue(default_value)
-        if tooltip:
-            spinbox.setToolTip(tooltip)
         row.addWidget(spinbox)
 
         parent_layout.addLayout(row)
@@ -378,7 +510,7 @@ class MainWindow(QMainWindow):
 
 
     # ========================================================================
-    # VISUALIZATION AREA (RIGHT SIDE)
+    # VISUALIZATION AREA (Same as Phase 9)
     # ========================================================================
 
     def _create_visualization_area(self) -> QWidget:
@@ -387,10 +519,9 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(viz_widget)
         layout.setSpacing(8)
 
-        # Splitter for canvas and console
         splitter = QSplitter(Qt.Vertical)
 
-        # Top: Matplotlib Canvas
+        # Top: Canvas
         canvas_container = self._create_canvas_container()
         splitter.addWidget(canvas_container)
 
@@ -398,9 +529,7 @@ class MainWindow(QMainWindow):
         console_container = self._create_console_container()
         splitter.addWidget(console_container)
 
-        # Set initial sizes (70% canvas, 30% console)
         splitter.setSizes([700, 300])
-
         layout.addWidget(splitter)
 
         return viz_widget
@@ -411,12 +540,10 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(container)
         layout.setContentsMargins(5, 5, 5, 5)
 
-        # Title
         title = QLabel(tr('SECTION_VISUALIZATION'))
         title.setProperty('class', 'section-header')
         layout.addWidget(title)
 
-        # Canvas
         self.canvas = MatplotlibCanvas(self, width=8, height=5, dpi=100)
         layout.addWidget(self.canvas)
 
@@ -428,12 +555,10 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(container)
         layout.setContentsMargins(5, 5, 5, 5)
 
-        # Title
         title = QLabel(tr('SECTION_CONSOLE'))
         title.setProperty('class', 'section-header')
         layout.addWidget(title)
 
-        # Console text area
         self.log_text = QTextEdit()
         self.log_text.setReadOnly(True)
         layout.addWidget(self.log_text)
@@ -442,7 +567,63 @@ class MainWindow(QMainWindow):
 
 
     # ========================================================================
-    # EVENT HANDLERS
+    # EVENT HANDLERS - CONFIGURATION STUDIO
+    # ========================================================================
+
+    @Slot()
+    def _on_mode_changed(self):
+        """Handle mode switch (Auto vs Manual)."""
+        is_auto = self.radio_auto.isChecked()
+        self.auto_settings_widget.setVisible(is_auto)
+        self.manual_settings_widget.setVisible(not is_auto)
+
+    @Slot()
+    def _on_manual_panels_changed(self):
+        """Handle change in number of panels (manual mode)."""
+        num_panels = self.spin_panels_manual.value()
+
+        # Update panel selector
+        self.panel_selector.clear()
+        for i in range(num_panels):
+            self.panel_selector.addItem(f"Panel {i+1}", i)
+
+        # Initialize panel definitions for new panels
+        for i in range(num_panels):
+            if i not in self.panel_definitions:
+                self.panel_definitions[i] = {0: 10, 90: 10, 45: 10, -45: 10}
+
+    @Slot()
+    def _on_panel_selected(self):
+        """Handle panel selection change."""
+        panel_idx = self.panel_selector.currentData()
+        self.current_panel_idx = panel_idx
+
+        # Load panel definition into spinboxes
+        if panel_idx in self.panel_definitions:
+            config = self.panel_definitions[panel_idx]
+            self.spin_panel_0.setValue(config[0])
+            self.spin_panel_90.setValue(config[90])
+            self.spin_panel_45.setValue(config[45])
+            self.spin_panel_m45.setValue(config[-45])
+
+    @Slot()
+    def _on_apply_panel_config(self):
+        """Apply current spinbox values to selected panel."""
+        panel_idx = self.current_panel_idx
+
+        self.panel_definitions[panel_idx] = {
+            0: self.spin_panel_0.value(),
+            90: self.spin_panel_90.value(),
+            45: self.spin_panel_45.value(),
+            -45: self.spin_panel_m45.value()
+        }
+
+        self.manual_status.setText(f"✓ Panel {panel_idx+1} configured")
+        self.manual_status.setStyleSheet("color: #28a745; font-size: 10px;")
+
+
+    # ========================================================================
+    # EVENT HANDLERS - MAIN ACTIONS
     # ========================================================================
 
     @Slot()
@@ -451,7 +632,6 @@ class MainWindow(QMainWindow):
         selected_code = self.language_combo.currentData()
         self.lang_manager.set_language(selected_code)
 
-        # Show restart message
         QMessageBox.information(
             self,
             tr('DIALOG_INFO'),
@@ -460,8 +640,8 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def _on_start_clicked(self):
-        """Handle Start Optimization button click."""
-        # Gather inputs
+        """Handle Start Optimization button click (Phase 9.5 Hybrid)."""
+        # Gather master ply counts
         target_counts = {
             0: self.spin_0.value(),
             90: self.spin_90.value(),
@@ -477,7 +657,7 @@ class MainWindow(QMainWindow):
             max_contiguity=self.spin_contiguity.value()
         )
 
-        # Pre-validate
+        # Pre-validate master laminate
         is_valid, errors = InputValidator.validate_feasibility(target_counts, rule_config)
         if not is_valid:
             error_list = "\n".join(f"• {err}" for err in errors)
@@ -485,17 +665,45 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, tr('DIALOG_WARNING'), error_msg)
             return
 
+        # Phase 9.5: Determine mode and gather parameters
+        is_auto_mode = self.radio_auto.isChecked()
+
+        if is_auto_mode:
+            # AUTO MODE
+            num_panels = self.spin_panels.value()
+            taper_factor = self.spin_taper.value()
+            panel_definitions = None
+            drop_strategy = "balanced"
+        else:
+            # MANUAL MODE
+            num_panels = self.spin_panels_manual.value()
+            taper_factor = 0.5  # Not used
+            panel_definitions = self.panel_definitions.copy()
+            drop_strategy = self.strategy_combo.currentData()
+
+            # Validate that all panels are configured
+            if len(panel_definitions) != num_panels:
+                QMessageBox.warning(
+                    self,
+                    "Configuration Incomplete",
+                    f"Please configure all {num_panels} panels before starting."
+                )
+                return
+
         # Clear previous results
         self.log_text.clear()
         self.canvas._show_placeholder(tr('PLACEHOLDER_RUNNING'), '#00d4ff')
 
-        # Create and start worker
+        # Create worker with hybrid parameters
         self.worker = OptimizationWorker(
             target_counts=target_counts,
             rule_config=rule_config,
-            num_panels=self.spin_panels.value(),
+            num_panels=num_panels,
             generations=self.spin_generations.value(),
-            pop_size=self.spin_population.value()
+            pop_size=self.spin_population.value(),
+            panel_definitions=panel_definitions,
+            drop_strategy=drop_strategy,
+            taper_factor=taper_factor
         )
 
         # Connect signals
@@ -568,7 +776,7 @@ class MainWindow(QMainWindow):
 
 
     # ========================================================================
-    # VISUALIZATION
+    # VISUALIZATION (Same as Phase 9)
     # ========================================================================
 
     def _plot_sst(self, sst):
