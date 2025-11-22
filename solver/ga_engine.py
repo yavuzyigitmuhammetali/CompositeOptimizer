@@ -1,3 +1,7 @@
+"""
+Genetic Algorithm Engine - Phase 9.5 Bug Fix.
+Now respects symmetry_enforced flag throughout the GA lifecycle.
+"""
 import numpy as np
 import random
 from typing import List, Dict
@@ -7,7 +11,18 @@ from core.dna import PLY_0, PLY_90, PLY_45, PLY_M45
 from solver.construct import StackBuilder
 from solver.repair import repair_contiguity_lamarckian, repair_damtol_lamarckian
 
+
 class GeneticOptimizer:
+    """
+    Genetic Algorithm for Laminate Optimization.
+
+    Phase 9.5 Critical Fix:
+    - Respects symmetry_enforced flag in:
+      * Population initialization
+      * Crossover operations
+      * Mutation operations
+    """
+
     def __init__(self, target_counts: Dict[int, int], config: RuleConfig, pop_size=100, mutation_rate=0.1):
         self.target_counts = target_counts
         self.config = config
@@ -20,16 +35,25 @@ class GeneticOptimizer:
         self.target_ratios = {k: v / total for k, v in target_counts.items()}
 
     def initialize_population(self):
-        """Generates initial population using Smart Seeds."""
+        """
+        Generates initial population using Smart Seeds.
+
+        Phase 9.5 Fix: Passes symmetry_enforced flag to StackBuilder!
+        """
         self.population = []
         for _ in range(self.pop_size):
-            # StackBuilder guarantees Symmetry and Balance initially
-            ind = StackBuilder.generate_smart_seed(self.target_counts)
+            # CRITICAL FIX: Pass symmetry flag to StackBuilder
+            ind = StackBuilder.generate_smart_seed(
+                self.target_counts,
+                symmetry_enforced=self.config.symmetry_enforced
+            )
+
             # Apply repair to ensure Contiguity constraints are met from start
             if self.config.max_contiguity > 0:
                 ind = repair_contiguity_lamarckian(ind, self.config.max_contiguity)
             if self.config.damtol_rule:
                 ind = repair_damtol_lamarckian(ind)
+
             self.population.append(ind)
 
     def calculate_fitness(self, stack: np.ndarray) -> float:
@@ -106,30 +130,58 @@ class GeneticOptimizer:
         """
         Gene-Rank Crossover: Keeps outer plies (High Importance) from Parent 1,
         inner plies from Parent 2.
+
+        Phase 9.5 Fix: Respects symmetry_enforced flag!
         """
         n = len(p1)
-        half = n // 2
-        cut = half // 2 # Split half-stack
 
-        # Construct Child Half
-        # Outer part from P1, Inner part from P2
-        child_half = np.concatenate((p1[:cut], p2[cut:half]))
+        if self.config.symmetry_enforced:
+            # SYMMETRIC MODE: Work on half-stack and mirror
+            half = n // 2
+            cut = half // 2  # Split half-stack
 
-        # Mirror to Full
-        from core.dna import get_symmetry_mirror
-        return get_symmetry_mirror(child_half)
+            # Construct Child Half
+            # Outer part from P1, Inner part from P2
+            child_half = np.concatenate((p1[:cut], p2[cut:half]))
+
+            # Mirror to Full
+            from core.dna import get_symmetry_mirror
+            return get_symmetry_mirror(child_half)
+
+        else:
+            # NON-SYMMETRIC MODE: Work on full stack
+            # Single-point crossover in full stack
+            cut_point = n // 2
+
+            # Create child by combining parts
+            child = np.concatenate((p1[:cut_point], p2[cut_point:]))
+            return child
 
     def _mutate(self, stack):
-        """Swaps two random plies in the half-stack."""
+        """
+        Swaps two random plies.
+
+        Phase 9.5 Fix: Respects symmetry_enforced flag!
+        """
         if random.random() < self.mutation_rate:
-            n = len(stack) // 2
-            idx1, idx2 = random.sample(range(n), 2)
+            if self.config.symmetry_enforced:
+                # SYMMETRIC MODE: Mutate half-stack and update mirror
+                n = len(stack) // 2
+                idx1, idx2 = random.sample(range(n), 2)
 
-            # Swap
-            stack[idx1], stack[idx2] = stack[idx2], stack[idx1]
+                # Swap in half-stack
+                stack[idx1], stack[idx2] = stack[idx2], stack[idx1]
 
-            # Update mirror (Symmetry)
-            stack[-1-idx1] = stack[idx1]
-            stack[-1-idx2] = stack[idx2]
+                # Update mirror (Symmetry)
+                stack[-1-idx1] = stack[idx1]
+                stack[-1-idx2] = stack[idx2]
+
+            else:
+                # NON-SYMMETRIC MODE: Mutate anywhere in full stack
+                n = len(stack)
+                idx1, idx2 = random.sample(range(n), 2)
+
+                # Simple swap
+                stack[idx1], stack[idx2] = stack[idx2], stack[idx1]
 
         return stack

@@ -749,18 +749,46 @@ class MainWindow(QMainWindow):
 
     @Slot(object)
     def _on_optimization_finished(self, sst):
-        """Handle successful completion."""
-        self.current_sst = sst
-        self._plot_sst(sst)
-        self.progress_bar.setValue(100)
-        self.progress_bar.setFormat(tr('PROGRESS_COMPLETE'))
-        self.statusBar().showMessage(tr('STATUS_COMPLETE'))
+        """
+        Handle successful completion.
 
-        QMessageBox.information(
-            self,
-            tr('SUCCESS_TITLE'),
-            tr('SUCCESS_MESSAGE')
-        )
+        Phase 9.5 Bug Fix: Added error handling for visualization failures.
+        """
+        try:
+            self.current_sst = sst
+            self._plot_sst(sst)
+            self.progress_bar.setValue(100)
+            self.progress_bar.setFormat(tr('PROGRESS_COMPLETE'))
+            self.statusBar().showMessage(tr('STATUS_COMPLETE'))
+
+            QMessageBox.information(
+                self,
+                tr('SUCCESS_TITLE'),
+                tr('SUCCESS_MESSAGE')
+            )
+
+        except Exception as e:
+            # CRITICAL: Catch visualization errors and show to user
+            import traceback
+            error_details = f"Visualization Error:\n\n{str(e)}\n\nDetails:\n{traceback.format_exc()}"
+
+            self.log_text.append("\n" + "="*60)
+            self.log_text.append("VISUALIZATION ERROR:")
+            self.log_text.append(error_details)
+            self.log_text.append("="*60)
+
+            QMessageBox.critical(
+                self,
+                "Visualization Failed",
+                f"Failed to plot SST visualization:\n\n{str(e)}\n\n"
+                f"Check the log console for details.\n"
+                f"The optimization completed successfully, but cannot be displayed."
+            )
+
+            # Reset UI state
+            self.progress_bar.setValue(100)
+            self.progress_bar.setFormat("Complete (Visualization Failed)")
+            self.statusBar().showMessage("Optimization complete - Visualization error")
 
     @Slot(str)
     def _on_error_occurred(self, error_msg: str):
@@ -780,69 +808,90 @@ class MainWindow(QMainWindow):
     # ========================================================================
 
     def _plot_sst(self, sst):
-        """Plot SST on canvas with aerospace theme."""
-        self.canvas.axes.clear()
-        self.canvas.axes.set_facecolor(DEEP_SPACE)
+        """
+        Plot SST on canvas with aerospace theme.
 
-        num_panels = sst.num_panels
-        num_plies = sst.guide_ply_count
+        Phase 9.5 Bug Fix: Added error handling and validation.
+        """
+        try:
+            self.canvas.axes.clear()
+            self.canvas.axes.set_facecolor(DEEP_SPACE)
 
-        # Create grid
-        grid = np.full((num_plies, num_panels), -1, dtype=int)
+            num_panels = sst.num_panels
+            num_plies = sst.guide_ply_count
 
-        for p in range(num_panels):
-            mask = sst.panel_masks[p]
-            for i in range(num_plies):
-                if mask[i]:
-                    grid[i, p] = sst.guide_stack[i]
+            # Validation
+            if num_panels <= 0 or num_plies <= 0:
+                raise ValueError(f"Invalid SST dimensions: panels={num_panels}, plies={num_plies}")
 
-        # Map to plot values
-        plot_grid = grid + 1
+            # Create grid
+            grid = np.full((num_plies, num_panels), -1, dtype=int)
 
-        # Aerospace colormap
-        cmap = ListedColormap(['#1a1f2e', '#ff4444', '#4444ff', '#eeee44', '#44cc44'])
+            for p in range(num_panels):
+                mask = sst.panel_masks[p]
 
-        # Plot
-        self.canvas.axes.imshow(plot_grid, cmap=cmap, aspect='auto',
-                               vmin=0, vmax=4, interpolation='nearest')
+                # Validate mask dimensions
+                if len(mask) != num_plies:
+                    raise ValueError(
+                        f"Panel {p} mask length ({len(mask)}) doesn't match "
+                        f"guide_ply_count ({num_plies})"
+                    )
 
-        # Styling
-        self.canvas.axes.set_xticks(np.arange(num_panels))
-        self.canvas.axes.set_xticklabels(
-            [f'{tr("CHART_PANEL_PREFIX")}{i+1}' for i in range(num_panels)],
-            color='white'
-        )
-        self.canvas.axes.set_ylabel(tr('CHART_YLABEL'), fontsize=10, color='white')
-        self.canvas.axes.set_title(tr('CHART_TITLE'), fontsize=12,
-                                   fontweight='bold', color='white')
+                for i in range(num_plies):
+                    if mask[i]:
+                        grid[i, p] = sst.guide_stack[i]
 
-        # Grid
-        self.canvas.axes.set_xticks(np.arange(num_panels) - 0.5, minor=True)
-        self.canvas.axes.set_yticks(np.arange(num_plies) - 0.5, minor=True)
-        self.canvas.axes.grid(which='minor', color='#404558', linewidth=0.5)
+            # Map to plot values
+            plot_grid = grid + 1
 
-        # Make tick labels white
-        self.canvas.axes.tick_params(colors='white')
+            # Aerospace colormap
+            cmap = ListedColormap(['#1a1f2e', '#ff4444', '#4444ff', '#eeee44', '#44cc44'])
 
-        # Legend
-        from matplotlib.patches import Patch
-        legend_elements = [
-            Patch(facecolor='#ff4444', label=tr('LEGEND_0')),
-            Patch(facecolor='#4444ff', label=tr('LEGEND_90')),
-            Patch(facecolor='#eeee44', label=tr('LEGEND_45')),
-            Patch(facecolor='#44cc44', label=tr('LEGEND_M45')),
-            Patch(facecolor='#1a1f2e', edgecolor='white', label=tr('LEGEND_DROP'))
-        ]
-        legend = self.canvas.axes.legend(
-            handles=legend_elements,
-            loc='upper right',
-            bbox_to_anchor=(1.12, 1),
-            frameon=True,
-            facecolor=DEEP_SPACE,
-            edgecolor='#404558'
-        )
-        for text in legend.get_texts():
-            text.set_color('white')
+            # Plot
+            self.canvas.axes.imshow(plot_grid, cmap=cmap, aspect='auto',
+                                   vmin=0, vmax=4, interpolation='nearest')
 
-        self.canvas.fig.tight_layout()
-        self.canvas.draw()
+            # Styling
+            self.canvas.axes.set_xticks(np.arange(num_panels))
+            self.canvas.axes.set_xticklabels(
+                [f'{tr("CHART_PANEL_PREFIX")}{i+1}' for i in range(num_panels)],
+                color='white'
+            )
+            self.canvas.axes.set_ylabel(tr('CHART_YLABEL'), fontsize=10, color='white')
+            self.canvas.axes.set_title(tr('CHART_TITLE'), fontsize=12,
+                                       fontweight='bold', color='white')
+
+            # Grid
+            self.canvas.axes.set_xticks(np.arange(num_panels) - 0.5, minor=True)
+            self.canvas.axes.set_yticks(np.arange(num_plies) - 0.5, minor=True)
+            self.canvas.axes.grid(which='minor', color='#404558', linewidth=0.5)
+
+            # Make tick labels white
+            self.canvas.axes.tick_params(colors='white')
+
+            # Legend
+            from matplotlib.patches import Patch
+            legend_elements = [
+                Patch(facecolor='#ff4444', label=tr('LEGEND_0')),
+                Patch(facecolor='#4444ff', label=tr('LEGEND_90')),
+                Patch(facecolor='#eeee44', label=tr('LEGEND_45')),
+                Patch(facecolor='#44cc44', label=tr('LEGEND_M45')),
+                Patch(facecolor='#1a1f2e', edgecolor='white', label=tr('LEGEND_DROP'))
+            ]
+            legend = self.canvas.axes.legend(
+                handles=legend_elements,
+                loc='upper right',
+                bbox_to_anchor=(1.12, 1),
+                frameon=True,
+                facecolor=DEEP_SPACE,
+                edgecolor='#404558'
+            )
+            for text in legend.get_texts():
+                text.set_color('white')
+
+            self.canvas.fig.tight_layout()
+            self.canvas.draw()
+
+        except Exception as e:
+            # Re-raise with more context for the caller to handle
+            raise RuntimeError(f"Failed to plot SST: {str(e)}") from e
