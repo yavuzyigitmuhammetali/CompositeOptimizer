@@ -1,6 +1,7 @@
 import numpy as np
 from core.rules import RuleConfig
 from solver.ga_engine import GeneticOptimizer
+from solver.drop_manager import DropManager
 from core.sst import SST
 from utils.visualization import plot_sst
 import time
@@ -36,45 +37,24 @@ def main():
     print(f"Best Fitness: {optimizer.calculate_fitness(best_stack):.4f}")
 
     # 2. Setup Global Structure (SST)
-    print("\n[PHASE 2] Generating Global Blending (SST)...")
+    print("\n[PHASE 2] Generating Global Blending (Automated Drop Logic)...")
     num_panels = 3
     sst = SST(num_panels=num_panels, guide_ply_count=total_plies)
 
     # Set Guide Laminate
     sst.guide_stack = best_stack
 
-    # 3. Apply Drop-offs (Simulating Panel 2 and 3)
-    # Panel 1: Full Stack (Mask all True)
-    sst.set_drop_pattern(0, range(total_plies))
+    # 3. Automate Drop-offs (The Missing Link Solved)
+    # Define targets for each panel
+    panel_targets = {
+        0: total_plies,      # Root (Full)
+        1: total_plies - 8,  # Mid
+        2: total_plies - 16  # Tip
+    }
 
-    # Panel 2: Drop 8 plies (4 pairs)
-    # We want to drop plies while keeping symmetry and spacing.
-    # Simple heuristic: Drop indices [10, 20, 38, 48] (and their mirrors handled by logic)
-    # For demo, we manually create a "Staggered Drop" pattern
+    DropManager.optimize_sst_drops(sst, panel_targets)
 
-    # Function to create a mask with drops
-    def create_drop_mask(total, drop_indices):
-        mask = np.ones(total, dtype=bool)
-        # Enforce Symmetry in drops
-        for idx in drop_indices:
-            mask[idx] = False
-            mask[total - 1 - idx] = False
-        return np.where(mask)[0] # Return indices to keep
-
-    # Panel 2 Drops: Remove 4 symmetric pairs (8 plies)
-    # Strategy: Drop from "inside" (Core) to preserve Damtol
-    # Midpoint is 29. Drop around 10, 15...
-    drops_p2 = [5, 12, 18, 25] # Indices in first half
-    keep_p2 = create_drop_mask(total_plies, drops_p2)
-    sst.set_drop_pattern(1, keep_p2)
-
-    # Panel 3: Drop 8 MORE plies (Total 16 dropped)
-    # Add new drops to P2 drops
-    drops_p3 = drops_p2 + [8, 15, 22, 28]
-    keep_p3 = create_drop_mask(total_plies, drops_p3)
-    sst.set_drop_pattern(2, keep_p3)
-
-    print("Blending Generated. Panel Thicknesses:")
+    print("Automated Blending Generated. Panel Thicknesses:")
     print(f"Panel 1: {len(sst.get_panel_stack(0))} plies (Root)")
     print(f"Panel 2: {len(sst.get_panel_stack(1))} plies (Mid)")
     print(f"Panel 3: {len(sst.get_panel_stack(2))} plies (Tip)")

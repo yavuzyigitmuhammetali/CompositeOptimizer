@@ -32,6 +32,46 @@ class SST:
         mask[keep_indices] = True
         self.panel_masks[panel_idx] = mask
 
+    def generate_staggered_drop_mask(self, target_count: int) -> np.ndarray:
+        """
+        Generates a drop mask using 'Leaf-In' + 'Staggering' logic.
+        Drops plies from the center outwards, ensuring spacing.
+        """
+        current = self.guide_ply_count
+        to_drop = current - target_count
+
+        if to_drop <= 0:
+            return np.ones(current, dtype=bool)
+
+        mask = np.ones(current, dtype=bool)
+
+        # Indices candidates for dropping (from center to surface)
+        # We only look at the first half (symmetry handled later)
+        half = current // 2
+
+        # Create a priority list: Start from center-1, go down to 1 (keep 0 surface)
+        # e.g. for 50 plies: candidates = [24, 23, ..., 2, 1]
+        candidates = list(range(half - 1, 0, -1))
+
+        dropped_count = 0
+        last_drop_idx = -999
+
+        # Greedy Staggering Selection
+        for idx in candidates:
+            if dropped_count >= (to_drop // 2):
+                break
+
+            # Check Staggering (Spacing > 1)
+            # We check distance against previously dropped indices
+            # For this simple heuristic, just ensure we don't drop adjacent in this sweep
+            if abs(idx - last_drop_idx) > 1:
+                mask[idx] = False
+                mask[current - 1 - idx] = False # Symmetry
+                last_drop_idx = idx
+                dropped_count += 1
+
+        return mask
+
     def calculate_blending_score(self) -> float:
         """Calculates global blending quality."""
         # Placeholder for global score logic
