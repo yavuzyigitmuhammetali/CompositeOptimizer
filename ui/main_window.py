@@ -1,11 +1,10 @@
 """
-TUSAŞ/Boeing Digital Cockpit Main Window - Phase 9.6.1
+TUSAŞ/Boeing Digital Cockpit Main Window - Phase 9.7
 Configuration Studio with Hybrid Control System.
 
-Phase 9.6.1 Updates:
-- Compact layout with reduced whitespace
-- Scrollable Configuration Studio
-- Smaller header for better space utilization
+Phase 9.7 Updates:
+- Hot-swap localization (instant language updates)
+- No restart required for language changes
 """
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGroupBox,
@@ -58,32 +57,17 @@ class MatplotlibCanvas(FigureCanvasQTAgg):
 
 
 # ============================================================================
-# MAIN WINDOW CLASS - PHASE 9.6.1 COMPACT & SCROLLABLE
+# MAIN WINDOW CLASS - PHASE 9.7 HOT-SWAP LOCALIZATION
 # ============================================================================
 
 class MainWindow(QMainWindow):
     """
     Main Application Window - Configuration Studio Interface.
 
-    Phase 9.6.1 Architecture:
-        ┌─────────────────────────────────────────────────────────┐
-        │  HEADER BAR (Compact - 50px)                            │
-        ├───────────────┬─────────────────────────────────────────┤
-        │               │                                         │
-        │  [SCROLLABLE] │      VISUALIZATION AREA (HUD)           │
-        │  Config       │      - Matplotlib Canvas                │
-        │  Studio       │      - Log Console                      │
-        │  (Tabs)       │                                         │
-        │               │                                         │
-        ├───────────────┴─────────────────────────────────────────┤
-        │  PROGRESS BAR (Status)                                  │
-        └─────────────────────────────────────────────────────────┘
-
-    Phase 9.6.1 Updates:
-    - Compact spacing (6px instead of 12px)
-    - Scrollable configuration area
-    - Reduced header size (50px)
-    - Input fields maintain comfortable size
+    Phase 9.7 Updates:
+    - Hot-swap localization support
+    - All UI text updates instantly when language changes
+    - No restart required
     """
 
     def __init__(self):
@@ -102,9 +86,11 @@ class MainWindow(QMainWindow):
         # Initialize UI
         self._init_ui()
 
+        # Phase 9.7: Set initial text
+        self._update_ui_text()
+
     def _init_ui(self):
-        """Initialize the user interface."""
-        self.setWindowTitle(tr('WINDOW_TITLE'))
+        """Initialize the user interface (structure only)."""
         # Phase 9.6: Optimized sizing
         self.setGeometry(100, 50, 1400, 800)
         self.setMinimumSize(1000, 700)
@@ -122,7 +108,6 @@ class MainWindow(QMainWindow):
 
         # Main Content (Config Studio + Visualization)
         content_layout = QHBoxLayout()
-        # Phase 9.6.1: Reduced margins
         content_layout.setContentsMargins(6, 6, 6, 6)
         content_layout.setSpacing(6)
 
@@ -142,11 +127,10 @@ class MainWindow(QMainWindow):
         self.progress_bar.setMaximum(100)
         self.progress_bar.setValue(0)
         self.progress_bar.setTextVisible(True)
-        self.progress_bar.setFormat(tr('PROGRESS_READY'))
         main_layout.addWidget(self.progress_bar)
 
-        # Status Bar
-        self.statusBar().showMessage(tr('STATUS_READY'))
+        # Status Bar (will be set in _update_ui_text)
+        self.statusBar()
 
 
     # ========================================================================
@@ -157,23 +141,20 @@ class MainWindow(QMainWindow):
         """Create the application header with branding and language selector."""
         header_widget = QWidget()
         header_widget.setStyleSheet(get_header_style())
-        # Phase 9.6.1: Reduced from 70px to 50px
         header_widget.setFixedHeight(50)
 
         layout = QHBoxLayout(header_widget)
-        # Phase 9.6.1: Reduced margins
         layout.setContentsMargins(10, 5, 10, 5)
 
-        # Company Logo/Name (SMALLER)
-        company_label = QLabel(tr('COMPANY_NAME'))
-        company_label.setProperty('class', 'company')
+        # Company Logo/Name (will be set in _update_ui_text)
+        self.company_label = QLabel()
+        self.company_label.setProperty('class', 'company')
         company_font = QFont()
-        # Phase 9.6.1: Reduced from 20pt to 16pt
         company_font.setPointSize(16)
         company_font.setBold(True)
         company_font.setLetterSpacing(QFont.AbsoluteSpacing, 2)
-        company_label.setFont(company_font)
-        layout.addWidget(company_label)
+        self.company_label.setFont(company_font)
+        layout.addWidget(self.company_label)
 
         # Divider
         divider = QFrame()
@@ -181,30 +162,29 @@ class MainWindow(QMainWindow):
         divider.setFixedWidth(2)
         layout.addWidget(divider)
 
-        # Application Title (SMALLER)
-        app_title = QLabel(tr('WINDOW_TITLE'))
+        # Application Title (will be set in _update_ui_text)
+        self.app_title = QLabel()
         title_font = QFont()
-        # Phase 9.6.1: Reduced from 14pt to 12pt
         title_font.setPointSize(12)
         title_font.setBold(True)
-        app_title.setFont(title_font)
-        layout.addWidget(app_title)
+        self.app_title.setFont(title_font)
+        layout.addWidget(self.app_title)
 
         layout.addStretch()
 
-        # Subtitle (COMPACT)
-        subtitle = QLabel("Config Studio v9.6.1")
+        # Subtitle
+        self.subtitle = QLabel()
         subtitle_font = QFont()
         subtitle_font.setPointSize(9)
-        subtitle.setFont(subtitle_font)
-        subtitle.setStyleSheet(f"color: {TEXT_MUTED};")
-        layout.addWidget(subtitle)
+        self.subtitle.setFont(subtitle_font)
+        self.subtitle.setStyleSheet(f"color: {TEXT_MUTED};")
+        layout.addWidget(self.subtitle)
 
-        # Language Selector (COMPACT)
+        # Language Selector
         lang_layout = QHBoxLayout()
-        lang_label = QLabel(tr('LBL_LANGUAGE'))
-        lang_label.setStyleSheet("font-size: 10px;")
-        lang_layout.addWidget(lang_label)
+        self.lang_label = QLabel()
+        self.lang_label.setStyleSheet("font-size: 10px;")
+        lang_layout.addWidget(self.lang_label)
 
         self.language_combo = QComboBox()
         languages = self.lang_manager.get_available_languages()
@@ -229,11 +209,7 @@ class MainWindow(QMainWindow):
     # ========================================================================
 
     def _create_config_studio(self) -> QWidget:
-        """
-        Create the Configuration Studio with SCROLLABLE tabbed interface.
-
-        Phase 9.6.1: Wrapped in QScrollArea for vertical scrolling.
-        """
+        """Create the Configuration Studio with SCROLLABLE tabbed interface."""
         # Outer container (fixed width)
         studio_container = QWidget()
         studio_container.setMaximumWidth(450)
@@ -243,14 +219,12 @@ class MainWindow(QMainWindow):
         container_layout.setSpacing(0)
 
         # Title (outside scroll area)
-        title = QLabel("⚙️ CONFIGURATION STUDIO")
-        title.setProperty('class', 'section-header')
-        title.setStyleSheet("padding: 4px; margin-bottom: 4px;")
-        container_layout.addWidget(title)
+        self.studio_title = QLabel()
+        self.studio_title.setProperty('class', 'section-header')
+        self.studio_title.setStyleSheet("padding: 4px; margin-bottom: 4px;")
+        container_layout.addWidget(self.studio_title)
 
-        # ====================================================================
-        # SCROLLABLE CONTENT AREA (NEW in Phase 9.6.1)
-        # ====================================================================
+        # Scrollable content area
         scroll_area = QScrollArea()
         scroll_area.setWidgetResizable(True)
         scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -260,25 +234,24 @@ class MainWindow(QMainWindow):
         # Content widget inside scroll area
         scroll_content = QWidget()
         scroll_layout = QVBoxLayout(scroll_content)
-        # Phase 9.6.1: Reduced spacing
         scroll_layout.setContentsMargins(4, 4, 4, 4)
         scroll_layout.setSpacing(6)
 
         # Tab Widget (inside scroll area)
         self.config_tabs = QTabWidget()
-        self.config_tabs.addTab(self._create_global_settings_tab(), "Global Settings")
-        self.config_tabs.addTab(self._create_panel_config_tab(), "Panel Config")
+        self.config_tabs.addTab(self._create_global_settings_tab(), "")  # Text set later
+        self.config_tabs.addTab(self._create_panel_config_tab(), "")  # Text set later
         scroll_layout.addWidget(self.config_tabs)
 
         scroll_layout.addStretch()
 
         # Action Buttons (inside scroll area)
-        self.btn_start = QPushButton(tr('BTN_START'))
+        self.btn_start = QPushButton()
         self.btn_start.setProperty('class', 'launch')
         self.btn_start.clicked.connect(self._on_start_clicked)
         scroll_layout.addWidget(self.btn_start)
 
-        self.btn_stop = QPushButton(tr('BTN_STOP'))
+        self.btn_stop = QPushButton()
         self.btn_stop.setProperty('class', 'stop')
         self.btn_stop.setEnabled(False)
         self.btn_stop.clicked.connect(self._on_stop_clicked)
@@ -293,58 +266,60 @@ class MainWindow(QMainWindow):
         """Tab 1: Global Settings (GA + Rules) - COMPACT."""
         tab = QWidget()
         layout = QVBoxLayout(tab)
-        # Phase 9.6.1: Reduced spacing
         layout.setSpacing(6)
         layout.setContentsMargins(4, 4, 4, 4)
 
         # Master Ply Counts (COMPACT)
-        master_group = QGroupBox("Master Laminate (Guide Stack)")
+        self.master_group = QGroupBox()
         master_layout = QVBoxLayout()
-        # Phase 9.6.1: Reduced spacing
         master_layout.setSpacing(4)
         master_layout.setContentsMargins(6, 8, 6, 6)
 
-        self.spin_0 = self._create_spinbox_row("0° Plies:", 10, master_layout)
-        self.spin_90 = self._create_spinbox_row("90° Plies:", 10, master_layout)
-        self.spin_45 = self._create_spinbox_row("+45° Plies:", 10, master_layout)
-        self.spin_m45 = self._create_spinbox_row("-45° Plies:", 10, master_layout)
+        self.lbl_0_plies = QLabel()
+        self.lbl_90_plies = QLabel()
+        self.lbl_45_plies = QLabel()
+        self.lbl_m45_plies = QLabel()
 
-        master_group.setLayout(master_layout)
-        layout.addWidget(master_group)
+        self.spin_0 = self._create_spinbox_row(self.lbl_0_plies, 10, master_layout)
+        self.spin_90 = self._create_spinbox_row(self.lbl_90_plies, 10, master_layout)
+        self.spin_45 = self._create_spinbox_row(self.lbl_45_plies, 10, master_layout)
+        self.spin_m45 = self._create_spinbox_row(self.lbl_m45_plies, 10, master_layout)
+
+        self.master_group.setLayout(master_layout)
+        layout.addWidget(self.master_group)
 
         # Design Rules (COMPACT)
-        rules_group = QGroupBox(tr('GRP_RULES'))
+        self.rules_group = QGroupBox()
         rules_layout = QVBoxLayout()
-        # Phase 9.6.1: Reduced spacing
         rules_layout.setSpacing(4)
         rules_layout.setContentsMargins(6, 8, 6, 6)
 
-        self.check_symmetry = QCheckBox(tr('LBL_SYMMETRY'))
+        self.check_symmetry = QCheckBox()
         self.check_symmetry.setChecked(True)
         rules_layout.addWidget(self.check_symmetry)
 
-        self.check_balance = QCheckBox(tr('LBL_BALANCE'))
+        self.check_balance = QCheckBox()
         self.check_balance.setChecked(True)
         rules_layout.addWidget(self.check_balance)
 
-        self.check_ten_percent = QCheckBox(tr('LBL_TEN_PERCENT'))
+        self.check_ten_percent = QCheckBox()
         self.check_ten_percent.setChecked(True)
         rules_layout.addWidget(self.check_ten_percent)
 
-        self.check_damtol = QCheckBox(tr('LBL_DAMTOL'))
+        self.check_damtol = QCheckBox()
         self.check_damtol.setChecked(True)
         rules_layout.addWidget(self.check_damtol)
 
         # Phase 9.6: Disorientation Rule checkbox
-        self.check_disorientation = QCheckBox("Disorientation Rule (< 45°)")
+        self.check_disorientation = QCheckBox()
         self.check_disorientation.setChecked(True)
-        self.check_disorientation.setToolTip("Limits angle jump between adjacent plies to 45°")
         rules_layout.addWidget(self.check_disorientation)
 
         # Contiguity (COMPACT)
         contiguity_row = QHBoxLayout()
         contiguity_row.setSpacing(4)
-        contiguity_row.addWidget(QLabel(tr('LBL_CONTIGUITY')))
+        self.lbl_contiguity = QLabel()
+        contiguity_row.addWidget(self.lbl_contiguity)
         self.spin_contiguity = QSpinBox()
         self.spin_contiguity.setMinimum(0)
         self.spin_contiguity.setMaximum(10)
@@ -352,18 +327,19 @@ class MainWindow(QMainWindow):
         contiguity_row.addWidget(self.spin_contiguity)
         rules_layout.addLayout(contiguity_row)
 
-        rules_group.setLayout(rules_layout)
-        layout.addWidget(rules_group)
+        self.rules_group.setLayout(rules_layout)
+        layout.addWidget(self.rules_group)
 
         # GA Parameters (COMPACT)
-        ga_group = QGroupBox("Genetic Algorithm")
+        self.ga_group = QGroupBox()
         ga_layout = QVBoxLayout()
         ga_layout.setSpacing(4)
         ga_layout.setContentsMargins(6, 8, 6, 6)
 
         gen_row = QHBoxLayout()
         gen_row.setSpacing(4)
-        gen_row.addWidget(QLabel("Generations:"))
+        self.lbl_generations = QLabel()
+        gen_row.addWidget(self.lbl_generations)
         self.spin_generations = QSpinBox()
         self.spin_generations.setMinimum(10)
         self.spin_generations.setMaximum(1000)
@@ -374,7 +350,8 @@ class MainWindow(QMainWindow):
 
         pop_row = QHBoxLayout()
         pop_row.setSpacing(4)
-        pop_row.addWidget(QLabel("Population:"))
+        self.lbl_population = QLabel()
+        pop_row.addWidget(self.lbl_population)
         self.spin_population = QSpinBox()
         self.spin_population.setMinimum(20)
         self.spin_population.setMaximum(500)
@@ -383,31 +360,28 @@ class MainWindow(QMainWindow):
         pop_row.addWidget(self.spin_population)
         ga_layout.addLayout(pop_row)
 
-        ga_group.setLayout(ga_layout)
-        layout.addWidget(ga_group)
+        self.ga_group.setLayout(ga_layout)
+        layout.addWidget(self.ga_group)
 
         layout.addStretch()
         return tab
 
     def _create_panel_config_tab(self) -> QWidget:
-        """
-        Tab 2: Panel Configuration (Auto vs Manual) - COMPACT.
-        """
+        """Tab 2: Panel Configuration (Auto vs Manual) - COMPACT."""
         tab = QWidget()
         layout = QVBoxLayout(tab)
-        # Phase 9.6.1: Reduced spacing
         layout.setSpacing(6)
         layout.setContentsMargins(4, 4, 4, 4)
 
         # Mode Selection (COMPACT)
-        mode_group = QGroupBox("Configuration Mode")
+        self.mode_group = QGroupBox()
         mode_layout = QVBoxLayout()
         mode_layout.setSpacing(4)
         mode_layout.setContentsMargins(6, 8, 6, 6)
 
         self.mode_button_group = QButtonGroup()
-        self.radio_auto = QRadioButton("Auto-Taper (Progressive)")
-        self.radio_manual = QRadioButton("Manual Definition (Per-Panel)")
+        self.radio_auto = QRadioButton()
+        self.radio_manual = QRadioButton()
         self.mode_button_group.addButton(self.radio_auto)
         self.mode_button_group.addButton(self.radio_manual)
         self.radio_auto.setChecked(True)
@@ -416,8 +390,8 @@ class MainWindow(QMainWindow):
 
         mode_layout.addWidget(self.radio_auto)
         mode_layout.addWidget(self.radio_manual)
-        mode_group.setLayout(mode_layout)
-        layout.addWidget(mode_group)
+        self.mode_group.setLayout(mode_layout)
+        layout.addWidget(self.mode_group)
 
         # Auto Mode Settings (COMPACT)
         self.auto_settings_widget = self._create_auto_settings()
@@ -433,7 +407,7 @@ class MainWindow(QMainWindow):
 
     def _create_auto_settings(self) -> QWidget:
         """Auto-Taper settings - COMPACT."""
-        widget = QGroupBox("Auto-Taper Settings")
+        self.auto_group = QGroupBox()
         layout = QVBoxLayout()
         layout.setSpacing(4)
         layout.setContentsMargins(6, 8, 6, 6)
@@ -441,7 +415,8 @@ class MainWindow(QMainWindow):
         # Number of panels
         panels_row = QHBoxLayout()
         panels_row.setSpacing(4)
-        panels_row.addWidget(QLabel("Number of Panels:"))
+        self.lbl_auto_panels = QLabel()
+        panels_row.addWidget(self.lbl_auto_panels)
         self.spin_panels = QSpinBox()
         self.spin_panels.setMinimum(1)
         self.spin_panels.setMaximum(20)
@@ -452,7 +427,8 @@ class MainWindow(QMainWindow):
         # Taper Factor
         taper_row = QHBoxLayout()
         taper_row.setSpacing(4)
-        taper_row.addWidget(QLabel("Taper Factor:"))
+        self.lbl_taper = QLabel()
+        taper_row.addWidget(self.lbl_taper)
         self.spin_taper = QDoubleSpinBox()
         self.spin_taper.setMinimum(0.0)
         self.spin_taper.setMaximum(1.0)
@@ -462,16 +438,16 @@ class MainWindow(QMainWindow):
         taper_row.addWidget(self.spin_taper)
         layout.addLayout(taper_row)
 
-        help_label = QLabel("0.0 = No taper, 1.0 = Full taper")
-        help_label.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 8px;")
-        layout.addWidget(help_label)
+        self.lbl_taper_help = QLabel()
+        self.lbl_taper_help.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 8px;")
+        layout.addWidget(self.lbl_taper_help)
 
-        widget.setLayout(layout)
-        return widget
+        self.auto_group.setLayout(layout)
+        return self.auto_group
 
     def _create_manual_settings(self) -> QWidget:
         """Manual panel definition settings - COMPACT."""
-        widget = QGroupBox("Manual Panel Definition")
+        self.manual_group = QGroupBox()
         layout = QVBoxLayout()
         layout.setSpacing(4)
         layout.setContentsMargins(6, 8, 6, 6)
@@ -479,7 +455,8 @@ class MainWindow(QMainWindow):
         # Number of panels
         panels_row = QHBoxLayout()
         panels_row.setSpacing(4)
-        panels_row.addWidget(QLabel("Number of Panels:"))
+        self.lbl_manual_panels = QLabel()
+        panels_row.addWidget(self.lbl_manual_panels)
         self.spin_panels_manual = QSpinBox()
         self.spin_panels_manual.setMinimum(1)
         self.spin_panels_manual.setMaximum(20)
@@ -491,7 +468,8 @@ class MainWindow(QMainWindow):
         # Panel Selector
         selector_row = QHBoxLayout()
         selector_row.setSpacing(4)
-        selector_row.addWidget(QLabel("Configure Panel:"))
+        self.lbl_panel_selector = QLabel()
+        selector_row.addWidget(self.lbl_panel_selector)
         self.panel_selector = QComboBox()
         for i in range(5):
             self.panel_selector.addItem(f"Panel {i+1}", i)
@@ -500,28 +478,34 @@ class MainWindow(QMainWindow):
         layout.addLayout(selector_row)
 
         # Panel Ply Counts (COMPACT)
-        panel_counts_group = QGroupBox("Ply Counts for Selected Panel")
+        self.panel_counts_group = QGroupBox()
         panel_counts_layout = QVBoxLayout()
         panel_counts_layout.setSpacing(4)
         panel_counts_layout.setContentsMargins(6, 8, 6, 6)
 
-        self.spin_panel_0 = self._create_spinbox_row("0° Plies:", 10, panel_counts_layout)
-        self.spin_panel_90 = self._create_spinbox_row("90° Plies:", 10, panel_counts_layout)
-        self.spin_panel_45 = self._create_spinbox_row("+45° Plies:", 10, panel_counts_layout)
-        self.spin_panel_m45 = self._create_spinbox_row("-45° Plies:", 10, panel_counts_layout)
+        self.lbl_panel_0 = QLabel()
+        self.lbl_panel_90 = QLabel()
+        self.lbl_panel_45 = QLabel()
+        self.lbl_panel_m45 = QLabel()
+
+        self.spin_panel_0 = self._create_spinbox_row(self.lbl_panel_0, 10, panel_counts_layout)
+        self.spin_panel_90 = self._create_spinbox_row(self.lbl_panel_90, 10, panel_counts_layout)
+        self.spin_panel_45 = self._create_spinbox_row(self.lbl_panel_45, 10, panel_counts_layout)
+        self.spin_panel_m45 = self._create_spinbox_row(self.lbl_panel_m45, 10, panel_counts_layout)
 
         # Apply button
-        self.btn_apply_panel = QPushButton("Apply to Panel")
+        self.btn_apply_panel = QPushButton()
         self.btn_apply_panel.clicked.connect(self._on_apply_panel_config)
         panel_counts_layout.addWidget(self.btn_apply_panel)
 
-        panel_counts_group.setLayout(panel_counts_layout)
-        layout.addWidget(panel_counts_group)
+        self.panel_counts_group.setLayout(panel_counts_layout)
+        layout.addWidget(self.panel_counts_group)
 
         # Drop Strategy
         strategy_row = QHBoxLayout()
         strategy_row.setSpacing(4)
-        strategy_row.addWidget(QLabel("Drop Strategy:"))
+        self.lbl_drop_strategy = QLabel()
+        strategy_row.addWidget(self.lbl_drop_strategy)
         self.strategy_combo = QComboBox()
         self.strategy_combo.addItem("Balanced", "balanced")
         self.strategy_combo.addItem("Drop 90° First", "drop_90_first")
@@ -531,16 +515,16 @@ class MainWindow(QMainWindow):
         layout.addLayout(strategy_row)
 
         # Status
-        self.manual_status = QLabel("⚠ Configure all panels before starting")
+        self.manual_status = QLabel()
         self.manual_status.setStyleSheet(f"color: #ffc107; font-size: 9px;")
         layout.addWidget(self.manual_status)
 
-        widget.setLayout(layout)
+        self.manual_group.setLayout(layout)
 
         # Initialize panel_definitions with defaults
         self._initialize_panel_definitions()
 
-        return widget
+        return self.manual_group
 
     def _initialize_panel_definitions(self):
         """Initialize panel definitions with default values."""
@@ -556,13 +540,12 @@ class MainWindow(QMainWindow):
             self.spin_panel_45.setValue(self.panel_definitions[0][45])
             self.spin_panel_m45.setValue(self.panel_definitions[0][-45])
 
-    def _create_spinbox_row(self, label_text: str, default_value: int,
+    def _create_spinbox_row(self, label: QLabel, default_value: int,
                            parent_layout: QVBoxLayout) -> QSpinBox:
         """Helper to create a labeled spinbox - MAINTAINS COMFORTABLE SIZE."""
         row = QHBoxLayout()
         row.setSpacing(4)
 
-        label = QLabel(label_text)
         label.setMinimumWidth(80)
         row.addWidget(label)
 
@@ -570,7 +553,6 @@ class MainWindow(QMainWindow):
         spinbox.setMinimum(0)
         spinbox.setMaximum(200)
         spinbox.setValue(default_value)
-        # Phase 9.6.1: Maintain comfortable size - DO NOT shrink
         spinbox.setMinimumWidth(60)
         row.addWidget(spinbox)
 
@@ -613,13 +595,12 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(4)
 
-        title = QLabel(tr('SECTION_VISUALIZATION'))
-        title.setProperty('class', 'section-header')
-        title.setStyleSheet("padding: 2px; margin-bottom: 2px;")
-        layout.addWidget(title)
+        self.canvas_title = QLabel()
+        self.canvas_title.setProperty('class', 'section-header')
+        self.canvas_title.setStyleSheet("padding: 2px; margin-bottom: 2px;")
+        layout.addWidget(self.canvas_title)
 
         self.canvas = MatplotlibCanvas(self, width=8, height=5, dpi=100)
-        # Phase 9.6: Allow canvas to shrink vertically
         self.canvas.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.canvas.setMinimumSize(100, 100)
         layout.addWidget(self.canvas)
@@ -633,19 +614,104 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(4)
 
-        title = QLabel(tr('SECTION_CONSOLE'))
-        title.setProperty('class', 'section-header')
-        title.setStyleSheet("padding: 2px; margin-bottom: 2px;")
-        layout.addWidget(title)
+        self.console_title = QLabel()
+        self.console_title.setProperty('class', 'section-header')
+        self.console_title.setStyleSheet("padding: 2px; margin-bottom: 2px;")
+        layout.addWidget(self.console_title)
 
         self.log_text = QTextEdit()
         self.log_text.setReadOnly(True)
-        # Phase 9.6: Allow log console to shrink vertically
         self.log_text.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.log_text.setMinimumHeight(50)
         layout.addWidget(self.log_text)
 
         return container
+
+
+    # ========================================================================
+    # PHASE 9.7: HOT-SWAP LOCALIZATION
+    # ========================================================================
+
+    def _update_ui_text(self):
+        """
+        Update all UI text based on current language.
+
+        Phase 9.7: Enables instant language switching without restart.
+        """
+        # Window title
+        self.setWindowTitle(tr('WINDOW_TITLE'))
+
+        # Header
+        self.company_label.setText(tr('COMPANY_NAME'))
+        self.app_title.setText(tr('WINDOW_TITLE'))
+        self.subtitle.setText("Config Studio v9.7")
+        self.lang_label.setText(tr('LBL_LANGUAGE'))
+
+        # Configuration Studio
+        self.studio_title.setText("⚙️ CONFIGURATION STUDIO")
+
+        # Tab titles
+        self.config_tabs.setTabText(0, "Global Settings")
+        self.config_tabs.setTabText(1, "Panel Config")
+
+        # Tab 1: Global Settings
+        self.master_group.setTitle("Master Laminate (Guide Stack)")
+        self.lbl_0_plies.setText("0° Plies:")
+        self.lbl_90_plies.setText("90° Plies:")
+        self.lbl_45_plies.setText("+45° Plies:")
+        self.lbl_m45_plies.setText("-45° Plies:")
+
+        self.rules_group.setTitle(tr('GRP_RULES'))
+        self.check_symmetry.setText(tr('LBL_SYMMETRY'))
+        self.check_balance.setText(tr('LBL_BALANCE'))
+        self.check_ten_percent.setText(tr('LBL_TEN_PERCENT'))
+        self.check_damtol.setText(tr('LBL_DAMTOL'))
+        self.check_disorientation.setText("Disorientation Rule (< 45°)")
+        self.check_disorientation.setToolTip("Limits angle jump between adjacent plies to 45°")
+        self.lbl_contiguity.setText(tr('LBL_CONTIGUITY'))
+
+        self.ga_group.setTitle("Genetic Algorithm")
+        self.lbl_generations.setText("Generations:")
+        self.lbl_population.setText("Population:")
+
+        # Tab 2: Panel Config
+        self.mode_group.setTitle("Configuration Mode")
+        self.radio_auto.setText("Auto-Taper (Progressive)")
+        self.radio_manual.setText("Manual Definition (Per-Panel)")
+
+        # Auto settings
+        self.auto_group.setTitle("Auto-Taper Settings")
+        self.lbl_auto_panels.setText("Number of Panels:")
+        self.lbl_taper.setText("Taper Factor:")
+        self.lbl_taper_help.setText("0.0 = No taper, 1.0 = Full taper")
+
+        # Manual settings
+        self.manual_group.setTitle("Manual Panel Definition")
+        self.lbl_manual_panels.setText("Number of Panels:")
+        self.lbl_panel_selector.setText("Configure Panel:")
+        self.panel_counts_group.setTitle("Ply Counts for Selected Panel")
+        self.lbl_panel_0.setText("0° Plies:")
+        self.lbl_panel_90.setText("90° Plies:")
+        self.lbl_panel_45.setText("+45° Plies:")
+        self.lbl_panel_m45.setText("-45° Plies:")
+        self.btn_apply_panel.setText("Apply to Panel")
+        self.lbl_drop_strategy.setText("Drop Strategy:")
+        self.manual_status.setText("⚠ Configure all panels before starting")
+
+        # Buttons
+        self.btn_start.setText(tr('BTN_START'))
+        self.btn_stop.setText(tr('BTN_STOP'))
+
+        # Visualization area
+        self.canvas_title.setText(tr('SECTION_VISUALIZATION'))
+        self.console_title.setText(tr('SECTION_CONSOLE'))
+
+        # Progress bar and status
+        self.progress_bar.setFormat(tr('PROGRESS_READY'))
+        self.statusBar().showMessage(tr('STATUS_READY'))
+
+        # Update canvas placeholder
+        self.canvas._show_placeholder(tr('PLACEHOLDER_VIS'))
 
 
     # ========================================================================
@@ -710,14 +776,22 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def _on_language_changed(self):
-        """Handle language change."""
+        """
+        Handle language change.
+
+        Phase 9.7: Instant update - NO RESTART REQUIRED!
+        """
         selected_code = self.language_combo.currentData()
         self.lang_manager.set_language(selected_code)
 
+        # Phase 9.7: Update all UI text instantly
+        self._update_ui_text()
+
+        # Show confirmation (no restart needed!)
         QMessageBox.information(
             self,
             tr('DIALOG_INFO'),
-            "Language will update on next restart.\nDil değişikliği yeniden başlatmada uygulanacak."
+            "Language updated successfully!\nDil başarıyla güncellendi!"
         )
 
     @Slot()
