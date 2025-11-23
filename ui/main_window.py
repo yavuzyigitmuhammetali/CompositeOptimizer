@@ -775,6 +775,8 @@ class MainWindow(QMainWindow):
         is_auto = self.radio_auto.isChecked()
         self.auto_settings_widget.setVisible(is_auto)
         self.manual_settings_widget.setVisible(not is_auto)
+        # In manual mode master counts are derived; disable manual edits
+        self.master_group.setEnabled(is_auto)
 
     @Slot()
     def _on_manual_panels_changed(self):
