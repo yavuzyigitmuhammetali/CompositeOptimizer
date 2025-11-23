@@ -578,6 +578,19 @@ class MainWindow(QMainWindow):
             self.spin_panel_45.setValue(self.panel_definitions[0][45])
             self.spin_panel_m45.setValue(self.panel_definitions[0][-45])
 
+    def _derive_master_counts_from_manual(self, panel_definitions):
+        """
+        Build guide stack ply counts from manual panel targets by taking
+        the max count per angle across all panels. Ensures the master
+        laminate is thick enough to support every panel's requirements.
+        """
+        angles = [0, 90, 45, -45]
+        master_counts = {angle: 0 for angle in angles}
+        for counts in panel_definitions.values():
+            for angle in angles:
+                master_counts[angle] = max(master_counts[angle], counts.get(angle, 0))
+        return master_counts
+
     def _create_spinbox_row(self, label: QLabel, default_value: int,
                            parent_layout: QVBoxLayout) -> QSpinBox:
         """Helper to create a labeled spinbox - MAINTAINS COMFORTABLE SIZE."""
@@ -769,14 +782,24 @@ class MainWindow(QMainWindow):
         num_panels = self.spin_panels_manual.value()
 
         # Update panel selector
+        self.panel_selector.blockSignals(True)
         self.panel_selector.clear()
         for i in range(num_panels):
             self.panel_selector.addItem(f"Panel {i+1}", i)
+        self.panel_selector.blockSignals(False)
+
+        # Remove configs for panels that were trimmed out
+        stale_panels = [idx for idx in list(self.panel_definitions.keys()) if idx >= num_panels]
+        for idx in stale_panels:
+            self.panel_definitions.pop(idx, None)
 
         # Initialize panel definitions for new panels
         for i in range(num_panels):
             if i not in self.panel_definitions:
                 self.panel_definitions[i] = {0: 10, 90: 10, 45: 10, -45: 10}
+
+        # Ensure current selection is valid and refresh spinboxes
+        self.panel_selector.setCurrentIndex(min(self.current_panel_idx, num_panels - 1))
 
     @Slot()
     def _on_panel_selected(self):
@@ -835,14 +858,6 @@ class MainWindow(QMainWindow):
     @Slot()
     def _on_start_clicked(self):
         """Handle Start Optimization button click (Phase 9.5 Hybrid)."""
-        # Gather master ply counts
-        target_counts = {
-            0: self.spin_0.value(),
-            90: self.spin_90.value(),
-            45: self.spin_45.value(),
-            -45: self.spin_m45.value()
-        }
-
         # Phase 9.6: Include disorientation_rule in config
         rule_config = RuleConfig(
             symmetry_enforced=self.check_symmetry.isChecked(),
@@ -853,19 +868,28 @@ class MainWindow(QMainWindow):
             max_contiguity=self.spin_contiguity.value()
         )
 
-        # Pre-validate master laminate
-        is_valid, errors = InputValidator.validate_feasibility(target_counts, rule_config)
-        if not is_valid:
-            error_list = "\n".join(f"• {err}" for err in errors)
-            error_msg = tr('VALIDATION_FAILED_DETAIL', errors=error_list)
-            QMessageBox.warning(self, tr('DIALOG_WARNING'), error_msg)
-            return
-
         # Phase 9.5: Determine mode and gather parameters
         is_auto_mode = self.radio_auto.isChecked()
 
+        target_counts = None
+
         if is_auto_mode:
             # AUTO MODE
+            target_counts = {
+                0: self.spin_0.value(),
+                90: self.spin_90.value(),
+                45: self.spin_45.value(),
+                -45: self.spin_m45.value()
+            }
+
+            # Pre-validate master laminate
+            is_valid, errors = InputValidator.validate_feasibility(target_counts, rule_config)
+            if not is_valid:
+                error_list = "\n".join(f"• {err}" for err in errors)
+                error_msg = tr('VALIDATION_FAILED_DETAIL', errors=error_list)
+                QMessageBox.warning(self, tr('DIALOG_WARNING'), error_msg)
+                return
+
             num_panels = self.spin_panels.value()
             taper_factor = self.spin_taper.value()
             panel_definitions = None
@@ -874,16 +898,32 @@ class MainWindow(QMainWindow):
             # MANUAL MODE
             num_panels = self.spin_panels_manual.value()
             taper_factor = 0.5  # Not used
-            panel_definitions = self.panel_definitions.copy()
+            base_definitions = self.panel_definitions
+            panel_definitions = {
+                idx: base_definitions[idx].copy() for idx in range(num_panels) if idx in base_definitions
+            }
             drop_strategy = self.strategy_combo.currentData()
 
-            # Validate that all panels are configured
-            if len(panel_definitions) != num_panels:
+            # Validate that all required panels are configured
+            missing_panels = [idx + 1 for idx in range(num_panels) if idx not in base_definitions]
+            if missing_panels:
+                missing_list = ", ".join(str(p) for p in missing_panels)
                 QMessageBox.warning(
                     self,
                     "Configuration Incomplete",
-                    f"Please configure all {num_panels} panels before starting."
+                    f"Please configure panel(s): {missing_list}."
                 )
+                return
+
+            # Derive master (guide) ply counts from manual definitions
+            target_counts = self._derive_master_counts_from_manual(panel_definitions)
+
+            # Pre-validate master laminate built from manual targets
+            is_valid, errors = InputValidator.validate_feasibility(target_counts, rule_config)
+            if not is_valid:
+                error_list = "\n".join(f"• {err}" for err in errors)
+                error_msg = tr('VALIDATION_FAILED_DETAIL', errors=error_list)
+                QMessageBox.warning(self, tr('DIALOG_WARNING'), error_msg)
                 return
 
         # Clear previous results
