@@ -24,7 +24,7 @@ from solver.repair import (
     repair_disorientation_lamarckian,
 )
 from core.matrix_model import MatrixBlueprint, FORCED_EMPTY
-from core.constraints import get_row_lock_vector
+from core.constraints import get_row_lock_vector, get_effective_target_counts
 
 
 class OptimizationWorker(QThread):
@@ -93,13 +93,82 @@ class OptimizationWorker(QThread):
             self.log_message.emit("✓ Input validation passed!")
             self.log_message.emit("")
 
-            # Master laminate height derived from target counts
-            total_plies = sum(self.target_counts.values())
-            self.log_message.emit(f"Master Laminate Height (plies): {total_plies}")
-
-            # VMD constraints
+            # Master laminate height / targets
             fixed_genes = None
             if self.matrix_blueprint is not None:
+                # Use blueprint-defined height (thickest panel) and reconcile targets intelligently
+                total_plies = self.matrix_blueprint.get_max_panel_height()
+
+                # Locked targets from blueprint
+                locked_targets = get_effective_target_counts(self.matrix_blueprint)
+                locked_sum = sum(locked_targets.values())
+
+                # Global targets from UI (ratios)
+                global_targets = self.target_counts or {0: 0, 90: 0, 45: 0, -45: 0}
+                global_sum = sum(global_targets.values())
+                if global_sum == 0:
+                    global_targets = {0: 1, 90: 1, 45: 1, -45: 1}
+                    global_sum = 4
+
+                angles = [0, 90, 45, -45]
+
+                def scale_to_height(base_targets, height):
+                    raw = {a: (base_targets.get(a, 0) * height / global_sum) for a in angles}
+                    floored = {a: int(np.floor(raw[a])) for a in angles}
+                    remainders = {a: raw[a] - floored[a] for a in angles}
+                    total_floor = sum(floored.values())
+                    diff = height - total_floor
+                    if diff > 0:
+                        for a, _ in sorted(remainders.items(), key=lambda kv: kv[1], reverse=True):
+                            if diff <= 0:
+                                break
+                            floored[a] += 1
+                            diff -= 1
+                    return floored
+
+                if locked_sum >= 0.5 * total_plies:
+                    # Heavy locks: trust locked counts, pad using global ratios
+                    targets = locked_targets.copy()
+                    remaining = max(0, total_plies - locked_sum)
+                    if remaining > 0:
+                        padding = scale_to_height(global_targets, remaining)
+                        for a in angles:
+                            targets[a] = targets.get(a, 0) + padding.get(a, 0)
+                else:
+                    # Light/no locks: scale global ratios to VMD height, then enforce locks
+                    targets = scale_to_height(global_targets, total_plies)
+                    for a in angles:
+                        locked_val = locked_targets.get(a, 0)
+                        if targets.get(a, 0) < locked_val:
+                            targets[a] = locked_val
+                    # Fix any overflow after enforcing locks
+                    overflow = sum(targets.values()) - total_plies
+                    if overflow > 0:
+                        # Reduce from angles with largest slack above locked counts
+                        slacks = {a: targets[a] - locked_targets.get(a, 0) for a in angles}
+                        for a, _ in sorted(slacks.items(), key=lambda kv: kv[1], reverse=True):
+                            if overflow <= 0:
+                                break
+                            if slacks[a] <= 0:
+                                continue
+                            take = min(slacks[a], overflow)
+                            targets[a] -= take
+                            overflow -= take
+                    elif overflow < 0:
+                        deficit = -overflow
+                        # Add deficit to angles with highest global ratio
+                        ratios = {a: global_targets.get(a, 0) / global_sum for a in angles}
+                        for a, _ in sorted(ratios.items(), key=lambda kv: kv[1], reverse=True):
+                            if deficit <= 0:
+                                break
+                            targets[a] += 1
+                            deficit -= 1
+
+                self.target_counts = targets
+
+                self.log_message.emit(f"Master Laminate Height (plies) from VMD: {total_plies}")
+                self.log_message.emit(f"Reconciled targets for VMD: {self.target_counts}")
+
                 self.log_message.emit("=" * 60)
                 self.log_message.emit("VMD MODE ACTIVATED - Processing Blueprint Constraints")
                 self.log_message.emit("=" * 60)
@@ -136,6 +205,9 @@ class OptimizationWorker(QThread):
                 self.log_message.emit("⚠ CONSTRAINT MODE: GA will NEVER modify locked cells!")
                 self.log_message.emit("=" * 60)
                 self.log_message.emit("")
+            else:
+                total_plies = sum(self.target_counts.values())
+                self.log_message.emit(f"Master Laminate Height (plies): {total_plies}")
 
             # Initialize Genetic Algorithm
             self.log_message.emit("Initializing Genetic Algorithm...")

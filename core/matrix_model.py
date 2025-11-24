@@ -367,6 +367,16 @@ class MatrixBlueprint:
             panel_idx: max_plies for panel_idx in range(num_panels)
         }
 
+    def get_max_panel_height(self) -> int:
+        """
+        Return the maximum panel ply count currently defined.
+
+        Defaults to max_plies if panel_ply_counts is empty.
+        """
+        if not self.panel_ply_counts:
+            return self.max_plies
+        return max(self.panel_ply_counts.values())
+
     def validate(self) -> Tuple[bool, Optional[str]]:
         """
         Validate the integrity of the grid data with engineering physics checks.

@@ -608,6 +608,19 @@ class MainWindow(QMainWindow):
         self.lbl_matrix_status.setWordWrap(True)
         layout.addWidget(self.lbl_matrix_status)
 
+        # Drop strategy (shared with advanced mode)
+        strategy_row_adv = QHBoxLayout()
+        strategy_row_adv.setSpacing(4)
+        self.lbl_drop_strategy_adv = QLabel("Drop Strategy:")
+        strategy_row_adv.addWidget(self.lbl_drop_strategy_adv)
+        self.strategy_combo_adv = QComboBox()
+        self.strategy_combo_adv.addItem("Balanced", "balanced")
+        self.strategy_combo_adv.addItem("Drop 90° First", "drop_90_first")
+        self.strategy_combo_adv.addItem("Drop 0° First", "drop_0_first")
+        self.strategy_combo_adv.addItem("Outer First", "outer_first")
+        strategy_row_adv.addWidget(self.strategy_combo_adv)
+        layout.addLayout(strategy_row_adv)
+
         # Feature highlights
         features_label = QLabel()
         features_label.setWordWrap(True)
@@ -822,6 +835,7 @@ class MainWindow(QMainWindow):
             "✓ Per-panel target constraints | ✓ Physical continuity validation | "
             "✓ Real-time statistics | ✓ 60 FPS performance (20,000+ cells)"
         )
+        self.lbl_drop_strategy_adv.setText("Drop Strategy:")
         self._update_matrix_status_label()
 
         # Buttons
@@ -1093,6 +1107,7 @@ class MainWindow(QMainWindow):
 
             num_panels = self.matrix_blueprint.num_panels
             matrix_blueprint = self.matrix_blueprint
+            drop_strategy = self.strategy_combo_adv.currentData()
 
         elif is_auto_mode:
             # AUTO MODE
