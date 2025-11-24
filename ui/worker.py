@@ -223,20 +223,20 @@ class OptimizationWorker(QThread):
 
             # Apply drop patterns
             if self.matrix_blueprint is not None:
-                self.log_message.emit("Applying VMD Blueprint drop patterns (FORCED_EMPTY enforced)...")
-                max_rows = min(total_plies, self.matrix_blueprint.max_plies)
-                max_cols = min(self.num_panels, self.matrix_blueprint.num_panels)
+                self.log_message.emit("Using VMD Targets with Smart Drop Manager...")
 
-                for c in range(max_cols):
-                    for r in range(max_rows):
-                        if self.matrix_blueprint.grid[r, c] == FORCED_EMPTY:
-                            if hasattr(sst, "set_dropped"):
-                                sst.set_dropped(c, r)
-                            else:
-                                # Fallback if SST doesn't expose set_dropped
-                                sst.panel_masks[c, r] = False
+                # Panel targets from blueprint (total plies per panel)
+                vmd_targets = getattr(self.matrix_blueprint, "panel_ply_counts", None)
+                if not vmd_targets:
+                    vmd_targets = {idx: self.matrix_blueprint.max_plies for idx in range(self.matrix_blueprint.num_panels)}
 
-                self.log_message.emit("✓ Blueprint drop patterns applied!")
+                sst = DropManager.optimize_sst_drops(
+                    sst,
+                    panel_targets=vmd_targets,
+                    drop_strategy=self.drop_strategy,
+                )
+
+                self.log_message.emit("✓ VMD drop patterns optimized via DropManager!")
 
             elif self.panel_definitions is not None:
                 # Manual mode

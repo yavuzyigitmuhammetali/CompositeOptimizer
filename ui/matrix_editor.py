@@ -750,16 +750,8 @@ class MatrixEditorDialog(QDialog):
         """
         Handle ply count spinbox changes and update the grid.
 
-        When a user changes a panel's ply count:
-        1. Rows 0 to (value-1): Become active (if FORCED_EMPTY, convert to FREE)
-        2. Rows value to max_plies: Become FORCED_EMPTY (grayed out)
-        3. Locked cells in active region are preserved
-        4. Table is refreshed to show visual changes
-
-        Args:
-            value: New ply count value
-
-        Time Complexity: O(max_plies) - single column update
+        In "Smart Hybrid" mode we do NOT clip or paint cells. We only record the
+        target ply count per panel; drop calculation happens later in the worker.
         """
         # Get the panel index from sender
         spinbox = self.sender()
@@ -770,25 +762,8 @@ class MatrixEditorDialog(QDialog):
         if panel_idx is None:
             return
 
-        # Update grid for this panel
-        ply_count = value
-        max_plies = self.blueprint.max_plies
-
-        # Active region: Rows 0 to (ply_count - 1)
-        for row_idx in range(ply_count):
-            cell_value = self.blueprint.grid[row_idx, panel_idx]
-            if cell_value == FORCED_EMPTY:
-                # Expand the active region
-                self.blueprint.grid[row_idx, panel_idx] = FREE
-
-        # Inactive region: Rows ply_count to max_plies
-        for row_idx in range(ply_count, max_plies):
-            self.blueprint.grid[row_idx, panel_idx] = FORCED_EMPTY
-
-        # Refresh table display
-        top_left = self.model.index(0, panel_idx)
-        bottom_right = self.model.index(max_plies - 1, panel_idx)
-        self.model.dataChanged.emit(top_left, bottom_right)
+        # Record target ply count; actual drops are computed later by DropManager
+        self.blueprint.panel_ply_counts[panel_idx] = value
 
         # Update info label
         self._update_info_label()

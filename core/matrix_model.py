@@ -362,6 +362,10 @@ class MatrixBlueprint:
         # Target counts for orientation constraints (e.g., "Panel 1 needs 10x 0° plies")
         # Format: {(panel_idx, orientation): target_count}
         self.target_counts: Dict[Tuple[int, int], int] = {}
+        # Target ply counts per panel (used by VMD/DropManager). Default: full height.
+        self.panel_ply_counts: Dict[int, int] = {
+            panel_idx: max_plies for panel_idx in range(num_panels)
+        }
 
     def validate(self) -> Tuple[bool, Optional[str]]:
         """
