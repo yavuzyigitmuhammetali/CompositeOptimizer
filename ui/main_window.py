@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGroupBox,
     QLabel, QSpinBox, QCheckBox, QPushButton, QTextEdit, QProgressBar,
     QMessageBox, QSplitter, QFrame, QComboBox, QTabWidget, QRadioButton,
-    QButtonGroup, QSlider, QDoubleSpinBox, QSizePolicy, QScrollArea
+    QButtonGroup, QSlider, QDoubleSpinBox, QSizePolicy, QScrollArea, QDialog
 )
 from PySide6.QtCore import Qt, Slot
 from PySide6.QtGui import QFont
@@ -416,14 +416,19 @@ class MainWindow(QMainWindow):
         self.mode_button_group = QButtonGroup()
         self.radio_auto = QRadioButton()
         self.radio_manual = QRadioButton()
+        self.radio_advanced = QRadioButton()
         self.mode_button_group.addButton(self.radio_auto)
         self.mode_button_group.addButton(self.radio_manual)
+        self.mode_button_group.addButton(self.radio_advanced)
         self.radio_auto.setChecked(True)
 
         self.radio_auto.toggled.connect(self._on_mode_changed)
+        self.radio_manual.toggled.connect(self._on_mode_changed)
+        self.radio_advanced.toggled.connect(self._on_mode_changed)
 
         mode_layout.addWidget(self.radio_auto)
         mode_layout.addWidget(self.radio_manual)
+        mode_layout.addWidget(self.radio_advanced)
         self.mode_group.setLayout(mode_layout)
         layout.addWidget(self.mode_group)
 
@@ -435,6 +440,11 @@ class MainWindow(QMainWindow):
         self.manual_settings_widget = self._create_manual_settings()
         self.manual_settings_widget.setVisible(False)
         layout.addWidget(self.manual_settings_widget)
+
+        # Advanced Mode Settings (Visual Matrix Designer)
+        self.advanced_settings_widget = self._create_advanced_settings()
+        self.advanced_settings_widget.setVisible(False)
+        layout.addWidget(self.advanced_settings_widget)
 
         layout.addStretch()
 
@@ -563,6 +573,55 @@ class MainWindow(QMainWindow):
         self._initialize_panel_definitions()
 
         return self.manual_group
+
+    def _create_advanced_settings(self) -> QWidget:
+        """
+        Advanced Mode Settings - Visual Matrix Designer integration.
+
+        Provides access to the full Visual Matrix Designer for pixel-perfect
+        ply definitions with engineering physics validation.
+        """
+        from ui.styles import STATUS_INFO, VIS_PRIMARY
+
+        self.advanced_group = QGroupBox()
+        layout = QVBoxLayout()
+        layout.setSpacing(10)
+        layout.setContentsMargins(10, 12, 10, 10)
+
+        # Description
+        desc_label = QLabel()
+        desc_label.setWordWrap(True)
+        desc_label.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 10px;")
+        layout.addWidget(desc_label)
+        self.lbl_advanced_desc = desc_label
+
+        # Main action button
+        self.btn_open_matrix_designer = QPushButton()
+        self.btn_open_matrix_designer.setProperty("class", "launch")
+        self.btn_open_matrix_designer.setMinimumHeight(60)
+        self.btn_open_matrix_designer.clicked.connect(self._open_matrix_designer)
+        layout.addWidget(self.btn_open_matrix_designer)
+
+        # Status label
+        self.lbl_matrix_status = QLabel()
+        self.lbl_matrix_status.setStyleSheet(f"color: {STATUS_INFO}; font-size: 11px; font-weight: bold;")
+        self.lbl_matrix_status.setWordWrap(True)
+        layout.addWidget(self.lbl_matrix_status)
+
+        # Feature highlights
+        features_label = QLabel()
+        features_label.setWordWrap(True)
+        features_label.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 9px;")
+        layout.addWidget(features_label)
+        self.lbl_advanced_features = features_label
+
+        self.advanced_group.setLayout(layout)
+
+        # Initialize blueprint as None
+        self.matrix_blueprint = None
+        self._update_matrix_status_label()
+
+        return self.advanced_group
 
     def _initialize_panel_definitions(self):
         """Initialize panel definitions with default values."""
@@ -729,6 +788,7 @@ class MainWindow(QMainWindow):
         self.mode_group.setTitle("Configuration Mode")
         self.radio_auto.setText("Auto-Taper (Progressive)")
         self.radio_manual.setText("Manual Definition (Per-Panel)")
+        self.radio_advanced.setText("Advanced (Visual Matrix Designer)")
 
         # Auto settings
         self.auto_group.setTitle("Auto-Taper Settings")
@@ -748,6 +808,21 @@ class MainWindow(QMainWindow):
         self.btn_apply_panel.setText("Apply to Panel")
         self.lbl_drop_strategy.setText("Drop Strategy:")
         self.manual_status.setText("⚠ Configure all panels before starting")
+
+        # Advanced settings
+        self.advanced_group.setTitle("Visual Matrix Designer")
+        self.lbl_advanced_desc.setText(
+            "The Visual Matrix Designer provides pixel-perfect control over ply orientations "
+            "with engineering physics validation. Paint cell states interactively, set numeric "
+            "targets per panel, and ensure manufacturability with automatic continuity checks."
+        )
+        self.btn_open_matrix_designer.setText("🎨 OPEN MATRIX DESIGNER")
+        self.lbl_advanced_features.setText(
+            "✓ Excel-like interactive grid | ✓ Paint brush tools for fast editing | "
+            "✓ Per-panel target constraints | ✓ Physical continuity validation | "
+            "✓ Real-time statistics | ✓ 60 FPS performance (20,000+ cells)"
+        )
+        self._update_matrix_status_label()
 
         # Buttons
         self.btn_start.setText(tr('BTN_START'))
@@ -771,11 +846,20 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def _on_mode_changed(self):
-        """Handle mode switch (Auto vs Manual)."""
+        """Handle mode switch (Auto vs Manual vs Advanced)."""
         is_auto = self.radio_auto.isChecked()
+        is_manual = self.radio_manual.isChecked()
+        is_advanced = self.radio_advanced.isChecked()
+
+        # Show/hide appropriate settings widgets
         self.auto_settings_widget.setVisible(is_auto)
-        self.manual_settings_widget.setVisible(not is_auto)
-        # In manual mode master counts are derived; disable manual edits
+        self.manual_settings_widget.setVisible(is_manual)
+        self.advanced_settings_widget.setVisible(is_advanced)
+
+        # Master laminate group behavior:
+        # - Auto mode: enabled (user defines master counts)
+        # - Manual mode: disabled (derived from panel definitions)
+        # - Advanced mode: disabled (derived from matrix blueprint)
         self.master_group.setEnabled(is_auto)
 
     @Slot()
@@ -832,6 +916,106 @@ class MainWindow(QMainWindow):
         self.manual_status.setText(f"✓ Panel {panel_idx+1} configured")
         self.manual_status.setStyleSheet("color: #28a745; font-size: 9px;")
 
+    @Slot()
+    def _open_matrix_designer(self):
+        """
+        Open the Visual Matrix Designer dialog.
+
+        Initializes or updates the matrix blueprint and launches the interactive editor.
+        On accept, updates the status label and stores the blueprint for optimization.
+        """
+        from core.matrix_model import MatrixBlueprint
+        from ui.matrix_editor import MatrixEditorDialog
+
+        # Get master laminate configuration
+        master_counts = {
+            0: self.spin_0.value(),
+            90: self.spin_90.value(),
+            45: self.spin_45.value(),
+            -45: self.spin_m45.value()
+        }
+
+        # Calculate max plies from master counts
+        max_plies = sum(master_counts.values())
+
+        if max_plies == 0:
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.warning(
+                self,
+                "Configuration Required",
+                "Please define the Master Laminate configuration first.\n\n"
+                "Go to the 'Global Settings' tab and set the ply counts for each orientation."
+            )
+            return
+
+        # Initialize blueprint if not exists
+        if self.matrix_blueprint is None:
+            # Ask for number of panels
+            from PySide6.QtWidgets import QInputDialog
+            num_panels, ok = QInputDialog.getInt(
+                self,
+                "Matrix Size",
+                "Enter the number of panels:",
+                5,      # value
+                1,      # minValue
+                100     # maxValue
+            )
+
+            if not ok:
+                return
+
+            self.matrix_blueprint = MatrixBlueprint(max_plies=max_plies, num_panels=num_panels)
+        else:
+            # Verify blueprint size matches current master counts
+            if self.matrix_blueprint.max_plies != max_plies:
+                from PySide6.QtWidgets import QMessageBox
+                reply = QMessageBox.question(
+                    self,
+                    "Blueprint Size Mismatch",
+                    f"Current blueprint has {self.matrix_blueprint.max_plies} plies, "
+                    f"but master laminate has {max_plies} plies.\n\n"
+                    f"Do you want to create a new blueprint?",
+                    QMessageBox.Yes | QMessageBox.No
+                )
+
+                if reply == QMessageBox.Yes:
+                    num_panels = self.matrix_blueprint.num_panels
+                    self.matrix_blueprint = MatrixBlueprint(max_plies=max_plies, num_panels=num_panels)
+                else:
+                    return
+
+        # Open the editor dialog
+        dialog = MatrixEditorDialog(self.matrix_blueprint, parent=self)
+        result = dialog.exec()
+
+        if result == QDialog.Accepted:
+            # Update status label
+            self._update_matrix_status_label()
+
+            # Show success message
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.information(
+                self,
+                "Blueprint Saved",
+                f"Matrix blueprint configured successfully!\n\n"
+                f"Size: {self.matrix_blueprint.max_plies} plies × {self.matrix_blueprint.num_panels} panels\n"
+                f"You can now start the optimization."
+            )
+
+    def _update_matrix_status_label(self):
+        """Update the matrix blueprint status label."""
+        if self.matrix_blueprint is None:
+            self.lbl_matrix_status.setText("📊 Status: No blueprint defined")
+            self.lbl_matrix_status.setStyleSheet("color: #ffc107; font-size: 11px; font-weight: bold;")
+        else:
+            stats = self.matrix_blueprint.get_statistics()
+            self.lbl_matrix_status.setText(
+                f"✓ Blueprint Defined: {self.matrix_blueprint.max_plies} plies × "
+                f"{self.matrix_blueprint.num_panels} panels | "
+                f"Locked: {stats['locked_cells']} cells ({stats['percent_locked']:.1f}%)"
+            )
+            self.lbl_matrix_status.setStyleSheet("color: #28a745; font-size: 11px; font-weight: bold;")
+
 
     # ========================================================================
     # EVENT HANDLERS - MAIN ACTIONS
@@ -870,12 +1054,47 @@ class MainWindow(QMainWindow):
             max_contiguity=self.spin_contiguity.value()
         )
 
-        # Phase 9.5: Determine mode and gather parameters
+        # Phase 9.5/10: Determine mode and gather parameters
         is_auto_mode = self.radio_auto.isChecked()
+        is_manual_mode = self.radio_manual.isChecked()
+        is_advanced_mode = self.radio_advanced.isChecked()
 
         target_counts = None
+        panel_definitions = None
+        drop_strategy = "balanced"
+        taper_factor = self.spin_taper.value() if is_auto_mode else 0.5
+        num_panels = self.spin_panels.value()  # default; may override per mode
+        matrix_blueprint = None
 
-        if is_auto_mode:
+        if is_advanced_mode:
+            # ADVANCED (VMD) MODE
+            if self.matrix_blueprint is None:
+                QMessageBox.warning(
+                    self,
+                    "Matrix Blueprint Required",
+                    "Please define a Matrix Blueprint first by opening the Visual Matrix Designer."
+                )
+                return
+
+            target_counts = {
+                0: self.spin_0.value(),
+                90: self.spin_90.value(),
+                45: self.spin_45.value(),
+                -45: self.spin_m45.value()
+            }
+
+            # Optional sanity validation of the master laminate counts
+            is_valid, errors = InputValidator.validate_feasibility(target_counts, rule_config)
+            if not is_valid:
+                error_list = "\n".join(f"• {err}" for err in errors)
+                error_msg = tr('VALIDATION_FAILED_DETAIL', errors=error_list)
+                QMessageBox.warning(self, tr('DIALOG_WARNING'), error_msg)
+                return
+
+            num_panels = self.matrix_blueprint.num_panels
+            matrix_blueprint = self.matrix_blueprint
+
+        elif is_auto_mode:
             # AUTO MODE
             target_counts = {
                 0: self.spin_0.value(),
@@ -896,10 +1115,11 @@ class MainWindow(QMainWindow):
             taper_factor = self.spin_taper.value()
             panel_definitions = None
             drop_strategy = "balanced"
-        else:
+
+        elif is_manual_mode:
             # MANUAL MODE
             num_panels = self.spin_panels_manual.value()
-            taper_factor = 0.5  # Not used
+            taper_factor = 0.5  # Not used in manual mode
             base_definitions = self.panel_definitions
             panel_definitions = {
                 idx: base_definitions[idx].copy() for idx in range(num_panels) if idx in base_definitions
@@ -928,6 +1148,11 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, tr('DIALOG_WARNING'), error_msg)
                 return
 
+        else:
+            # Fallback: no mode selected
+            QMessageBox.warning(self, tr('DIALOG_WARNING'), "Please select a configuration mode.")
+            return
+
         # Clear previous results
         self.log_text.clear()
         self.canvas._show_placeholder(tr('PLACEHOLDER_RUNNING'), '#00d4ff')
@@ -941,7 +1166,8 @@ class MainWindow(QMainWindow):
             pop_size=self.spin_population.value(),
             panel_definitions=panel_definitions,
             drop_strategy=drop_strategy,
-            taper_factor=taper_factor
+            taper_factor=taper_factor,
+            matrix_blueprint=matrix_blueprint
         )
 
         # Connect signals

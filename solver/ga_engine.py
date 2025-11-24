@@ -4,7 +4,7 @@ Now respects all rule flags including disorientation_rule.
 """
 import numpy as np
 import random
-from typing import List, Dict
+from typing import List, Dict, Optional
 from copy import deepcopy
 from core.rules import RuleConfig
 from core.dna import PLY_0, PLY_90, PLY_45, PLY_M45
@@ -30,12 +30,29 @@ class GeneticOptimizer:
     - Added disorientation_rule support
     """
 
-    def __init__(self, target_counts: Dict[int, int], config: RuleConfig, pop_size=100, mutation_rate=0.1):
+    def __init__(
+        self,
+        target_counts: Dict[int, int],
+        config: RuleConfig,
+        pop_size=100,
+        mutation_rate=0.1,
+        fixed_genes: Optional[np.ndarray] = None
+    ):
         self.target_counts = target_counts
         self.config = config
         self.pop_size = pop_size
         self.mutation_rate = mutation_rate
         self.population: List[np.ndarray] = []
+
+        # VMD Integration: Lock constraints (Phase 10)
+        self.fixed_genes = fixed_genes  # 1D array: 0-3 = locked, -1 = free
+        self.has_constraints = fixed_genes is not None
+
+        # Precompute mutable indices for fast mutation
+        if self.has_constraints:
+            self.mutable_indices = np.where(fixed_genes == -1)[0]
+        else:
+            self.mutable_indices = None
 
         # Calculate target ratios for fitness
         total = sum(target_counts.values())
@@ -47,14 +64,23 @@ class GeneticOptimizer:
 
         Phase 9.5 Fix: Passes symmetry_enforced flag to StackBuilder!
         Phase 9.6 Update: Applies disorientation repair if enabled.
+        Phase 10 Update: Uses constrained seeding when fixed_genes is present.
         """
         self.population = []
         for _ in range(self.pop_size):
-            # CRITICAL FIX: Pass symmetry flag to StackBuilder
-            ind = StackBuilder.generate_smart_seed(
-                self.target_counts,
-                symmetry_enforced=self.config.symmetry_enforced
-            )
+            if self.has_constraints:
+                # VMD MODE: Use constrained seeding
+                ind = StackBuilder.generate_constrained_seed(
+                    self.target_counts,
+                    self.fixed_genes,
+                    symmetry_enforced=self.config.symmetry_enforced
+                )
+            else:
+                # STANDARD MODE: Use unconstrained seeding
+                ind = StackBuilder.generate_smart_seed(
+                    self.target_counts,
+                    symmetry_enforced=self.config.symmetry_enforced
+                )
 
             # Apply repairs to ensure constraints are met from start
             if self.config.max_contiguity > 0:
@@ -63,6 +89,10 @@ class GeneticOptimizer:
                 ind = repair_damtol_lamarckian(ind)
             if self.config.disorientation_rule:
                 ind = repair_disorientation_lamarckian(ind)
+
+            # CRITICAL: Restore locks after repair (repair might have mutated them)
+            if self.has_constraints:
+                ind = self._restore_locks(ind)
 
             self.population.append(ind)
 
@@ -116,6 +146,10 @@ class GeneticOptimizer:
                 child = self._crossover_gene_rank(parent1, parent2)
                 child = self._mutate(child)
 
+                # VMD: Restore locks after crossover/mutation (CRITICAL!)
+                if self.has_constraints:
+                    child = self._restore_locks(child)
+
                 # 4. Lamarckian Repair (CRITICAL)
                 if self.config.max_contiguity > 0:
                     child = repair_contiguity_lamarckian(child, self.config.max_contiguity)
@@ -123,6 +157,10 @@ class GeneticOptimizer:
                     child = repair_damtol_lamarckian(child)
                 if self.config.disorientation_rule:
                     child = repair_disorientation_lamarckian(child)
+
+                # VMD: Restore locks AGAIN after repair (repair might mutate locks)
+                if self.has_constraints:
+                    child = self._restore_locks(child)
 
                 new_pop.append(child)
 
@@ -178,10 +216,35 @@ class GeneticOptimizer:
         Swaps two random plies.
 
         Phase 9.5 Fix: Respects symmetry_enforced flag!
+        Phase 10 Update: Respects fixed_genes constraints!
         """
         if random.random() < self.mutation_rate:
-            if self.config.symmetry_enforced:
-                # SYMMETRIC MODE: Mutate half-stack and update mirror
+            if self.has_constraints:
+                # CONSTRAINED MODE: Only mutate FREE genes (CRITICAL!)
+                if len(self.mutable_indices) < 2:
+                    # Not enough FREE genes to swap
+                    return stack
+
+                # Pick two random FREE indices
+                idx1, idx2 = random.sample(list(self.mutable_indices), 2)
+
+                # Swap (only FREE genes can be swapped)
+                stack[idx1], stack[idx2] = stack[idx2], stack[idx1]
+
+                # If symmetry is enforced, update mirrors (if they're also FREE)
+                if self.config.symmetry_enforced:
+                    n = len(stack)
+                    mirror_idx1 = n - 1 - idx1
+                    mirror_idx2 = n - 1 - idx2
+
+                    # Only update mirrors if they're also FREE
+                    if self.fixed_genes[mirror_idx1] == -1:
+                        stack[mirror_idx1] = stack[idx1]
+                    if self.fixed_genes[mirror_idx2] == -1:
+                        stack[mirror_idx2] = stack[idx2]
+
+            elif self.config.symmetry_enforced:
+                # SYMMETRIC MODE (no constraints): Mutate half-stack and update mirror
                 n = len(stack) // 2
                 idx1, idx2 = random.sample(range(n), 2)
 
@@ -193,11 +256,45 @@ class GeneticOptimizer:
                 stack[-1-idx2] = stack[idx2]
 
             else:
-                # NON-SYMMETRIC MODE: Mutate anywhere in full stack
+                # NON-SYMMETRIC MODE (no constraints): Mutate anywhere in full stack
                 n = len(stack)
                 idx1, idx2 = random.sample(range(n), 2)
 
                 # Simple swap
                 stack[idx1], stack[idx2] = stack[idx2], stack[idx1]
+
+        return stack
+
+    def _restore_locks(self, stack: np.ndarray) -> np.ndarray:
+        """
+        Restore all locked genes to their fixed values.
+
+        This is CRITICAL for VMD integration. After crossover, mutation, or repair,
+        we MUST restore the user's locks to ensure they are never modified.
+
+        Args:
+            stack: DNA array (potentially modified)
+
+        Returns:
+            np.ndarray: DNA array with all locks restored
+
+        Time Complexity: O(n) where n = len(stack)
+
+        Example:
+            >>> fixed_genes = np.array([0, 0, -1, -1, 1, 1], dtype=np.int8)
+            >>> stack = np.array([2, 3, 1, 0, 2, 3], dtype=np.int8)  # Corrupted
+            >>> restored = _restore_locks(stack)
+            >>> print(restored)
+            [0, 0, 1, 0, 1, 1]  # Rows 0,1,4,5 restored from fixed_genes
+            #   ^--locked--^    ^-FREE-^  ^--locked--^
+        """
+        if not self.has_constraints:
+            return stack
+
+        # Overwrite locked positions with original values
+        for idx, lock_val in enumerate(self.fixed_genes):
+            if lock_val != -1:
+                # This is a locked gene - restore it
+                stack[idx] = lock_val
 
         return stack
