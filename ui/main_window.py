@@ -25,8 +25,12 @@ from matplotlib.colors import ListedColormap
 from core.rules import RuleConfig, InputValidator
 from core.dna import PLY_0, PLY_90, PLY_45, PLY_M45
 from ui.worker import OptimizationWorker
-from ui.styles import get_stylesheet, get_header_style, DEEP_SPACE, TEXT_MUTED
+from ui.styles import get_stylesheet, get_header_style, DEEP_SPACE, TEXT_MUTED, STATUS_INFO, TEXT_WHITE, BORDER_ACCENT
 from ui.i18n import LanguageManager, tr
+
+# Audit System Integration
+import audit_engine
+from ui.audit_window import AuditReportDialog
 
 
 # ============================================================================
@@ -251,6 +255,39 @@ class MainWindow(QMainWindow):
         self.btn_stop.setEnabled(False)
         self.btn_stop.clicked.connect(self._on_stop_clicked)
         buttons_layout.addWidget(self.btn_stop)
+
+        # --- CERTIFICATION AUDIT BUTTON ---
+        self.btn_audit = QPushButton()
+        self.btn_audit.setMinimumHeight(50)
+        self.btn_audit.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {STATUS_INFO};
+                color: {TEXT_WHITE};
+                border: 2px solid {BORDER_ACCENT};
+                border-radius: 6px;
+                font-size: 13px;
+                font-weight: bold;
+                padding: 12px;
+            }}
+            QPushButton:hover {{
+                background-color: #20b8d0;
+                border: 2px solid {TEXT_WHITE};
+            }}
+            QPushButton:pressed {{
+                background-color: #128a9e;
+            }}
+            QPushButton:disabled {{
+                background-color: #2a2f3a;
+                color: #606468;
+                border: 2px solid #404558;
+            }}
+        """)
+        self.btn_audit.setToolTip(
+            "Run DO-178C certification audit on the current SST.\n"
+            "Validates against 15 aerospace industry standard rules."
+        )
+        self.btn_audit.clicked.connect(self._on_run_audit_clicked)
+        buttons_layout.addWidget(self.btn_audit)
 
         container_layout.addWidget(buttons_container)
 
@@ -842,6 +879,10 @@ class MainWindow(QMainWindow):
         self.btn_start.setText(tr('BTN_START'))
         self.btn_stop.setText(tr('BTN_STOP'))
 
+        # Audit button
+        if hasattr(self, 'btn_audit') and self.btn_audit is not None:
+            self.btn_audit.setText("🛡️ RUN CERTIFICATION AUDIT")
+
         # Visualization area
         self.canvas_title.setText(tr('SECTION_VISUALIZATION'))
         self.console_title.setText(tr('SECTION_CONSOLE'))
@@ -1246,6 +1287,10 @@ class MainWindow(QMainWindow):
                 tr('SUCCESS_MESSAGE')
             )
 
+            # Enable audit button now that we have an SST
+            if hasattr(self, 'btn_audit') and self.btn_audit is not None:
+                self.btn_audit.setEnabled(True)
+
         except Exception as e:
             # CRITICAL: Catch visualization errors and show to user
             import traceback
@@ -1280,6 +1325,174 @@ class MainWindow(QMainWindow):
         """Cleanup when worker finishes."""
         self.btn_start.setEnabled(True)
         self.btn_stop.setEnabled(False)
+
+
+    # ========================================================================
+    # CERTIFICATION AUDIT SYSTEM
+    # ========================================================================
+
+    def _prepare_data_for_audit(self) -> np.ndarray:
+        """
+        Convert the current SST object to the strict numpy array format
+        required by the audit_engine.
+
+        The audit engine expects:
+        - 2D NumPy array (plies x panels) with int8 dtype
+        - Values: 0 (0°), 1 (90°), 2 (+45°), 3 (-45°), -2 (DROP), -1 (FREE/ERROR)
+
+        Returns:
+            np.ndarray: Grid in audit engine format
+
+        Raises:
+            ValueError: If no SST is available or data is invalid
+        """
+        if self.current_sst is None:
+            raise ValueError("No SST available. Please run optimization first.")
+
+        num_plies = self.current_sst.guide_ply_count
+        num_panels = self.current_sst.num_panels
+
+        # Initialize grid with -2 (DROP) - this represents empty cells
+        grid = np.full((num_plies, num_panels), -2, dtype=np.int8)
+
+        # Fill in the actual ply values where they exist
+        for panel_idx in range(num_panels):
+            mask = self.current_sst.panel_masks[panel_idx]
+
+            # Validate mask dimensions
+            if len(mask) != num_plies:
+                raise ValueError(
+                    f"Panel {panel_idx} mask length ({len(mask)}) doesn't match "
+                    f"guide_ply_count ({num_plies})"
+                )
+
+            for ply_idx in range(num_plies):
+                if mask[ply_idx]:  # If ply exists in this panel
+                    ply_value = self.current_sst.guide_stack[ply_idx]
+
+                    # Validate ply value
+                    if ply_value not in [0, 1, 2, 3]:
+                        self.log_text.append(
+                            f"WARNING: Invalid ply value {ply_value} at "
+                            f"panel {panel_idx}, ply {ply_idx}. Treating as FREE."
+                        )
+                        grid[ply_idx, panel_idx] = -1  # Mark as FREE/ERROR
+                    else:
+                        grid[ply_idx, panel_idx] = ply_value
+
+        # Validation: Check if grid is not empty
+        if np.all(grid == -2):
+            raise ValueError("Grid is completely empty (all drops). Invalid SST.")
+
+        # Log grid statistics
+        self.log_text.append("\n" + "="*60)
+        self.log_text.append("AUDIT DATA PREPARATION:")
+        self.log_text.append(f"  Grid Size: {num_plies} plies × {num_panels} panels")
+        self.log_text.append(f"  0° Plies: {np.sum(grid == 0)}")
+        self.log_text.append(f"  90° Plies: {np.sum(grid == 1)}")
+        self.log_text.append(f"  +45° Plies: {np.sum(grid == 2)}")
+        self.log_text.append(f"  -45° Plies: {np.sum(grid == 3)}")
+        self.log_text.append(f"  Drops: {np.sum(grid == -2)}")
+        self.log_text.append(f"  Free/Error: {np.sum(grid == -1)}")
+        self.log_text.append("="*60 + "\n")
+
+        return grid
+
+    @Slot()
+    def _on_run_audit_clicked(self):
+        """
+        Handle the Certification Audit button click.
+
+        This method:
+        1. Validates that an SST exists
+        2. Converts the SST to audit engine format
+        3. Runs the full audit
+        4. Opens the AuditReportDialog with results
+        """
+        from PySide6.QtWidgets import QApplication
+
+        # Check if SST exists
+        if self.current_sst is None:
+            QMessageBox.warning(
+                self,
+                "No SST Available",
+                "Please run the optimization first to generate an SST.\n\n"
+                "The audit system validates the optimized stacking sequence "
+                "against 15 aerospace industry standard rules."
+            )
+            return
+
+        # Show progress cursor
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+
+        try:
+            # Log audit start
+            self.log_text.append("\n" + "="*60)
+            self.log_text.append("🛡️ STARTING CERTIFICATION AUDIT...")
+            self.log_text.append("="*60)
+            self.statusBar().showMessage("Running certification audit...")
+
+            # Prepare data
+            grid = self._prepare_data_for_audit()
+
+            # Run audit
+            self.log_text.append("Running 15 validation rules...")
+            audit_results = audit_engine.run_full_audit(grid)
+
+            # Log summary
+            summary = audit_results['summary']
+            self.log_text.append("\nAUDIT COMPLETE:")
+            self.log_text.append(f"  Overall Score: {summary['average_score']:.2f}/100")
+            self.log_text.append(f"  Rules Passed: {summary['passed_rules']}/{summary['total_rules']}")
+            self.log_text.append(f"  Critical Failures: {summary['critical_failures']}")
+            self.log_text.append(f"  Status: {'✅ PASSED' if summary['overall_pass'] else '❌ FAILED'}")
+            self.log_text.append("="*60 + "\n")
+
+            # Update status bar
+            status_text = (
+                f"Audit Complete: {summary['average_score']:.1f}/100 - "
+                f"{summary['passed_rules']}/{summary['total_rules']} passed"
+            )
+            self.statusBar().showMessage(status_text)
+
+            # Restore cursor before showing dialog
+            QApplication.restoreOverrideCursor()
+
+            # Open audit report dialog
+            dialog = AuditReportDialog(audit_results, parent=self)
+            dialog.exec()
+
+        except ValueError as ve:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.warning(
+                self,
+                "Validation Error",
+                f"Failed to prepare audit data:\n\n{str(ve)}\n\n"
+                "Please check the console log for details."
+            )
+            self.log_text.append(f"\nAUDIT ERROR: {str(ve)}\n")
+            self.statusBar().showMessage("Audit failed - validation error")
+
+        except Exception as e:
+            QApplication.restoreOverrideCursor()
+            import traceback
+            error_details = traceback.format_exc()
+
+            QMessageBox.critical(
+                self,
+                "Audit Failed",
+                f"An error occurred during the audit:\n\n{str(e)}\n\n"
+                "Check the console log for details."
+            )
+
+            self.log_text.append("\n" + "="*60)
+            self.log_text.append("AUDIT ERROR:")
+            self.log_text.append(str(e))
+            self.log_text.append("\nDetails:")
+            self.log_text.append(error_details)
+            self.log_text.append("="*60 + "\n")
+
+            self.statusBar().showMessage("Audit failed - error occurred")
 
 
     # ========================================================================
