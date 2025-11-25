@@ -6,11 +6,11 @@ and the Genetic Algorithm by:
 - Aligning panel count with the live MatrixBlueprint
 - Truncating the lock vector to the GA genome length
 - Enforcing FORCED_EMPTY drops directly into the SST (no DropManager fallback)
+- PHASE 14.5 FIX: Strict adherence to explicit numeric targets (No padding on locked angles).
 """
 from __future__ import annotations
 
 from typing import Dict, Optional
-
 import numpy as np
 from PySide6.QtCore import QThread, Signal
 
@@ -23,6 +23,8 @@ from solver.repair import (
     repair_damtol_lamarckian,
     repair_disorientation_lamarckian,
 )
+
+# VMD integration
 from core.matrix_model import MatrixBlueprint, FORCED_EMPTY
 from core.constraints import get_row_lock_vector, get_effective_target_counts
 
@@ -73,7 +75,7 @@ class OptimizationWorker(QThread):
             self.log_message.emit("=" * 60)
             self.log_message.emit("COMPOSITE OPTIMIZATION ENGINE - STARTED")
             self.log_message.emit("=" * 60)
-            self.log_message.emit(f"Target Ply Counts: {self.target_counts}")
+            self.log_message.emit(f"Global Ratio Settings: {self.target_counts}")
             self.log_message.emit(f"Rule Configuration:")
             self.log_message.emit(f"  - Symmetry: {self.rule_config.symmetry_enforced}")
             self.log_message.emit(f"  - Balance: {self.rule_config.balance_enforced}")
@@ -95,80 +97,129 @@ class OptimizationWorker(QThread):
 
             # Master laminate height / targets
             fixed_genes = None
+            explicit_panel_targets = None
+
             if self.matrix_blueprint is not None:
-                # Use blueprint-defined height (thickest panel) and reconcile targets intelligently
+                # ========================================================================
+                # STEP 1: Calculate Envelope (Max Targets Across All Panels)
+                # ========================================================================
+
+                # Use blueprint-defined height (thickest panel)
                 total_plies = self.matrix_blueprint.get_max_panel_height()
 
-                # Locked targets from blueprint
-                locked_targets = get_effective_target_counts(self.matrix_blueprint)
-                locked_sum = sum(locked_targets.values())
+                # Orientation code to angle mapping
+                orientation_to_angle = {0: 0, 1: 90, 2: 45, 3: -45}
 
-                # Global targets from UI (ratios)
-                global_targets = self.target_counts or {0: 0, 90: 0, 45: 0, -45: 0}
-                global_sum = sum(global_targets.values())
-                if global_sum == 0:
-                    global_targets = {0: 1, 90: 1, 45: 1, -45: 1}
-                    global_sum = 4
+                envelope_targets = {0: 0, 90: 0, 45: 0, -45: 0}
+                explicit_panel_targets = {}  # {panel_idx: {angle: count}}
 
-                angles = [0, 90, 45, -45]
+                # Extract per-panel targets from blueprint
+                for (p_idx, orientation_code), count in self.matrix_blueprint.target_counts.items():
+                    angle = orientation_to_angle.get(orientation_code)
+                    if angle is None: continue
 
-                def scale_to_height(base_targets, height):
-                    raw = {a: (base_targets.get(a, 0) * height / global_sum) for a in angles}
-                    floored = {a: int(np.floor(raw[a])) for a in angles}
-                    remainders = {a: raw[a] - floored[a] for a in angles}
-                    total_floor = sum(floored.values())
-                    diff = height - total_floor
-                    if diff > 0:
+                    # Update envelope (maximum required for each angle across all panels)
+                    if count > envelope_targets[angle]:
+                        envelope_targets[angle] = count
+
+                    # Store for DropManager
+                    if p_idx not in explicit_panel_targets:
+                        explicit_panel_targets[p_idx] = {0: 0, 90: 0, 45: 0, -45: 0}
+                    explicit_panel_targets[p_idx][angle] = count
+
+                self.log_message.emit(f"Envelope Targets (max across all panels): {envelope_targets}")
+
+                # ========================================================================
+                # STEP 2: Reconcile Envelope with Master Panel & Total Plies (FIXED v2)
+                # ========================================================================
+
+                # 1. Identify Master Panel (Thickest)
+                master_panel_idx = 0
+                max_h = -1
+                if hasattr(self.matrix_blueprint, "panel_ply_counts"):
+                    for p_idx, h in self.matrix_blueprint.panel_ply_counts.items():
+                        if h > max_h:
+                            max_h = h
+                            master_panel_idx = p_idx
+
+                # 2. Get Explicit Targets for Master Panel
+                master_explicit = explicit_panel_targets.get(master_panel_idx, {})
+
+                # 3. Initialize Targets with explicit master targets
+                targets = {0: 0, 90: 0, 45: 0, -45: 0}
+                fixed_angles = set() # Angles that user explicitly set for master
+
+                for angle, count in master_explicit.items():
+                    targets[angle] = count
+                    if count > 0:
+                        fixed_angles.add(angle)
+
+                # 4. Enforce Envelope (Coverage for other panels)
+                for angle in [0, 90, 45, -45]:
+                    env_req = envelope_targets.get(angle, 0)
+                    if env_req > targets[angle]:
+                        if angle in fixed_angles:
+                            # Conflict: Master set to 10, but P3 needs 12. We bump to 12.
+                            self.log_message.emit(f"⚠ Constraint Adjustment: Bumping {angle}° from {targets[angle]} to {env_req} to satisfy thinner panel requirement.")
+                        targets[angle] = env_req
+
+                # 5. Fill the Gap (Padding) - STRICT LOGIC
+                current_sum = sum(targets.values())
+                remaining = total_plies - current_sum
+
+                if remaining > 0:
+                    # CRITICAL FIX: Identify angles permitted for padding.
+                    # We MUST NOT add to angles that are in 'fixed_angles' (explicitly set by user),
+                    # unless ALL angles are fixed (user error) or NO angles are fixed.
+
+                    fill_pool = [a for a in [0, 90, 45, -45] if a not in fixed_angles]
+
+                    # Safety valve: If user fixed ALL angles but count is still short, we must fill somewhere.
+                    # Or if user fixed NONE, we use all.
+                    if not fill_pool:
+                        fill_pool = [0, 90, 45, -45]
+
+                    # Distribute 'remaining' based on Global Settings ratios
+                    global_targets = self.target_counts or {0: 10, 90: 10, 45: 10, -45: 10}
+                    pool_sum = sum(global_targets.get(a, 0) for a in fill_pool)
+                    if pool_sum == 0: pool_sum = 1
+
+                    # Calculate scaling
+                    raw_padding = {a: (global_targets.get(a, 0) * remaining / pool_sum) for a in fill_pool}
+                    floored_padding = {a: int(np.floor(raw_padding[a])) for a in fill_pool}
+
+                    # Distribute rounding error
+                    padding_rem = remaining - sum(floored_padding.values())
+                    if padding_rem > 0:
+                        remainders = {a: raw_padding[a] - floored_padding[a] for a in fill_pool}
                         for a, _ in sorted(remainders.items(), key=lambda kv: kv[1], reverse=True):
-                            if diff <= 0:
-                                break
-                            floored[a] += 1
-                            diff -= 1
-                    return floored
+                            if padding_rem <= 0: break
+                            floored_padding[a] += 1
+                            padding_rem -= 1
 
-                if locked_sum >= 0.5 * total_plies:
-                    # Heavy locks: trust locked counts, pad using global ratios
-                    targets = locked_targets.copy()
-                    remaining = max(0, total_plies - locked_sum)
-                    if remaining > 0:
-                        padding = scale_to_height(global_targets, remaining)
-                        for a in angles:
-                            targets[a] = targets.get(a, 0) + padding.get(a, 0)
-                else:
-                    # Light/no locks: scale global ratios to VMD height, then enforce locks
-                    targets = scale_to_height(global_targets, total_plies)
-                    for a in angles:
-                        locked_val = locked_targets.get(a, 0)
-                        if targets.get(a, 0) < locked_val:
-                            targets[a] = locked_val
-                    # Fix any overflow after enforcing locks
-                    overflow = sum(targets.values()) - total_plies
-                    if overflow > 0:
-                        # Reduce from angles with largest slack above locked counts
-                        slacks = {a: targets[a] - locked_targets.get(a, 0) for a in angles}
-                        for a, _ in sorted(slacks.items(), key=lambda kv: kv[1], reverse=True):
-                            if overflow <= 0:
-                                break
-                            if slacks[a] <= 0:
-                                continue
-                            take = min(slacks[a], overflow)
-                            targets[a] -= take
-                            overflow -= take
-                    elif overflow < 0:
-                        deficit = -overflow
-                        # Add deficit to angles with highest global ratio
-                        ratios = {a: global_targets.get(a, 0) / global_sum for a in angles}
-                        for a, _ in sorted(ratios.items(), key=lambda kv: kv[1], reverse=True):
-                            if deficit <= 0:
-                                break
-                            targets[a] += 1
-                            deficit -= 1
+                    # Apply padding ONLY to the fill_pool
+                    for a in fill_pool:
+                        targets[a] += floored_padding[a]
+
+                elif remaining < 0:
+                    # Over-constrained! Trim from non-fixed first.
+                    excess = -remaining
+                    trim_pool = [a for a in [0, 90, 45, -45] if a not in fixed_angles]
+                    if not trim_pool: trim_pool = [0, 90, 45, -45]
+
+                    while excess > 0:
+                        # Trim from angle with max count in trim_pool
+                        best_a = max(trim_pool, key=lambda a: targets[a])
+                        if targets[best_a] > 0:
+                            targets[best_a] -= 1
+                            excess -= 1
+                        else:
+                            trim_pool.remove(best_a)
+                            if not trim_pool: break
 
                 self.target_counts = targets
-
                 self.log_message.emit(f"Master Laminate Height (plies) from VMD: {total_plies}")
-                self.log_message.emit(f"Reconciled targets for VMD: {self.target_counts}")
-
+                self.log_message.emit(f"Final targets after VMD overrides: {self.target_counts}")
                 self.log_message.emit("=" * 60)
                 self.log_message.emit("VMD MODE ACTIVATED - Processing Blueprint Constraints")
                 self.log_message.emit("=" * 60)
@@ -205,7 +256,9 @@ class OptimizationWorker(QThread):
                 self.log_message.emit("⚠ CONSTRAINT MODE: GA will NEVER modify locked cells!")
                 self.log_message.emit("=" * 60)
                 self.log_message.emit("")
+
             else:
+                # Standard Mode
                 total_plies = sum(self.target_counts.values())
                 self.log_message.emit(f"Master Laminate Height (plies): {total_plies}")
 
@@ -223,7 +276,7 @@ class OptimizationWorker(QThread):
             self.log_message.emit(f"✓ Population initialized ({self.pop_size} individuals)")
             self.log_message.emit("")
 
-            # Evolution loop with progress callbacks
+            # Evolution loop
             self.log_message.emit(f"Starting evolution ({self.generations} generations)...")
             self.log_message.emit("-" * 60)
             for gen in range(self.generations):
@@ -234,25 +287,21 @@ class OptimizationWorker(QThread):
                 fitness_scores = [ga.calculate_fitness(ind) for ind in ga.population]
                 best_fitness = max(fitness_scores)
 
-                # Emit progress
                 self.progress_updated.emit(gen, best_fitness)
                 if gen % 10 == 0:
                     self.log_message.emit(f"Gen {gen:3d}: Best Fitness = {best_fitness:.6f}")
 
-                # Skip evolution on last generation
                 if gen >= self.generations - 1:
                     continue
 
-                # Selection (elitism)
+                # Elitism & Evolution
                 sorted_pop = [
-                    x
-                    for _, x in sorted(
+                    x for _, x in sorted(
                         zip(fitness_scores, ga.population), key=lambda pair: pair[0], reverse=True
                     )
                 ]
                 new_pop = sorted_pop[:2]
 
-                # Offspring generation
                 while len(new_pop) < ga.pop_size:
                     parent1 = ga._tournament_select(fitness_scores)
                     parent2 = ga._tournament_select(fitness_scores)
@@ -260,11 +309,9 @@ class OptimizationWorker(QThread):
                     child = ga._crossover_gene_rank(parent1, parent2)
                     child = ga._mutate(child)
 
-                    # Hard-restore locks after genetic ops
                     if ga.has_constraints:
                         child = ga._restore_locks(child)
 
-                    # Repairs (Lamarckian)
                     if ga.config.max_contiguity > 0:
                         child = repair_contiguity_lamarckian(child, ga.config.max_contiguity)
                     if ga.config.damtol_rule:
@@ -272,7 +319,6 @@ class OptimizationWorker(QThread):
                     if ga.config.disorientation_rule:
                         child = repair_disorientation_lamarckian(child)
 
-                    # Restore locks again in case repairs touched them
                     if ga.has_constraints:
                         child = ga._restore_locks(child)
 
@@ -297,26 +343,21 @@ class OptimizationWorker(QThread):
             if self.matrix_blueprint is not None:
                 self.log_message.emit("Using VMD Targets with Smart Drop Manager...")
 
-                # Panel targets from blueprint (total plies per panel)
                 vmd_targets = getattr(self.matrix_blueprint, "panel_ply_counts", None)
                 if not vmd_targets:
                     vmd_targets = {idx: self.matrix_blueprint.max_plies for idx in range(self.matrix_blueprint.num_panels)}
 
+                # STEP 3: Pass Explicit Targets to DropManager
                 sst = DropManager.optimize_sst_drops(
                     sst,
                     panel_targets=vmd_targets,
+                    explicit_targets=explicit_panel_targets,
                     drop_strategy=self.drop_strategy,
                 )
-
-                self.log_message.emit("✓ VMD drop patterns optimized via DropManager!")
+                self.log_message.emit("✓ VMD drop patterns optimized via DropManager with target-aware scoring!")
 
             elif self.panel_definitions is not None:
-                # Manual mode
                 self.log_message.emit("Using MANUAL panel definitions...")
-                self.log_message.emit(f"Drop Strategy: {self.drop_strategy}")
-                for p_idx, counts in self.panel_definitions.items():
-                    self.log_message.emit(f"  Panel {p_idx}: {counts}")
-
                 sst = DropManager.optimize_sst_drops(
                     sst,
                     explicit_targets=self.panel_definitions,
@@ -325,17 +366,12 @@ class OptimizationWorker(QThread):
                 self.log_message.emit("✓ Explicit drop patterns applied!")
 
             else:
-                # Auto-taper mode
                 self.log_message.emit("Using AUTO-TAPER mode...")
-                self.log_message.emit(f"Taper Factor: {self.taper_factor}")
-
                 panel_targets = generate_progressive_targets(
                     total_plies,
                     self.num_panels,
                     self.taper_factor,
                 )
-                self.log_message.emit(f"Generated panel targets: {panel_targets}")
-
                 sst = DropManager.optimize_sst_drops(
                     sst,
                     panel_targets=panel_targets,
@@ -347,7 +383,6 @@ class OptimizationWorker(QThread):
             self.log_message.emit("OPTIMIZATION COMPLETE - SST READY!")
             self.log_message.emit("=" * 60)
 
-            # Emit final result
             self.optimization_finished.emit(sst)
 
         except Exception as e:
@@ -355,7 +390,6 @@ class OptimizationWorker(QThread):
             self.log_message.emit(error_msg)
             self.error_occurred.emit(error_msg)
             import traceback
-
             self.log_message.emit(traceback.format_exc())
 
     def stop(self):
