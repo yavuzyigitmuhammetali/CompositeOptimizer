@@ -70,6 +70,7 @@ class OptimizationWorker(QThread):
         self.taper_factor = taper_factor
         self.matrix_blueprint = matrix_blueprint
         self._is_running = True
+        self.vmd_predictive_masks = {}  # Store predictive masks for VMD mode
 
     @staticmethod
     def _generate_predictive_masks(total_plies: int, panel_counts: Dict[int, int]) -> list:
@@ -342,36 +343,65 @@ class OptimizationWorker(QThread):
             panel_masks = None
 
             if self.matrix_blueprint is not None:
-                # VMD MODE: Use explicit drop masks from blueprint
+                # ========================================================================
+                # PHASE 17 FIX: Predictive Masks for VMD (Target-Aware)
+                # ========================================================================
                 self.log_message.emit("=" * 60)
-                self.log_message.emit("GENERATING PANEL MASKS FOR WEAKEST LINK FITNESS (VMD MODE)")
+                self.log_message.emit("GENERATING PREDICTIVE MASKS FOR VMD (TARGET-AWARE)")
                 self.log_message.emit("=" * 60)
 
                 panel_masks = []
+                self.vmd_predictive_masks = {}  # Store masks to apply directly to SST later
+
+                # Helper to generate balanced drops (Simulation of DropManager)
+                def get_balanced_mask(total, target):
+                    if target >= total:
+                        return np.ones(total, dtype=bool)
+                    # Simulate balanced drop strategy
+                    indices = np.round(np.linspace(0, total - 1, target)).astype(int)
+                    m = np.zeros(total, dtype=bool)
+                    m[indices] = True
+                    return m
+
                 for panel_idx in range(self.matrix_blueprint.num_panels):
-                    # Extract the column for this panel
+                    # 1. Get explicit FORCED_EMPTY mask from painting
                     panel_column = self.matrix_blueprint.grid[:total_plies, panel_idx]
+                    # FORCED_EMPTY is -2. Mask is True for KEEP (not empty).
+                    paint_mask = (panel_column != -2)
 
-                    # Create boolean mask: True for non-FORCED_EMPTY plies
-                    # FORCED_EMPTY = -2 (from core.matrix_model)
-                    mask = (panel_column != FORCED_EMPTY)
+                    # 2. Get numeric target from spinbox input
+                    # Default to total_plies if not set
+                    target_h = self.matrix_blueprint.panel_ply_counts.get(panel_idx, total_plies)
 
-                    panel_masks.append(mask)
+                    # 3. Combine Logic:
+                    painted_count = np.sum(paint_mask)
 
-                    # Log panel info
-                    ply_count = np.sum(mask)
+                    if painted_count <= target_h:
+                        # User painted enough drops manually -> Trust Paint
+                        final_mask = paint_mask
+                        source = "Paint (Manual)"
+                    else:
+                        # User set numeric target (e.g. 20) but didn't paint drops (or painted fewer)
+                        # We must predict what DropManager will do to reach the target
+                        predictive_mask = get_balanced_mask(total_plies, target_h)
+
+                        # Intersect: Must respect painted drops AND predicted drops
+                        final_mask = paint_mask & predictive_mask
+                        source = f"Predictive (Target: {target_h})"
+
+                    panel_masks.append(final_mask)
+                    self.vmd_predictive_masks[panel_idx] = final_mask  # CRITICAL: Store for later!
+
+                    ply_count = np.sum(final_mask)
                     dropped_count = total_plies - ply_count
                     self.log_message.emit(
-                        f"  Panel {panel_idx + 1}: {ply_count} plies "
-                        f"({dropped_count} dropped from master)"
+                        f"  Panel {panel_idx + 1}: {ply_count} plies ({dropped_count} dropped). Source: {source}"
                     )
 
                 self.log_message.emit(
-                    f"✓ Generated {len(panel_masks)} panel masks for constraint validation"
+                    f"✓ Generated {len(panel_masks)} masks. GA will validate post-drop rules!"
                 )
-                self.log_message.emit(
-                    "⚠ GA will now validate EVERY derived panel for contiguity/disorientation!"
-                )
+                self.log_message.emit("⚠ CRITICAL: These masks will be ENFORCED on final SST (no DropManager recalculation)")
                 self.log_message.emit("=" * 60)
                 self.log_message.emit("")
 
@@ -517,20 +547,29 @@ class OptimizationWorker(QThread):
 
             # Apply drop patterns
             if self.matrix_blueprint is not None:
-                self.log_message.emit("Using VMD Targets with Smart Drop Manager...")
+                # ========================================================================
+                # PHASE 17.2 FIX: Direct Mask Application (Bypass DropManager)
+                # ========================================================================
+                self.log_message.emit("=" * 60)
+                self.log_message.emit("APPLYING PREDICTIVE MASKS DIRECTLY TO SST (ENFORCING GA ASSUMPTIONS)")
+                self.log_message.emit("=" * 60)
 
-                vmd_targets = getattr(self.matrix_blueprint, "panel_ply_counts", None)
-                if not vmd_targets:
-                    vmd_targets = {idx: self.matrix_blueprint.max_plies for idx in range(self.matrix_blueprint.num_panels)}
+                # CRITICAL: Apply the EXACT masks the GA validated against
+                # This ensures Model-Reality alignment (no recalculation by DropManager)
+                for panel_idx, mask in self.vmd_predictive_masks.items():
+                    sst.panel_masks[panel_idx] = mask
+                    ply_count = np.sum(mask)
+                    self.log_message.emit(
+                        f"  Panel {panel_idx + 1}: Enforced {ply_count} plies (LOCKED to GA prediction)"
+                    )
 
-                # STEP 3: Pass Explicit Targets to DropManager
-                sst = DropManager.optimize_sst_drops(
-                    sst,
-                    panel_targets=vmd_targets,
-                    explicit_targets=explicit_panel_targets,
-                    drop_strategy=self.drop_strategy,
+                self.log_message.emit(
+                    f"✓ Applied {len(self.vmd_predictive_masks)} masks directly to SST"
                 )
-                self.log_message.emit("✓ VMD drop patterns optimized via DropManager with target-aware scoring!")
+                self.log_message.emit(
+                    "⚠ DropManager bypassed - Using deterministic geometry-based masks only"
+                )
+                self.log_message.emit("=" * 60)
 
             elif self.panel_definitions is not None:
                 self.log_message.emit("Using MANUAL panel definitions...")
