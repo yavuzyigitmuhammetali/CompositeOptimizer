@@ -274,14 +274,21 @@ class DropManager:
         strategy: str = "balanced"
     ) -> np.ndarray:
         """
-        Create a drop mask using TARGET-AWARE SCORING.
+        Create a drop mask using TARGET-AWARE SCORING with ITERATIVE SELECTION.
 
-        This is the intelligence that fixes the VMD violation issue. Instead of
-        blindly dropping plies based on geometry, we:
+        Phase 9.5+ Enhancement: Aerospace Rule-Compliant Drop Strategy
+        This implements a sophisticated drop algorithm that enforces:
+        - Rule 10 (Staggering): Minimum spacing between drops
+        - Rule 12 (Max Stopping): No more than 2 consecutive drops
+        - Rule 13 (Covering Rule): Surface plies (0, N-1) are immutable
+        - Distributed Symmetric Drop Pattern: Avoids "Hollow Core" clustering
+
+        Algorithm:
         1. Calculate SURPLUS for each angle (current - target)
-        2. Assign LOW PENALTY to plies with POSITIVE SURPLUS (we have excess)
-        3. Assign HIGH PENALTY to plies with ZERO/NEGATIVE SURPLUS (at/below target)
-        4. Use symmetry/balance as tie-breaker when surplus is equal
+        2. Use ITERATIVE SELECTION with dynamic neighbor penalty updates
+        3. Each selected drop increases penalties for nearby plies (staggering)
+        4. Symmetry-aware scoring prevents center clustering
+        5. Surface plies have INFINITE penalty
 
         :param guide_stack: Master laminate
         :param target_counts: Target counts for this panel {angle: count}
@@ -305,84 +312,280 @@ class DropManager:
             target = target_counts.get(angle, 0)
             surplus[angle] = current - target
 
-        # Step 3: Build drop candidates with SCORING
-        candidates = []  # List of (score, ply_index, angle)
+        # Step 3: Initialize dynamic penalty array (will be updated iteratively)
+        # Start with base penalties that enforce rules and geometry
+        neighbor_penalties = np.zeros(n_plies, dtype=float)
 
-        half = n_plies // 2  # For symmetry calculations
-
-        for i, ply_code in enumerate(guide_stack):
-            angle = code_to_angle.get(ply_code)
-            if angle is None:
-                continue
-
-            # BASE SCORE: Surplus-based penalty
-            # Positive surplus = LOW penalty (preferred drop)
-            # Zero/negative surplus = HIGH penalty (avoid drop)
-            angle_surplus = surplus[angle]
-
-            if angle_surplus > 0:
-                # We have EXCESS of this angle - LOW PENALTY (preferred drop)
-                base_penalty = -angle_surplus  # More surplus = lower penalty
-            else:
-                # We are AT or BELOW target - HIGH PENALTY (avoid drop)
-                base_penalty = 1000 + abs(angle_surplus)  # Below target = huge penalty
-
-            # SECONDARY SCORE: Geometry-based tie-breaker
-            if strategy == "balanced":
-                # Prefer dropping from center (maintains symmetry)
-                geometry_penalty = abs(i - half)
-            elif strategy == "outer_first":
-                # Prefer dropping from edges
-                geometry_penalty = -min(i, n_plies - 1 - i)
-            else:
-                # No geometry preference
-                geometry_penalty = 0
-
-            # TERTIARY SCORE: Strategy-based angle priority
-            if strategy == "drop_90_first" and angle == 90:
-                strategy_bonus = -50  # Boost 90° drops
-            elif strategy == "drop_0_first" and angle == 0:
-                strategy_bonus = -50  # Boost 0° drops
-            else:
-                strategy_bonus = 0
-
-            # TOTAL SCORE (lower is better for dropping)
-            total_score = base_penalty + (0.1 * geometry_penalty) + strategy_bonus
-
-            candidates.append((total_score, i, angle))
-
-        # Step 4: Sort candidates by score (lowest score = best drop candidate)
-        candidates.sort(key=lambda x: x[0])
-
-        # Step 5: Execute drops, tracking angle counts dynamically
+        # Step 4: ITERATIVE SELECTION - Select drops one at a time
         dropped_counts = {0: 0, 90: 0, 45: 0, -45: 0}
+        drops_made = 0
 
-        for score, drop_idx, angle in candidates:
-            if total_drops_needed <= 0:
+        while drops_made < total_drops_needed:
+            best_score = float('inf')
+            best_idx = -1
+            best_angle = None
+
+            # Evaluate all remaining candidates
+            for i, ply_code in enumerate(guide_stack):
+                if not mask[i]:
+                    # Already dropped
+                    continue
+
+                angle = code_to_angle.get(ply_code)
+                if angle is None:
+                    continue
+
+                # Calculate composite score for this candidate
+                score = DropManager._calculate_drop_score(
+                    i, angle, n_plies, surplus, strategy,
+                    mask, neighbor_penalties, current_counts,
+                    dropped_counts, target_counts
+                )
+
+                if score < best_score:
+                    best_score = score
+                    best_idx = i
+                    best_angle = angle
+
+            # Check if we found a valid candidate
+            if best_idx == -1 or best_score >= 100000:
+                # No valid drops remaining (all violate hard constraints)
                 break
 
-            # Check if we can safely drop this ply
-            # (Don't drop below target if we've already hit it)
-            current_remaining = current_counts[angle] - dropped_counts[angle]
-            target = target_counts.get(angle, 0)
+            # Execute the drop
+            mask[best_idx] = False
+            dropped_counts[best_angle] += 1
+            drops_made += 1
 
-            if current_remaining > target:
-                # Safe to drop - still above target
-                mask[drop_idx] = False
-                dropped_counts[angle] += 1
-                total_drops_needed -= 1
-            elif total_drops_needed > 0 and all(
-                current_counts[a] - dropped_counts[a] <= target_counts.get(a, 0)
-                for a in [0, 90, 45, -45]
-            ):
-                # All angles are at or below target, but we MUST drop more
-                # (edge case: target counts sum < panel target)
-                # Drop anyway, preferring angles with smallest deficit
-                mask[drop_idx] = False
-                dropped_counts[angle] += 1
-                total_drops_needed -= 1
+            # Update neighbor penalties to enforce staggering (Rule 10)
+            # and max stopping (Rule 12)
+            DropManager._update_neighbor_penalties(
+                best_idx, n_plies, neighbor_penalties, mask
+            )
 
         return mask
+
+    @staticmethod
+    def _calculate_drop_score(
+        idx: int,
+        angle: int,
+        n_plies: int,
+        surplus: Dict[int, int],
+        strategy: str,
+        mask: np.ndarray,
+        neighbor_penalties: np.ndarray,
+        current_counts: Dict[int, int],
+        dropped_counts: Dict[int, int],
+        target_counts: Dict[int, int]
+    ) -> float:
+        """
+        Calculate the composite drop score for a ply at index idx.
+
+        Lower score = better candidate for dropping.
+
+        Score Components:
+        1. HARD CONSTRAINTS (Infinite Penalty):
+           - Rule 13 (Covering): Surface plies (0, N-1) cannot be dropped
+           - Rule 12 (Max Stopping): No more than 2 consecutive drops
+        2. Angle Surplus: Prefer dropping angles with positive surplus
+        3. Geometry: Distributed symmetric pattern (NOT center clustering)
+        4. Neighbor Penalties: Dynamic staggering enforcement (Rule 10)
+        5. Strategy Bonus: User-specified drop priority
+
+        :return: Composite score (lower is better)
+        """
+        # ==================================================================
+        # HARD CONSTRAINT 1: Rule 13 (Covering Rule)
+        # Surface plies MUST NOT be dropped
+        # ==================================================================
+        if idx == 0 or idx == n_plies - 1:
+            return 100000.0  # INFINITE PENALTY
+
+        # ==================================================================
+        # HARD CONSTRAINT 2: Rule 12 (Max Stopping)
+        # Check for consecutive drops (no more than 2 in a row)
+        # ==================================================================
+        consecutive_drops = DropManager._count_consecutive_drops(idx, mask)
+        if consecutive_drops >= 2:
+            # Would create 3+ consecutive drops - VIOLATES Rule 12
+            return 100000.0
+
+        # ==================================================================
+        # COMPONENT 1: Angle Surplus Penalty
+        # Prefer dropping angles with POSITIVE surplus (excess material)
+        # ==================================================================
+        current_remaining = current_counts[angle] - dropped_counts[angle]
+        target = target_counts.get(angle, 0)
+        angle_surplus = surplus[angle]
+
+        if current_remaining > target:
+            # Safe to drop - still above target
+            # More surplus = lower penalty
+            surplus_penalty = -angle_surplus * 10
+        else:
+            # At or below target - HIGH PENALTY (avoid)
+            surplus_penalty = 1000.0 + abs(current_remaining - target) * 50
+
+        # ==================================================================
+        # COMPONENT 2: Geometry Penalty - DISTRIBUTED SYMMETRIC
+        # This replaces the flawed abs(i - half) that caused Hollow Core
+        # ==================================================================
+        geometry_penalty = DropManager._calculate_distributed_geometry_penalty(
+            idx, n_plies, strategy
+        )
+
+        # ==================================================================
+        # COMPONENT 3: Neighbor Penalty - DYNAMIC STAGGERING (Rule 10)
+        # Accumulated penalty from previously dropped neighbors
+        # ==================================================================
+        stagger_penalty = neighbor_penalties[idx]
+
+        # ==================================================================
+        # COMPONENT 4: Strategy Bonus
+        # User-specified angle priority
+        # ==================================================================
+        if strategy == "drop_90_first" and angle == 90:
+            strategy_bonus = -50.0
+        elif strategy == "drop_0_first" and angle == 0:
+            strategy_bonus = -50.0
+        else:
+            strategy_bonus = 0.0
+
+        # ==================================================================
+        # TOTAL COMPOSITE SCORE
+        # ==================================================================
+        total_score = (
+            surplus_penalty +
+            geometry_penalty +
+            stagger_penalty +
+            strategy_bonus
+        )
+
+        return total_score
+
+    @staticmethod
+    def _calculate_distributed_geometry_penalty(
+        idx: int,
+        n_plies: int,
+        strategy: str
+    ) -> float:
+        """
+        Calculate geometry penalty using DISTRIBUTED SYMMETRIC logic.
+
+        This replaces the flawed abs(i - half) formula that caused "Hollow Core".
+
+        New Heuristic:
+        - Prefer INNER region (avoid outer plies) - aerospace "Leaf-In" principle
+        - BUT distribute drops evenly, NOT clustered at center
+        - Use interleaved priority based on distance bands from center
+
+        Algorithm:
+        1. Divide stack into zones radiating from center
+        2. Assign priority based on zone (inner zones preferred)
+        3. Within each zone, add spacing variation to prevent clustering
+        4. Result: Drops spread across inner 60% of stack, avoiding center cluster
+
+        :return: Geometry penalty (lower = better candidate)
+        """
+        if strategy == "outer_first":
+            # Drop from edges inward
+            dist_from_edge = min(idx, n_plies - 1 - idx)
+            return -dist_from_edge * 10.0
+
+        # Default "balanced" strategy: Distributed Symmetric
+        half = n_plies / 2.0
+        dist_from_center = abs(idx - half)
+
+        # Normalize distance: 0.0 (center) to 1.0 (surface)
+        normalized_dist = dist_from_center / half
+
+        # Zone-based priority (prefer inner 60%, avoid outer 20% on each side)
+        if normalized_dist > 0.8:
+            # Outer 20% - HIGH PENALTY (avoid drops near surface)
+            zone_penalty = 500.0 + (normalized_dist - 0.8) * 1000.0
+        elif normalized_dist < 0.2:
+            # Center 20% - MEDIUM PENALTY (avoid clustering at exact center)
+            zone_penalty = 50.0 + (0.2 - normalized_dist) * 100.0
+        else:
+            # Middle 60% - LOW PENALTY (preferred drop zone)
+            zone_penalty = 10.0
+
+        # Add interleaved spacing factor to break symmetry within zone
+        # This prevents all drops from being at exactly the same distance from center
+        spacing_variation = (idx % 3) * 2.0  # 0, 2, or 4
+
+        return zone_penalty + spacing_variation
+
+    @staticmethod
+    def _count_consecutive_drops(idx: int, mask: np.ndarray) -> int:
+        """
+        Count how many consecutive drops would exist if we drop at idx.
+
+        This enforces Rule 12 (Max Stopping): No more than 2 consecutive drops.
+
+        :param idx: Candidate drop index
+        :param mask: Current mask (True = keep, False = drop)
+        :return: Number of consecutive drops that would be created
+        """
+        n_plies = len(mask)
+        consecutive = 0
+
+        # Check left side
+        i = idx - 1
+        while i >= 0 and not mask[i]:
+            consecutive += 1
+            i -= 1
+
+        # Check right side
+        i = idx + 1
+        while i < n_plies and not mask[i]:
+            consecutive += 1
+            i += 1
+
+        return consecutive
+
+    @staticmethod
+    def _update_neighbor_penalties(
+        drop_idx: int,
+        n_plies: int,
+        neighbor_penalties: np.ndarray,
+        mask: np.ndarray
+    ):
+        """
+        Update neighbor penalties after a drop to enforce staggering (Rule 10).
+
+        After dropping a ply at drop_idx, increase penalties for nearby plies
+        to discourage clustering. The penalty decreases with distance.
+
+        Staggering Pattern:
+        - Immediate neighbors (±1): +200 penalty (strong discouragement)
+        - Next neighbors (±2): +100 penalty
+        - Further neighbors (±3): +50 penalty
+
+        This creates natural spacing between drops.
+
+        :param drop_idx: Index of the just-dropped ply
+        :param n_plies: Total number of plies
+        :param neighbor_penalties: Penalty array to update (modified in-place)
+        :param mask: Current mask state
+        """
+        # Define staggering penalties by distance
+        stagger_penalties = {
+            1: 200.0,  # Immediate neighbors
+            2: 100.0,  # Next neighbors
+            3: 50.0,   # Further neighbors
+        }
+
+        for distance, penalty in stagger_penalties.items():
+            # Left neighbor
+            left_idx = drop_idx - distance
+            if left_idx >= 0:
+                neighbor_penalties[left_idx] += penalty
+
+            # Right neighbor
+            right_idx = drop_idx + distance
+            if right_idx < n_plies:
+                neighbor_penalties[right_idx] += penalty
 
 
 # ============================================================================
