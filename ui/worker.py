@@ -33,6 +33,9 @@ class OptimizationWorker(QThread):
     """
     QThread worker that runs the optimization in the background and emits
     progress/logging signals suitable for the UI thread.
+
+    Phase 9.7 Update: Generates predictive panel masks for Auto-Taper and Manual modes
+    to enable "Weakest Link Fitness" across all optimization modes.
     """
 
     progress_updated = Signal(int, float)  # (generation, best_fitness)
@@ -67,6 +70,77 @@ class OptimizationWorker(QThread):
         self.taper_factor = taper_factor
         self.matrix_blueprint = matrix_blueprint
         self._is_running = True
+
+    @staticmethod
+    def _generate_predictive_masks(total_plies: int, panel_counts: Dict[int, int]) -> list:
+        """
+        Generate predictive panel masks for Auto-Taper and Manual modes.
+
+        This function simulates a "Balanced Drop" strategy (standard industry practice)
+        where plies are removed in a geometrically distributed manner to preserve symmetry.
+
+        The GA will use these masks to validate derived panels BEFORE DropManager runs,
+        enabling "Weakest Link Fitness" for all optimization modes, not just VMD.
+
+        Args:
+            total_plies: Total number of plies in master laminate
+            panel_counts: Dictionary mapping panel_idx -> target ply count
+                         e.g., {0: 40, 1: 35, 2: 30, 3: 25, 4: 20}
+
+        Returns:
+            List[np.ndarray]: List of boolean masks (one per panel)
+                             mask[i] = True if ply i survives in that panel
+
+        Algorithm:
+            For each panel, we keep plies at indices that are evenly distributed
+            across the master laminate using np.linspace. This approximates the
+            behavior of DropManager's balanced drop strategy.
+
+        Example:
+            >>> total_plies = 10
+            >>> panel_counts = {0: 10, 1: 6, 2: 4}
+            >>> masks = _generate_predictive_masks(total_plies, panel_counts)
+            >>> # Panel 0: All 10 plies (master)
+            >>> # Panel 1: Keep plies at indices [0, 2, 4, 5, 7, 9] (evenly distributed)
+            >>> # Panel 2: Keep plies at indices [0, 3, 6, 9] (evenly distributed)
+
+        Time Complexity: O(n * m) where n = num_panels, m = total_plies
+        """
+        masks = []
+
+        # Sort panels by index to ensure consistent ordering
+        sorted_panels = sorted(panel_counts.items(), key=lambda x: x[0])
+
+        for panel_idx, target_count in sorted_panels:
+            # Initialize mask with all False (all plies dropped)
+            mask = np.zeros(total_plies, dtype=bool)
+
+            # Handle edge cases
+            if target_count <= 0:
+                # Empty panel (all dropped)
+                masks.append(mask)
+                continue
+            elif target_count >= total_plies:
+                # Full panel (master laminate, no drops)
+                mask[:] = True
+                masks.append(mask)
+                continue
+
+            # Core Algorithm: Geometrically distribute kept plies
+            # Use np.linspace to get evenly spaced indices across [0, total_plies-1]
+            kept_indices = np.linspace(0, total_plies - 1, target_count)
+            kept_indices = np.round(kept_indices).astype(int)
+
+            # Remove duplicates and ensure validity
+            kept_indices = np.unique(kept_indices)
+            kept_indices = kept_indices[kept_indices < total_plies]
+
+            # Set mask to True for kept indices
+            mask[kept_indices] = True
+
+            masks.append(mask)
+
+        return masks
 
     def run(self):
         """Main execution method (runs in separate thread)."""
@@ -262,6 +336,107 @@ class OptimizationWorker(QThread):
                 total_plies = sum(self.target_counts.values())
                 self.log_message.emit(f"Master Laminate Height (plies): {total_plies}")
 
+            # ========================================================================
+            # PHASE 9.7 FIX: Generate Panel Masks for Weakest Link Fitness
+            # ========================================================================
+            panel_masks = None
+
+            if self.matrix_blueprint is not None:
+                # VMD MODE: Use explicit drop masks from blueprint
+                self.log_message.emit("=" * 60)
+                self.log_message.emit("GENERATING PANEL MASKS FOR WEAKEST LINK FITNESS (VMD MODE)")
+                self.log_message.emit("=" * 60)
+
+                panel_masks = []
+                for panel_idx in range(self.matrix_blueprint.num_panels):
+                    # Extract the column for this panel
+                    panel_column = self.matrix_blueprint.grid[:total_plies, panel_idx]
+
+                    # Create boolean mask: True for non-FORCED_EMPTY plies
+                    # FORCED_EMPTY = -2 (from core.matrix_model)
+                    mask = (panel_column != FORCED_EMPTY)
+
+                    panel_masks.append(mask)
+
+                    # Log panel info
+                    ply_count = np.sum(mask)
+                    dropped_count = total_plies - ply_count
+                    self.log_message.emit(
+                        f"  Panel {panel_idx + 1}: {ply_count} plies "
+                        f"({dropped_count} dropped from master)"
+                    )
+
+                self.log_message.emit(
+                    f"✓ Generated {len(panel_masks)} panel masks for constraint validation"
+                )
+                self.log_message.emit(
+                    "⚠ GA will now validate EVERY derived panel for contiguity/disorientation!"
+                )
+                self.log_message.emit("=" * 60)
+                self.log_message.emit("")
+
+            else:
+                # AUTO-TAPER or MANUAL MODE: Generate predictive masks
+                self.log_message.emit("=" * 60)
+                self.log_message.emit("GENERATING PREDICTIVE PANEL MASKS FOR WEAKEST LINK FITNESS")
+                self.log_message.emit("=" * 60)
+
+                # Determine panel targets based on mode
+                panel_targets = None
+
+                if self.panel_definitions is not None:
+                    # MANUAL MODE: Use user-provided panel definitions
+                    self.log_message.emit("Mode: MANUAL (Using explicit panel definitions)")
+
+                    # Convert panel_definitions to panel_targets format
+                    # panel_definitions: {panel_idx: {angle: count}}
+                    # panel_targets: {panel_idx: total_ply_count}
+                    panel_targets = {}
+                    for panel_idx, angle_counts in self.panel_definitions.items():
+                        total_count = sum(angle_counts.values())
+                        panel_targets[panel_idx] = total_count
+
+                    self.log_message.emit(f"  Explicit targets: {panel_targets}")
+
+                else:
+                    # AUTO-TAPER MODE: Generate progressive targets
+                    self.log_message.emit(
+                        f"Mode: AUTO-TAPER (taper_factor={self.taper_factor})"
+                    )
+
+                    panel_targets = generate_progressive_targets(
+                        total_plies,
+                        self.num_panels,
+                        self.taper_factor,
+                    )
+
+                    self.log_message.emit(f"  Progressive targets: {panel_targets}")
+
+                # Generate predictive masks using balanced drop heuristic
+                if panel_targets:
+                    panel_masks = self._generate_predictive_masks(total_plies, panel_targets)
+
+                    # Log mask info
+                    for panel_idx, mask in enumerate(panel_masks):
+                        ply_count = np.sum(mask)
+                        dropped_count = total_plies - ply_count
+                        self.log_message.emit(
+                            f"  Panel {panel_idx + 1}: {ply_count} plies "
+                            f"({dropped_count} predicted drops)"
+                        )
+
+                    self.log_message.emit(
+                        f"✓ Generated {len(panel_masks)} predictive masks using balanced drop strategy"
+                    )
+                    self.log_message.emit(
+                        "⚠ GA will now validate EVERY predicted panel for contiguity/disorientation!"
+                    )
+                    self.log_message.emit(
+                        "⚠ Note: Predictions based on geometric distribution (standard industry practice)"
+                    )
+                    self.log_message.emit("=" * 60)
+                    self.log_message.emit("")
+
             # Initialize Genetic Algorithm
             self.log_message.emit("Initializing Genetic Algorithm...")
             ga = GeneticOptimizer(
@@ -270,6 +445,7 @@ class OptimizationWorker(QThread):
                 pop_size=self.pop_size,
                 mutation_rate=0.1,
                 fixed_genes=fixed_genes,
+                panel_masks=panel_masks,  # Phase 9.7: Pass panel masks!
             )
 
             ga.initialize_population()

@@ -7,7 +7,7 @@ import random
 from typing import List, Dict, Optional
 from copy import deepcopy
 from core.rules import RuleConfig
-from core.dna import PLY_0, PLY_90, PLY_45, PLY_M45
+from core.dna import PLY_0, PLY_90, PLY_45, PLY_M45, check_contiguity_fast, count_disorientation_violations
 from solver.construct import StackBuilder
 from solver.repair import (
     repair_contiguity_lamarckian,
@@ -28,6 +28,10 @@ class GeneticOptimizer:
 
     Phase 9.6 Update:
     - Added disorientation_rule support
+
+    Phase 9.7 Update (Critical Bug Fix):
+    - Added panel_masks for "Weakest Link Fitness"
+    - Fitness now checks master AND all derived panels for constraint violations
     """
 
     def __init__(
@@ -36,7 +40,8 @@ class GeneticOptimizer:
         config: RuleConfig,
         pop_size=100,
         mutation_rate=0.1,
-        fixed_genes: Optional[np.ndarray] = None
+        fixed_genes: Optional[np.ndarray] = None,
+        panel_masks: Optional[List[np.ndarray]] = None
     ):
         self.target_counts = target_counts
         self.config = config
@@ -47,6 +52,11 @@ class GeneticOptimizer:
         # VMD Integration: Lock constraints (Phase 10)
         self.fixed_genes = fixed_genes  # 1D array: 0-3 = locked, -1 = free
         self.has_constraints = fixed_genes is not None
+
+        # Phase 9.7: Panel Masks for Weakest Link Fitness (CRITICAL!)
+        # Each mask is a boolean array indicating which plies survive after dropping
+        self.panel_masks = panel_masks  # List[np.ndarray[bool]]
+        self.has_panel_checks = panel_masks is not None and len(panel_masks) > 0
 
         # Precompute mutable indices for fast mutation
         if self.has_constraints:
@@ -100,6 +110,11 @@ class GeneticOptimizer:
         """
         Fitness = 1.0 / (1.0 + Error).
         Error = Deviation from target counts + Soft Constraint Penalties.
+
+        Phase 9.7 Critical Fix: "Weakest Link Fitness"
+        - Now checks master laminate AND all derived panels
+        - If any panel violates contiguity/disorientation, applies severe penalty
+        - Prevents GA from producing "perfect" master that creates bad derived panels
         """
         error = 0.0
         n = len(stack)
@@ -119,10 +134,40 @@ class GeneticOptimizer:
             # Weighted error: Missing a ply is bad.
             error += abs(current - target_count) * 10.0
 
-        # 2. Soft Constraint Penalties (If repair failed or soft mode)
-        # (Currently our repair is strong, so this might be 0)
+        # Calculate base fitness
+        base_fitness = 1.0 / (1.0 + error)
 
-        return 1.0 / (1.0 + error)
+        # 2. CRITICAL: Weakest Link Check (Phase 9.7)
+        # If master is not perfect, no need to check panels (optimization)
+        if base_fitness < 0.99:
+            return base_fitness
+
+        # Master is good! Now check all derived panels for constraint violations
+        if self.has_panel_checks:
+            for panel_idx, mask in enumerate(self.panel_masks):
+                # Simulate the panel by applying the drop mask
+                panel_stack = stack[mask]
+
+                # Skip empty panels
+                if len(panel_stack) == 0:
+                    continue
+
+                # Check Contiguity Rule (CRITICAL: This is where violations occur!)
+                if self.config.max_contiguity > 0:
+                    if not check_contiguity_fast(panel_stack, self.config.max_contiguity):
+                        # SEVERE PENALTY: This solution creates contiguity violations in thinner panels!
+                        # Return very low fitness to discourage this solution
+                        return 0.1  # Heavy penalty! (was 1.0, now dangerous)
+
+                # Check Disorientation Rule
+                if self.config.disorientation_rule:
+                    violations = count_disorientation_violations(panel_stack)
+                    if violations > 0:
+                        # Penalty for disorientation violations
+                        return 0.3  # Moderate penalty (disorientation is less critical than contiguity)
+
+        # All panels passed! This is a truly valid solution.
+        return base_fitness
 
     def evolve(self, generations=50):
         """
