@@ -178,7 +178,7 @@ class SSTAuditor:
             physical_stack, original_indices = self._get_physical_stack(panel_idx)
 
             if len(physical_stack) == 0:
-                details.append(f"Panel {panel_idx}: Empty stack (no physical plies)")
+                details.append(f"Panel {panel_idx + 1}: Empty stack (no physical plies)")
                 continue
 
             n = len(physical_stack)
@@ -193,7 +193,7 @@ class SSTAuditor:
                     violations_this_panel += 1
                     total_violations += 1
                     details.append(
-                        f"Panel {panel_idx}: Asymmetry at physical position {i} "
+                        f"Panel {panel_idx + 1}: Asymmetry at physical position {i} "
                         f"(grid row {original_indices[i]}) = {self.ANGLE_MAP[top_ply]} vs "
                         f"position {n-1-i} (grid row {original_indices[n-1-i]}) = "
                         f"{self.ANGLE_MAP[bottom_ply]}"
@@ -203,7 +203,7 @@ class SSTAuditor:
             if n % 2 == 1 and violations_this_panel == 0:
                 mid_idx = n // 2
                 details.append(
-                    f"Panel {panel_idx}: Symmetric (odd count, middle ply at "
+                    f"Panel {panel_idx + 1}: Symmetric (odd count, middle ply at "
                     f"grid row {original_indices[mid_idx]})"
                 )
 
@@ -245,12 +245,12 @@ class SSTAuditor:
             if diff > 1:
                 total_penalty += (diff - 1) * 10
                 details.append(
-                    f"Panel {panel_idx}: Imbalance of {diff} plies "
+                    f"Panel {panel_idx + 1}: Imbalance of {diff} plies "
                     f"(+45°: {count_plus45}, -45°: {count_minus45})"
                 )
             elif diff == 1:
                 details.append(
-                    f"Panel {panel_idx}: Minor imbalance of 1 ply (acceptable) "
+                    f"Panel {panel_idx + 1}: Minor imbalance of 1 ply (acceptable) "
                     f"(+45°: {count_plus45}, -45°: {count_minus45})"
                 )
 
@@ -303,7 +303,7 @@ class SSTAuditor:
                         max_streak_panel = current_streak
                         if current_streak > self.config['max_contiguous']:
                             details.append(
-                                f"Panel {panel_idx}: {current_streak} consecutive "
+                                f"Panel {panel_idx + 1}: {current_streak} consecutive "
                                 f"{self.ANGLE_MAP[current_ply]} plies starting at "
                                 f"physical position {streak_start_idx} "
                                 f"(grid row {original_indices[streak_start_idx]})"
@@ -317,7 +317,7 @@ class SSTAuditor:
                 max_streak_panel = current_streak
                 if current_streak > self.config['max_contiguous']:
                     details.append(
-                        f"Panel {panel_idx}: {current_streak} consecutive "
+                        f"Panel {panel_idx + 1}: {current_streak} consecutive "
                         f"{self.ANGLE_MAP[current_ply]} plies starting at "
                         f"physical position {streak_start_idx} "
                         f"(grid row {original_indices[streak_start_idx]})"
@@ -375,7 +375,7 @@ class SSTAuditor:
                 if angle_diff > self.config['max_angle_jump']:
                     has_90_jump = True
                     details.append(
-                        f"Panel {panel_idx}: {angle_diff}° jump from "
+                        f"Panel {panel_idx + 1}: {angle_diff}° jump from "
                         f"{self.ANGLE_MAP[ply1]} to {self.ANGLE_MAP[ply2]} "
                         f"between physical positions {i} and {i+1} "
                         f"(grid rows {original_indices[i]} to {original_indices[i+1]})"
@@ -414,7 +414,7 @@ class SSTAuditor:
             thickness = len(physical_stack)
 
             if thickness == 0:
-                details.append(f"Panel {panel_idx}: Empty stack, cannot validate")
+                details.append(f"Panel {panel_idx + 1}: Empty stack, cannot validate")
                 continue
 
             min_count = max(1, int(np.ceil(thickness * self.config['min_percentage_per_angle'] / 100.0)))
@@ -432,7 +432,7 @@ class SSTAuditor:
                 if count < min_count:
                     all_passed = False
                     details.append(
-                        f"Panel {panel_idx}: {self.ANGLE_MAP[angle_code]} has only {count} plies "
+                        f"Panel {panel_idx + 1}: {self.ANGLE_MAP[angle_code]} has only {count} plies "
                         f"({percentage:.1f}%), needs >= {min_count} "
                         f"({self.config['min_percentage_per_angle']}%)"
                     )
@@ -469,14 +469,14 @@ class SSTAuditor:
             physical_stack, original_indices = self._get_physical_stack(panel_idx)
 
             if len(physical_stack) == 0:
-                details.append(f"Panel {panel_idx}: Empty stack")
+                details.append(f"Panel {panel_idx + 1}: Empty stack")
                 continue
 
             # Check top surface (OML)
             if physical_stack[0] == 0:
                 all_passed = False
                 details.append(
-                    f"Panel {panel_idx}: Top surface (grid row {original_indices[0]}) "
+                    f"Panel {panel_idx + 1}: Top surface (grid row {original_indices[0]}) "
                     f"is 0° - DAMTOL violation"
                 )
 
@@ -484,7 +484,7 @@ class SSTAuditor:
             if physical_stack[-1] == 0:
                 all_passed = False
                 details.append(
-                    f"Panel {panel_idx}: Bottom surface (grid row {original_indices[-1]}) "
+                    f"Panel {panel_idx + 1}: Bottom surface (grid row {original_indices[-1]}) "
                     f"is 0° - DAMTOL violation"
                 )
 
@@ -539,7 +539,7 @@ class SSTAuditor:
 
                     if not found_pair:
                         details.append(
-                            f"Panel {panel_idx}: {self.ANGLE_MAP[ply]} at physical position {i} "
+                            f"Panel {panel_idx + 1}: {self.ANGLE_MAP[ply]} at physical position {i} "
                             f"(grid row {original_indices[i]}) has no {self.ANGLE_MAP[target_ply]} "
                             f"within ±{proximity} positions"
                         )
@@ -602,14 +602,14 @@ class SSTAuditor:
                     # Master has drop, child has ply - VIOLATION
                     all_passed = False
                     details.append(
-                        f"Panel {panel_idx}, Row {row_idx}: Has {self.ANGLE_MAP[panel_ply]} "
+                        f"Panel {panel_idx + 1}, Row {row_idx}: Has {self.ANGLE_MAP[panel_ply]} "
                         f"but master has DROP - ply addition not allowed"
                     )
                 elif master_ply >= 0 and panel_ply >= 0 and panel_ply != master_ply:
                     # Angle mutation - VIOLATION
                     all_passed = False
                     details.append(
-                        f"Panel {panel_idx}, Row {row_idx}: Angle mutation from "
+                        f"Panel {panel_idx + 1}, Row {row_idx}: Angle mutation from "
                         f"{self.ANGLE_MAP[master_ply]} (master) to "
                         f"{self.ANGLE_MAP[panel_ply]} - not allowed"
                     )
@@ -718,14 +718,14 @@ class SSTAuditor:
                     if row_idx > 0 and column[row_idx - 1] == -2:
                         violations += 1
                         details.append(
-                            f"Panel {panel_idx}: Rows {row_idx-1} and {row_idx} "
+                            f"Panel {panel_idx + 1}: Rows {row_idx-1} and {row_idx} "
                             f"both dropped (vertical clumping)"
                         )
 
                     if row_idx < self.num_plies - 1 and column[row_idx + 1] == -2:
                         violations += 1
                         details.append(
-                            f"Panel {panel_idx}: Rows {row_idx} and {row_idx+1} "
+                            f"Panel {panel_idx + 1}: Rows {row_idx} and {row_idx+1} "
                             f"both dropped (vertical clumping)"
                         )
 
@@ -784,7 +784,7 @@ class SSTAuditor:
                     if dist_from_top < outer_zone_size or dist_from_bottom < outer_zone_size:
                         violations += 1
                         details.append(
-                            f"Panel {panel_idx}, Row {row_idx}: Drop in outer zone "
+                            f"Panel {panel_idx + 1}, Row {row_idx}: Drop in outer zone "
                             f"(distance from top: {dist_from_top}, "
                             f"from bottom: {dist_from_bottom})"
                         )
@@ -833,7 +833,7 @@ class SSTAuditor:
             if drops_at_boundary > self.config['max_drops_per_boundary']:
                 all_passed = False
                 details.append(
-                    f"Boundary Panel {panel_idx}→{panel_idx+1}: "
+                    f"Boundary Panel {panel_idx + 1}→{panel_idx + 2}: "
                     f"{drops_at_boundary} drops (max allowed: {self.config['max_drops_per_boundary']}) "
                     f"at rows {dropped_rows}"
                 )
@@ -919,7 +919,7 @@ class SSTAuditor:
             if delta > self.config['max_delta_n']:
                 max_violation = max(max_violation, delta - self.config['max_delta_n'])
                 details.append(
-                    f"Panels {panel_idx}→{panel_idx+1}: Thickness change of {delta} plies "
+                    f"Panels {panel_idx + 1}→{panel_idx + 2}: Thickness change of {delta} plies "
                     f"({thickness_current} → {thickness_next}) exceeds limit "
                     f"of {self.config['max_delta_n']}"
                 )

@@ -1340,6 +1340,9 @@ class MainWindow(QMainWindow):
         - 2D NumPy array (plies x panels) with int8 dtype
         - Values: 0 (0°), 1 (90°), 2 (+45°), 3 (-45°), -2 (DROP), -1 (FREE/ERROR)
 
+        This method handles both index-based (0, 1, 2, 3) and angle-based (0, 90, 45, -45)
+        representations by using a robust mapping from core.dna constants.
+
         Returns:
             np.ndarray: Grid in audit engine format
 
@@ -1352,8 +1355,28 @@ class MainWindow(QMainWindow):
         num_plies = self.current_sst.guide_ply_count
         num_panels = self.current_sst.num_panels
 
+        # Create robust mapping from core.dna constants to audit engine format
+        # This handles both index-based and angle-based representations
+        mapping = {
+            PLY_0: 0,      # 0° → audit index 0
+            PLY_90: 1,     # 90° → audit index 1
+            PLY_45: 2,     # +45° → audit index 2
+            PLY_M45: 3,    # -45° → audit index 3
+            -2: -2,        # DROP stays DROP
+            -1: -1,        # FREE stays FREE
+        }
+
+        # Also add integer representations (in case PLY constants are different)
+        mapping[0] = 0
+        mapping[1] = 1
+        mapping[2] = 2
+        mapping[3] = 3
+
         # Initialize grid with -2 (DROP) - this represents empty cells
         grid = np.full((num_plies, num_panels), -2, dtype=np.int8)
+
+        # Track unmapped values for debugging
+        unmapped_values = set()
 
         # Fill in the actual ply values where they exist
         for panel_idx in range(num_panels):
@@ -1362,7 +1385,7 @@ class MainWindow(QMainWindow):
             # Validate mask dimensions
             if len(mask) != num_plies:
                 raise ValueError(
-                    f"Panel {panel_idx} mask length ({len(mask)}) doesn't match "
+                    f"Panel {panel_idx + 1} mask length ({len(mask)}) doesn't match "
                     f"guide_ply_count ({num_plies})"
                 )
 
@@ -1370,15 +1393,27 @@ class MainWindow(QMainWindow):
                 if mask[ply_idx]:  # If ply exists in this panel
                     ply_value = self.current_sst.guide_stack[ply_idx]
 
-                    # Validate ply value
-                    if ply_value not in [0, 1, 2, 3]:
+                    # Use mapping to convert to audit engine format
+                    if ply_value in mapping:
+                        grid[ply_idx, panel_idx] = mapping[ply_value]
+                    else:
+                        # Unknown value - log and mark as error
+                        unmapped_values.add(ply_value)
                         self.log_text.append(
-                            f"WARNING: Invalid ply value {ply_value} at "
-                            f"panel {panel_idx}, ply {ply_idx}. Treating as FREE."
+                            f"WARNING: Unknown ply value {ply_value} at "
+                            f"Panel {panel_idx + 1}, Ply {ply_idx}. Treating as FREE/ERROR."
                         )
                         grid[ply_idx, panel_idx] = -1  # Mark as FREE/ERROR
-                    else:
-                        grid[ply_idx, panel_idx] = ply_value
+
+        # Log any unmapped values found
+        if unmapped_values:
+            self.log_text.append(
+                f"WARNING: Found unmapped ply values: {sorted(unmapped_values)}"
+            )
+            self.log_text.append(
+                f"Expected values: PLY_0={PLY_0}, PLY_90={PLY_90}, "
+                f"PLY_45={PLY_45}, PLY_M45={PLY_M45}"
+            )
 
         # Validation: Check if grid is not empty
         if np.all(grid == -2):
