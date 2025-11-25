@@ -25,6 +25,7 @@ from matplotlib.colors import ListedColormap
 from core.rules import RuleConfig, InputValidator
 from core.dna import PLY_0, PLY_90, PLY_45, PLY_M45
 from ui.worker import OptimizationWorker
+from ui.worker_anytime import AnytimeOptimizationWorker  # Phase 3: New Anytime worker
 from ui.styles import get_stylesheet, get_header_style, DEEP_SPACE, TEXT_MUTED, STATUS_INFO, TEXT_WHITE, BORDER_ACCENT
 from ui.i18n import LanguageManager, tr
 
@@ -79,6 +80,7 @@ class MainWindow(QMainWindow):
         self.worker = None
         self.current_sst = None
         self.lang_manager = LanguageManager()
+        self.use_anytime_engine = True  # Phase 3: Toggle for Anytime vs Legacy engine
 
         # Phase 9.5: Panel definitions storage (for manual mode)
         self.panel_definitions = {}  # {panel_idx: {0: n, 90: n, 45: n, -45: n}}
@@ -1213,41 +1215,128 @@ class MainWindow(QMainWindow):
         self.log_text.clear()
         self.canvas._show_placeholder(tr('PLACEHOLDER_RUNNING'), '#00d4ff')
 
-        # Create worker with hybrid parameters
-        self.worker = OptimizationWorker(
-            target_counts=target_counts,
-            rule_config=rule_config,
-            num_panels=num_panels,
-            generations=self.spin_generations.value(),
-            pop_size=self.spin_population.value(),
-            panel_definitions=panel_definitions,
-            drop_strategy=drop_strategy,
-            taper_factor=taper_factor,
-            matrix_blueprint=matrix_blueprint
-        )
+        # Phase 3: Choose engine type
+        if self.use_anytime_engine:
+            # NEW: Anytime engine with infinite loop
+            self.worker = AnytimeOptimizationWorker(
+                target_counts=target_counts,
+                rule_config=rule_config,
+                num_panels=num_panels,
+                pop_size=self.spin_population.value(),
+                panel_definitions=panel_definitions,
+                drop_strategy=drop_strategy,
+                taper_factor=taper_factor,
+                matrix_blueprint=matrix_blueprint,
+                stagnation_threshold=50,
+                cataclysm_intensity=0.5
+            )
 
-        # Connect signals
-        self.worker.progress_updated.connect(self._on_progress_updated)
-        self.worker.log_message.connect(self._on_log_message)
-        self.worker.optimization_finished.connect(self._on_optimization_finished)
-        self.worker.error_occurred.connect(self._on_error_occurred)
-        self.worker.finished.connect(self._on_worker_finished)
+            # Connect Anytime-specific signals
+            self.worker.progress_updated.connect(self._on_anytime_progress_updated)
+            self.worker.solution_found.connect(self._on_solution_found)  # LIVE updates!
+            self.worker.log_message.connect(self._on_log_message)
+            self.worker.optimization_complete.connect(self._on_optimization_finished)
+            self.worker.error_occurred.connect(self._on_error_occurred)
+            self.worker.finished.connect(self._on_worker_finished)
+
+            # Switch progress bar to indeterminate mode (no max generations)
+            self.progress_bar.setRange(0, 0)  # Indeterminate/marquee mode
+            self.progress_bar.setFormat("Optimizing... (Stop when satisfied)")
+
+        else:
+            # LEGACY: Original generational engine
+            self.worker = OptimizationWorker(
+                target_counts=target_counts,
+                rule_config=rule_config,
+                num_panels=num_panels,
+                generations=self.spin_generations.value(),
+                pop_size=self.spin_population.value(),
+                panel_definitions=panel_definitions,
+                drop_strategy=drop_strategy,
+                taper_factor=taper_factor,
+                matrix_blueprint=matrix_blueprint
+            )
+
+            # Connect legacy signals
+            self.worker.progress_updated.connect(self._on_progress_updated)
+            self.worker.log_message.connect(self._on_log_message)
+            self.worker.optimization_finished.connect(self._on_optimization_finished)
+            self.worker.error_occurred.connect(self._on_error_occurred)
+            self.worker.finished.connect(self._on_worker_finished)
+
+            # Normal progress bar
+            self.progress_bar.setRange(0, 100)
+            self.progress_bar.setFormat(tr('PROGRESS_RUNNING', progress=0))
 
         # Update UI state
         self.btn_start.setEnabled(False)
         self.btn_stop.setEnabled(True)
         self.statusBar().showMessage(tr('STATUS_RUNNING'))
-        self.progress_bar.setFormat(tr('PROGRESS_RUNNING', progress=0))
 
         # Start thread
         self.worker.start()
 
     @Slot()
     def _on_stop_clicked(self):
-        """Handle Stop button click."""
+        """Handle Stop button click (Phase 3: Enhanced for Anytime engine)."""
         if self.worker and self.worker.isRunning():
             self.worker.stop()
             self.statusBar().showMessage(tr('STATUS_STOPPING'))
+
+    @Slot(int, float, int)
+    def _on_anytime_progress_updated(self, generation: int, fitness: float, stagnation: int):
+        """
+        Handle progress updates from Anytime engine.
+
+        Phase 3: Real-time fitness display instead of percentage.
+
+        Args:
+            generation: Current generation number
+            fitness: Current best fitness [0.0, 1.0]
+            stagnation: Generations without improvement
+        """
+        # Update status bar with real-time info
+        status_text = (
+            f"Optimizing... Gen: {generation} | "
+            f"Fitness: {fitness:.6f} | "
+            f"Stagnation: {stagnation}/{self.worker.stagnation_threshold if self.worker else 50}"
+        )
+        self.statusBar().showMessage(status_text)
+
+        # Update progress bar text (marquee mode, so no percentage)
+        if stagnation > 0:
+            self.progress_bar.setFormat(
+                f"Gen {generation} | Fitness {fitness:.4f} | Stagnation {stagnation}"
+            )
+        else:
+            self.progress_bar.setFormat(
+                f"Gen {generation} | Fitness {fitness:.4f} | NEW BEST! 🎯"
+            )
+
+    @Slot(object)
+    def _on_solution_found(self, sst):
+        """
+        Handle new solution discovery (LIVE visualization).
+
+        Phase 3: This is called EVERY time the optimizer finds a better solution,
+        enabling real-time "dancing charts" as the AI evolves.
+
+        Args:
+            sst: SST object representing current best solution
+        """
+        try:
+            # Store current best
+            self.current_sst = sst
+
+            # Update visualization LIVE
+            self._plot_sst(sst)
+
+            # Log improvement (optional, can be noisy)
+            # self.log_text.append(f"✓ New best solution found!")
+
+        except Exception as e:
+            # Don't crash on visualization errors, just log
+            self.log_text.append(f"⚠ Visualization update failed: {str(e)}")
 
     @Slot(int, float)
     def _on_progress_updated(self, generation: int, fitness: float):
@@ -1322,9 +1411,18 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def _on_worker_finished(self):
-        """Cleanup when worker finishes."""
+        """Cleanup when worker finishes (Phase 3: Enhanced for Anytime engine)."""
         self.btn_start.setEnabled(True)
         self.btn_stop.setEnabled(False)
+
+        # Reset progress bar to normal mode
+        if self.use_anytime_engine:
+            self.progress_bar.setRange(0, 100)  # Exit marquee mode
+            self.progress_bar.setValue(100)
+            self.progress_bar.setFormat("Optimization stopped")
+
+        # Worker cleanup
+        self.worker = None
 
 
     # ========================================================================
