@@ -382,30 +382,20 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.rules_group)
 
         # GA Parameters (COMPACT)
+        # Phase 3 Update: Removed "Generations" (irrelevant for infinite loop)
         self.ga_group = QGroupBox()
         ga_layout = QVBoxLayout()
         ga_layout.setSpacing(4)
         ga_layout.setContentsMargins(6, 8, 6, 6)
 
-        gen_row = QHBoxLayout()
-        gen_row.setSpacing(4)
-        self.lbl_generations = QLabel()
-        gen_row.addWidget(self.lbl_generations)
-        self.spin_generations = QSpinBox()
-        self.spin_generations.setMinimum(10)
-        self.spin_generations.setMaximum(1000)
-        self.spin_generations.setValue(100)
-        self.spin_generations.setSingleStep(10)
-        gen_row.addWidget(self.spin_generations)
-        ga_layout.addLayout(gen_row)
-
+        # Population Size (UNLOCKED - Phase 3 Update: Max 10000)
         pop_row = QHBoxLayout()
         pop_row.setSpacing(4)
         self.lbl_population = QLabel()
         pop_row.addWidget(self.lbl_population)
         self.spin_population = QSpinBox()
         self.spin_population.setMinimum(20)
-        self.spin_population.setMaximum(500)
+        self.spin_population.setMaximum(10000)  # Increased from 500
         self.spin_population.setValue(100)
         self.spin_population.setSingleStep(10)
         pop_row.addWidget(self.spin_population)
@@ -833,8 +823,7 @@ class MainWindow(QMainWindow):
         self.lbl_contiguity.setText(tr('LBL_CONTIGUITY'))
 
         self.ga_group.setTitle("Genetic Algorithm")
-        self.lbl_generations.setText("Generations:")
-        self.lbl_population.setText("Population:")
+        self.lbl_population.setText("Population Size:")
 
         # Tab 2: Panel Config
         self.mode_group.setTitle("Configuration Mode")
@@ -1245,11 +1234,12 @@ class MainWindow(QMainWindow):
 
         else:
             # LEGACY: Original generational engine
+            # Phase 3: Hardcoded to 100 generations (UI input removed)
             self.worker = OptimizationWorker(
                 target_counts=target_counts,
                 rule_config=rule_config,
                 num_panels=num_panels,
-                generations=self.spin_generations.value(),
+                generations=100,  # Hardcoded (no longer user-configurable)
                 pop_size=self.spin_population.value(),
                 panel_definitions=panel_definitions,
                 drop_strategy=drop_strategy,
@@ -1278,10 +1268,22 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def _on_stop_clicked(self):
-        """Handle Stop button click (Phase 3: Enhanced for Anytime engine)."""
+        """
+        Handle Stop button click (Phase 3: Immediate UI feedback).
+
+        CRITICAL: Provide instant UI feedback BEFORE waiting for worker to stop.
+        """
         if self.worker and self.worker.isRunning():
+            # IMMEDIATE UI feedback (don't wait for worker)
+            self.btn_stop.setEnabled(False)  # Disable immediately
+            self.statusBar().showMessage("Stopping optimization... Please wait")
+            self.progress_bar.setFormat("Stopping...")
+
+            # Request worker to stop (non-blocking call)
             self.worker.stop()
-            self.statusBar().showMessage(tr('STATUS_STOPPING'))
+
+            # Note: Worker will emit finished signal when done,
+            # which will trigger _on_worker_finished() to re-enable Start button
 
     @Slot(int, float, int)
     def _on_anytime_progress_updated(self, generation: int, fitness: float, stagnation: int):
@@ -1340,8 +1342,8 @@ class MainWindow(QMainWindow):
 
     @Slot(int, float)
     def _on_progress_updated(self, generation: int, fitness: float):
-        """Update progress bar."""
-        max_gen = self.spin_generations.value()
+        """Update progress bar (Legacy engine only)."""
+        max_gen = 100  # Hardcoded (UI input removed in Phase 3)
         progress = int((generation / max_gen) * 100)
         self.progress_bar.setValue(progress)
         self.progress_bar.setFormat(

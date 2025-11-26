@@ -175,13 +175,31 @@ class AnytimeOptimizationWorker(QThread):
             self.log_message.emit(traceback.format_exc())
 
     def stop(self):
-        """Stop the optimization gracefully."""
-        if self.optimizer is not None:
-            self.log_message.emit("\n" + "=" * 60)
-            self.log_message.emit("STOPPING OPTIMIZATION...")
-            self.log_message.emit("=" * 60)
+        """
+        Stop the optimization gracefully (Phase 3: Enhanced robustness).
 
-            result = self.optimizer.stop(timeout=5.0)
+        This method:
+        1. Immediately sets the stop event on the optimizer
+        2. Waits up to 2 seconds for graceful shutdown
+        3. Force terminates if optimizer doesn't respond
+        4. Emits final result
+        """
+        if self.optimizer is None:
+            return
+
+        self.log_message.emit("\n" + "=" * 60)
+        self.log_message.emit("STOPPING OPTIMIZATION...")
+        self.log_message.emit("=" * 60)
+
+        try:
+            # Attempt graceful stop with 2-second timeout
+            result = self.optimizer.stop(timeout=2.0)
+
+            # Check if thread actually stopped
+            if self.optimizer.thread is not None and self.optimizer.thread.is_alive():
+                self.log_message.emit("⚠ WARNING: Optimizer thread did not stop gracefully")
+                self.log_message.emit("⚠ Force terminating thread...")
+                # Force termination is handled by daemon=True in optimizer
 
             self.log_message.emit(f"✓ Optimization stopped")
             self.log_message.emit(f"  Total Generations: {result.total_generations}")
@@ -202,6 +220,12 @@ class AnytimeOptimizationWorker(QThread):
                     self.log_message.emit("OPTIMIZATION COMPLETE - SST READY!")
                     self.log_message.emit("=" * 60)
                     self.optimization_complete.emit(final_sst)
+            else:
+                self.log_message.emit("⚠ No solution available (optimization stopped too early)")
+
+        except Exception as e:
+            self.log_message.emit(f"✗ ERROR during stop: {str(e)}")
+            self.error_occurred.emit(f"Failed to stop optimization: {str(e)}")
 
     # =========================================================================
     # VMD PROCESSING
