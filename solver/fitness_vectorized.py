@@ -4,7 +4,7 @@ Vectorized fitness evaluation for the Master Ply architecture.
 Implements the shift-and-compact strategy to transform drop masks into
 physical stacks without Python loops over panels.
 """
-from typing import Literal, Tuple, Dict
+from typing import Literal, Tuple, Dict, Optional
 
 import numpy as np
 
@@ -104,6 +104,197 @@ def _ten_percent_penalty(
     return penalties
 
 
+def _grouping_penalty(compacted: np.ndarray, valid_mask: np.ndarray) -> np.ndarray:
+    """
+    Compute ±45° pairing penalty: +45° and -45° plies should be adjacent.
+
+    Logic:
+    - For each panel, identify +45° and -45° plies
+    - Count unpaired plies (plies not adjacent to their complement)
+    - Uses vectorized bitwise operations for efficiency
+
+    Args:
+        compacted: (num_panels, max_plies) int8 array of angles
+        valid_mask: (num_panels, max_plies) bool array
+
+    Returns:
+        np.ndarray: (num_panels,) unpaired count per panel
+
+    Algorithm:
+    1. Create masks for +45° and -45° plies
+    2. Shift masks left/right to check neighbors
+    3. Count positions where +45° has no adjacent -45° (and vice versa)
+
+    Vectorization: No loops over panels
+    """
+    n_panels, width = compacted.shape
+
+    # Identify ±45° plies
+    is_p45 = (compacted == 45) & valid_mask  # shape: (n_panels, width)
+    is_m45 = (compacted == -45) & valid_mask
+
+    # Shift masks to check left/right neighbors
+    # Pad with False on boundaries
+    has_m45_left = np.zeros_like(is_m45)
+    has_m45_right = np.zeros_like(is_m45)
+    has_p45_left = np.zeros_like(is_p45)
+    has_p45_right = np.zeros_like(is_p45)
+
+    if width > 1:
+        has_m45_left[:, 1:] = is_m45[:, :-1]  # shift right
+        has_m45_right[:, :-1] = is_m45[:, 1:]  # shift left
+        has_p45_left[:, 1:] = is_p45[:, :-1]
+        has_p45_right[:, :-1] = is_p45[:, 1:]
+
+    # Check if each +45° has at least one adjacent -45°
+    p45_paired = is_p45 & (has_m45_left | has_m45_right)
+    p45_unpaired = is_p45 & ~p45_paired
+
+    # Check if each -45° has at least one adjacent +45°
+    m45_paired = is_m45 & (has_p45_left | has_p45_right)
+    m45_unpaired = is_m45 & ~m45_paired
+
+    # Total unpaired count per panel
+    unpaired = (p45_unpaired.sum(axis=1) + m45_unpaired.sum(axis=1))
+
+    return unpaired.astype(np.float64)
+
+
+def _staggering_penalty(mask: np.ndarray, counts: np.ndarray) -> np.ndarray:
+    """
+    Compute drop clustering penalty: drops should be distributed, not clumped.
+
+    Logic:
+    - Measure local drop density using sliding window
+    - Penalize regions where drops are concentrated
+    - Uses 1D convolution for efficiency
+
+    Args:
+        mask: (num_panels, max_plies) bool array (True = kept, False = dropped)
+        counts: (num_panels,) int array of kept plies per panel
+
+    Returns:
+        np.ndarray: (num_panels,) clustering penalty
+
+    Algorithm:
+    1. Invert mask to get drop_mask (False = kept, True = dropped)
+    2. Apply sliding window of size 3 to count local drops
+    3. Penalty = sum((local_drop_count > 1)^2)
+
+    Rationale: Adjacent drops create manufacturing complexity
+
+    Vectorization: Uses np.convolve per panel row
+    """
+    n_panels, width = mask.shape
+
+    # Invert: True = dropped, False = kept
+    drop_mask = ~mask
+    drop_mask_int = drop_mask.astype(np.int16)
+
+    # Sliding window kernel: count drops in window of size 3
+    window_size = 3
+    penalties = np.zeros(n_panels, dtype=np.float64)
+
+    if width < window_size:
+        # Too short for meaningful clustering
+        return penalties
+
+    # Apply 1D convolution per panel row
+    kernel = np.ones(window_size, dtype=np.int16)
+
+    for panel_idx in range(n_panels):
+        # Convolve: counts drops in each window
+        local_density = np.convolve(drop_mask_int[panel_idx], kernel, mode='valid')
+
+        # Penalize windows with > 1 drop (clustering)
+        # Quadratic penalty: (density > 1)^2
+        excess = np.clip(local_density - 1, 0, None)
+        penalties[panel_idx] = float(np.sum(excess ** 2))
+
+    return penalties
+
+
+def _target_count_penalty(
+    compacted: np.ndarray,
+    valid_mask: np.ndarray,
+    target_counts_tensor: np.ndarray,
+) -> np.ndarray:
+    """
+    Compute per-panel angle target deviation penalty.
+
+    Logic:
+    - For each panel, count actual angles: [0°, 90°, +45°, -45°]
+    - Compare to target_counts_tensor[panel, angle_idx]
+    - Penalty = sum((Actual - Target)^2)
+
+    Args:
+        compacted: (num_panels, max_plies) int8 array of angles
+        valid_mask: (num_panels, max_plies) bool array
+        target_counts_tensor: (num_panels, 4) int array
+            Column order: [0°, 90°, +45°, -45°]
+
+    Returns:
+        np.ndarray: (num_panels,) squared error per panel
+
+    Vectorization: Uses broadcasting and einsum
+    """
+    n_panels, width = compacted.shape
+    angles = np.array([0, 90, 45, -45], dtype=np.int8)
+
+    # Create 3D boolean tensor: (num_panels, max_plies, 4)
+    # angle_matches[p, i, a] = True if compacted[p, i] == angles[a] and valid
+    angle_matches = (compacted[:, :, None] == angles[None, None, :]) & valid_mask[:, :, None]
+
+    # Sum along ply axis: actual_counts[p, a] = count of angle a in panel p
+    actual_counts = angle_matches.sum(axis=1).astype(np.int64)
+
+    # Squared deviation
+    deviation = actual_counts - target_counts_tensor
+    squared_error = np.einsum('pa,pa->p', deviation, deviation)
+
+    return squared_error.astype(np.float64)
+
+
+def build_target_tensor(
+    master_target_counts: Dict[int, int],
+    panel_ply_counts: Dict[int, int],
+    strategy: str = "proportional"
+) -> np.ndarray:
+    """
+    Build per-panel target tensor from master targets.
+
+    Args:
+        master_target_counts: {0: 12, 90: 12, 45: 8, -45: 8}
+        panel_ply_counts: {0: 40, 1: 32, 2: 24}
+        strategy: "proportional" | "uniform"
+
+    Returns:
+        np.ndarray: shape (num_panels, 4), dtype=int64
+
+    Strategies:
+    - proportional: Scale targets by panel_plies / master_plies
+    - uniform: Same targets for all panels (ignore ply counts)
+    """
+    angles = [0, 90, 45, -45]
+    master_total = sum(master_target_counts.values())
+    num_panels = len(panel_ply_counts)
+
+    tensor = np.zeros((num_panels, 4), dtype=np.int64)
+
+    for panel_idx, panel_plies in enumerate(panel_ply_counts.values()):
+        if strategy == "proportional":
+            scale = panel_plies / master_total if master_total > 0 else 1.0
+        else:
+            scale = 1.0
+
+        for angle_idx, angle in enumerate(angles):
+            target = master_target_counts.get(angle, 0)
+            scaled = int(np.round(target * scale))
+            tensor[panel_idx, angle_idx] = scaled
+
+    return tensor
+
+
 def _master_symmetry_penalty(master_angles: np.ndarray) -> float:
     """
     Symmetry penalty on the master sequence (simplified VMD rule).
@@ -122,56 +313,146 @@ def evaluate_vectorized(
     mask: np.ndarray,
     master_angles: np.ndarray,
     *,
+    target_counts_tensor: Optional[np.ndarray] = None,
     max_contiguity: int = 3,
     disorientation_limit: int = 45,
-    contiguity_weight: float = 5.0,
-    disorientation_weight: float = 1.0,
-    balance_weight: float = 5.0,
-    ten_percent_weight: float = 8.0,
-    symmetry_weight: float = 5.0,
     ten_percent_fraction: float = 0.10,
+    config_array: Optional[np.ndarray] = None,
     aggregation: Literal["worst", "mean", "sum"] = "worst",
-) -> Tuple[float, Dict[str, np.ndarray]]:
+) -> Tuple[float, float, Dict[str, np.ndarray]]:
     """
-    Vectorized weakest-link fitness.
+    Vectorized fitness evaluation with lexicographic penalty separation.
 
-    Steps:
-        1) Compact each panel so kept plies are contiguous.
-        2) Evaluate disorientation and contiguity on the compacted stacks.
-        3) Aggregate penalties into a single fitness score.
+    NEW BEHAVIOR (Breaking Change):
+    - Returns TWO scalars: (hard_score, soft_score)
+    - Caller must combine using Big-M: fitness = 1.0 / (1.0 + hard * 1e9 + soft)
+
+    Hard Penalties (cannot be violated):
+    - Symmetry, Balance, 10%, Disorientation, Contiguity, Target Counts
+
+    Soft Penalties (preferences):
+    - Grouping, Staggering
+
+    Args:
+        mask: (num_panels, max_plies) boolean drop mask
+        master_angles: (max_plies,) int8 master sequence
+        target_counts_tensor: (num_panels, 4) int64, per-panel angle targets
+            If None, disables target count penalty
+        max_contiguity: Max consecutive plies of same angle
+        disorientation_limit: Max angle jump (degrees)
+        ten_percent_fraction: Min fraction per angle
+        config_array: (8,) float64 weight array from SolverConfiguration.to_array()
+            If None, uses default hard/soft split
+        aggregation: How to combine panel penalties
 
     Returns:
-        (fitness, detail_dict)
+        hard_score: float, sum of all hard penalties
+        soft_score: float, sum of all soft penalties
+        details: dict of per-penalty arrays for debugging
+
+    Example:
+        hard, soft, details = evaluate_vectorized(mask, angles, targets)
+        combined_fitness = 1.0 / (1.0 + hard * 1e9 + soft)
     """
+    # Step 1: Compact panels
     compacted, valid_mask, counts = _compact_panels(mask, master_angles)
+    n_panels = compacted.shape[0]
 
-    contig_over = _contiguity_overage(compacted, valid_mask, max_contiguity)
-    disor_viol = _disorientation_violations(compacted, valid_mask, disorientation_limit)
-    balance_pen = _balance_penalty(compacted, valid_mask)
+    # Step 2: Default weights (if config_array not provided)
+    if config_array is None:
+        # Hard: 1.0, Soft: 1.0 (caller will apply Big-M)
+        w_sym, w_bal, w_10p, w_dis, w_con, w_tgt, w_grp, w_stg = [1.0] * 8
+    else:
+        # Extract from config array
+        from core.matrix_model import SolverConfiguration as SC
+        w_sym = config_array[SC.IDX_SYMMETRY]
+        w_bal = config_array[SC.IDX_BALANCE]
+        w_10p = config_array[SC.IDX_TEN_PERCENT]
+        w_dis = config_array[SC.IDX_DISORIENTATION]
+        w_con = config_array[SC.IDX_CONTIGUITY]
+        w_tgt = config_array[SC.IDX_TARGET_COUNTS]
+        w_grp = config_array[SC.IDX_GROUPING]
+        w_stg = config_array[SC.IDX_STAGGERING]
+
+    # Step 3: Compute all penalties
+    # HARD PENALTIES
+    sym_pen = _master_symmetry_penalty(master_angles)
+    bal_pen = _balance_penalty(compacted, valid_mask)
     ten_pen = _ten_percent_penalty(compacted, valid_mask, counts, ten_percent_fraction)
+    dis_viol = _disorientation_violations(compacted, valid_mask, disorientation_limit)
+    con_over = _contiguity_overage(compacted, valid_mask, max_contiguity)
 
-    panel_penalty = (
-        contiguity_weight * contig_over
-        + disorientation_weight * disor_viol
-        + balance_weight * balance_pen
-        + ten_percent_weight * ten_pen
+    if target_counts_tensor is not None:
+        tgt_pen = _target_count_penalty(compacted, valid_mask, target_counts_tensor)
+    else:
+        tgt_pen = np.zeros(n_panels, dtype=np.float64)
+
+    # SOFT PENALTIES
+    grp_pen = _grouping_penalty(compacted, valid_mask)
+    stg_pen = _staggering_penalty(mask, counts)
+
+    # Step 4: Aggregate panel-level penalties
+    # Symmetry is global (scalar)
+    # Others are per-panel (need aggregation)
+    if aggregation == "mean":
+        agg_func = np.mean
+    elif aggregation == "sum":
+        agg_func = np.sum
+    else:  # "worst"
+        agg_func = np.max
+
+    # Combine panel penalties
+    hard_panel = (
+        w_bal * bal_pen +
+        w_10p * ten_pen +
+        w_dis * dis_viol +
+        w_con * con_over +
+        w_tgt * tgt_pen
     )
 
-    if aggregation == "mean":
-        total_penalty = panel_penalty.mean()
-    elif aggregation == "sum":
-        total_penalty = panel_penalty.sum()
-    else:
-        total_penalty = panel_penalty.max()  # weakest link
+    soft_panel = (
+        w_grp * grp_pen +
+        w_stg * stg_pen
+    )
 
-    total_penalty += symmetry_weight * _master_symmetry_penalty(master_angles)
+    # Aggregate
+    hard_score = float(w_sym * sym_pen + agg_func(hard_panel))
+    soft_score = float(agg_func(soft_panel))
 
-    fitness = 1.0 / (1.0 + float(total_penalty))
-    return fitness, {
-        "panel_penalty": panel_penalty,
-        "contiguity_overage": contig_over,
-        "disorientation_violations": disor_viol,
-        "panel_counts": counts,
-        "balance_penalty": balance_pen,
+    # Step 5: Return lexicographic scores + details
+    details = {
+        "hard_score": hard_score,
+        "soft_score": soft_score,
+        "symmetry_penalty": sym_pen,
+        "balance_penalty": bal_pen,
         "ten_percent_penalty": ten_pen,
+        "disorientation_violations": dis_viol,
+        "contiguity_overage": con_over,
+        "target_count_penalty": tgt_pen,
+        "grouping_penalty": grp_pen,
+        "staggering_penalty": stg_pen,
+        "panel_counts": counts,
     }
+
+    return hard_score, soft_score, details
+
+
+def evaluate_vectorized_legacy(
+    mask: np.ndarray,
+    master_angles: np.ndarray,
+    **kwargs
+) -> Tuple[float, Dict[str, np.ndarray]]:
+    """
+    Backward-compatible wrapper for old fitness API.
+
+    Combines hard + soft using Big-M method.
+
+    Returns:
+        fitness: float, 1.0 / (1.0 + hard * 1e9 + soft)
+        details: dict of penalty arrays
+    """
+    hard, soft, details = evaluate_vectorized(mask, master_angles, **kwargs)
+    combined_penalty = hard * 1e9 + soft
+    fitness = 1.0 / (1.0 + combined_penalty)
+    details["fitness"] = fitness
+    return fitness, details

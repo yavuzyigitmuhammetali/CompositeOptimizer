@@ -5,7 +5,7 @@ Now respects all rule flags including disorientation_rule.
 import numpy as np
 import random
 from dataclasses import dataclass
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Any
 from core.rules import RuleConfig
 from core.dna import PLY_0, PLY_90, PLY_45, PLY_M45, check_contiguity_fast, count_disorientation_violations
 from core.matrix_model import MasterSequence, PriorityVector
@@ -381,6 +381,8 @@ class HybridAnytimeGeneticOptimizer:
         priority_mutation_rate: float = 0.05,
         freeze_priority_generations: int = 25,
         surface_priority: float = 1.0,
+        panel_target_counts: Optional[np.ndarray] = None,
+        solver_config: Optional['SolverConfiguration'] = None,
     ) -> None:
         self.master_template = master_sequence
         self.panel_ply_counts = panel_ply_counts
@@ -405,6 +407,17 @@ class HybridAnytimeGeneticOptimizer:
             np.arange(1, master_sequence.max_plies - 1)
             if master_sequence.max_plies > 2 else np.array([], dtype=np.int64)
         )
+
+        # NEW: Store panel targets and solver config
+        self.panel_target_counts = panel_target_counts
+
+        if solver_config is None:
+            from core.matrix_model import SolverConfiguration
+            self.solver_config = SolverConfiguration.from_rule_config(config)
+        else:
+            self.solver_config = solver_config
+
+        self.config_array = self.solver_config.to_array()
 
         self._validate_user_locks()
 
@@ -436,7 +449,7 @@ class HybridAnytimeGeneticOptimizer:
                 parent1 = self._tournament_select(fitness_scores)
                 parent2 = self._tournament_select(fitness_scores)
                 child = self._crossover(parent1, parent2)
-                child = self._mutate(child, allow_priority_mutation)
+                child = self._smart_mutate(child, allow_priority_mutation)
                 new_pop.append(child)
 
             self.population = new_pop
@@ -472,24 +485,44 @@ class HybridAnytimeGeneticOptimizer:
     # Fitness
     # ------------------------------------------------------------------
     def _calculate_fitness(self, genome: DualChromosome) -> float:
+        """
+        Compute lexicographic fitness using Big-M method.
+
+        NEW BEHAVIOR:
+        - Calls evaluate_vectorized() which returns (hard, soft)
+        - Combines: fitness = 1.0 / (1.0 + hard * 1e9 + soft)
+        - This ensures any hard improvement outweighs all soft improvements
+
+        Returns:
+            float: Combined fitness for tournament selection
+        """
+        # Generate topology
         mask = generate_topology(genome.master_angles, genome.priority_values, self.panel_ply_counts)
 
+        # Prepare parameters
         contig_limit = self.config.max_contiguity if self.config.max_contiguity > 0 else 10**6
-        contig_weight = 0.0 if self.config.max_contiguity <= 0 else 5.0
-        dis_limit = 45
-        dis_weight = 1.0 if self.config.disorientation_rule else 0.0
-        if not self.config.disorientation_rule:
-            dis_limit = 10**6
+        dis_limit = 45 if self.config.disorientation_rule else 10**6
 
-        fitness, _ = evaluate_vectorized(
+        # Call new vectorized fitness (returns hard, soft)
+        hard_score, soft_score, details = evaluate_vectorized(
             mask,
             genome.master_angles,
+            target_counts_tensor=self.panel_target_counts,
             max_contiguity=contig_limit,
             disorientation_limit=dis_limit,
-            contiguity_weight=contig_weight,
-            disorientation_weight=dis_weight,
+            config_array=self.config_array,
             aggregation="worst",
         )
+
+        # Big-M combination: hard penalties dominate
+        combined_penalty = hard_score * 1e9 + soft_score
+        fitness = 1.0 / (1.0 + combined_penalty)
+
+        # Store details for debugging (optional)
+        if not hasattr(genome, '_fitness_details'):
+            genome._fitness_details = {}
+        genome._fitness_details = details
+
         return float(fitness)
 
     # ------------------------------------------------------------------
@@ -550,6 +583,159 @@ class HybridAnytimeGeneticOptimizer:
         self._restore_locks(genome.master_angles)
         return genome
 
+    def _smart_mutate(self, genome: DualChromosome, allow_priority: bool) -> DualChromosome:
+        """
+        Topology-aware mutation: directs changes toward fixing target count violations.
+
+        Algorithm:
+        1. Evaluate current genome to identify violated panels
+        2. For violated panels, identify critical genes (master indices present in panel)
+        3. With probability P, mutate a critical gene to a missing angle
+        4. Fallback: standard random mutation
+
+        Rationale:
+        - Guides search toward feasible solutions
+        - Exploits topology knowledge (which master genes affect which panels)
+        - Maintains genetic diversity via probabilistic application
+
+        Args:
+            genome: DualChromosome to mutate
+            allow_priority: Whether to mutate priority vector
+
+        Returns:
+            DualChromosome: Mutated genome
+        """
+        SMART_MUTATION_PROB = 0.3  # 30% chance of smart mutation
+
+        # Standard angle mutation (always applied with mutation_rate)
+        if random.random() < self.mutation_rate and len(self.master_template.mutable_indices) > 0:
+
+            # Try smart mutation if targets are defined
+            if (random.random() < SMART_MUTATION_PROB and
+                self.panel_target_counts is not None):
+
+                # Identify violations
+                violated_info = self._identify_violations(genome)
+
+                if violated_info is not None:
+                    # Smart mutation: fix a violation
+                    self._apply_smart_mutation(genome, violated_info)
+                else:
+                    # No violations: standard random mutation
+                    self._apply_random_angle_mutation(genome)
+            else:
+                # Fallback: standard mutation
+                self._apply_random_angle_mutation(genome)
+
+        # Priority vector mutation (unchanged)
+        if allow_priority and len(self.priority_mutable_indices) >= 2:
+            if random.random() < self.priority_mutation_rate:
+                i, j = random.sample(list(self.priority_mutable_indices), 2)
+                genome.priority_values[i], genome.priority_values[j] = (
+                    genome.priority_values[j],
+                    genome.priority_values[i],
+                )
+                genome.priority_values[i] = np.clip(
+                    genome.priority_values[i] + np.random.uniform(-0.05, 0.05), 0.0, 1.0
+                )
+                genome.priority_values[j] = np.clip(
+                    genome.priority_values[j] + np.random.uniform(-0.05, 0.05), 0.0, 1.0
+                )
+
+        self._enforce_surface_priority(genome.priority_values)
+        self._restore_locks(genome.master_angles)
+        return genome
+
+    def _identify_violations(self, genome: DualChromosome) -> Optional[Dict[str, Any]]:
+        """
+        Identify panels with target count violations.
+
+        Returns:
+            dict with:
+                'panel_idx': int, index of worst violated panel
+                'angle_deficit': int, angle (0/90/45/-45) that is under target
+                'critical_genes': np.ndarray, master indices in this panel
+            or None if no violations
+        """
+        from solver.fitness_vectorized import _compact_panels
+
+        # Generate topology for this genome
+        mask = generate_topology(
+            genome.master_angles,
+            genome.priority_values,
+            self.panel_ply_counts
+        )
+
+        # Compact and count angles
+        compacted, valid_mask, counts = _compact_panels(mask, genome.master_angles)
+
+        # Count actual angles per panel
+        angles_of_interest = np.array([0, 90, 45, -45], dtype=np.int8)
+        n_panels = compacted.shape[0]
+        actual_counts = np.zeros((n_panels, 4), dtype=np.int64)
+
+        for angle_idx, angle_val in enumerate(angles_of_interest):
+            matches = (compacted == angle_val) & valid_mask
+            actual_counts[:, angle_idx] = matches.sum(axis=1)
+
+        # Find violations (actual < target)
+        deficit = self.panel_target_counts - actual_counts
+        deficit = np.clip(deficit, 0, None)  # Only count deficits, not excesses
+
+        # Identify worst panel (max total deficit)
+        total_deficit_per_panel = deficit.sum(axis=1)
+
+        if total_deficit_per_panel.max() == 0:
+            return None  # No violations
+
+        worst_panel = int(np.argmax(total_deficit_per_panel))
+
+        # Find angle with largest deficit in worst panel
+        angle_deficits = deficit[worst_panel]
+        if angle_deficits.max() == 0:
+            return None
+
+        deficit_angle_idx = int(np.argmax(angle_deficits))
+        deficit_angle = int(angles_of_interest[deficit_angle_idx])
+
+        # Identify critical genes: master indices where mask[worst_panel, i] == True
+        critical_genes = np.where(mask[worst_panel])[0]
+
+        # Further filter: only mutable genes
+        mutable_mask = np.isin(critical_genes, self.master_template.mutable_indices)
+        critical_mutable = critical_genes[mutable_mask]
+
+        if len(critical_mutable) == 0:
+            return None  # No mutable genes in this panel
+
+        return {
+            'panel_idx': worst_panel,
+            'angle_deficit': deficit_angle,
+            'critical_genes': critical_mutable,
+        }
+
+    def _apply_smart_mutation(self, genome: DualChromosome, violation_info: Dict[str, Any]) -> None:
+        """
+        Apply directed mutation to fix a violation.
+
+        Args:
+            genome: DualChromosome to mutate (in-place)
+            violation_info: dict from _identify_violations
+        """
+        angle_deficit = violation_info['angle_deficit']
+        critical_genes = violation_info['critical_genes']
+
+        # Pick a random critical gene
+        target_idx = int(np.random.choice(critical_genes))
+
+        # Mutate it to the deficit angle
+        genome.master_angles[target_idx] = np.int8(angle_deficit)
+
+    def _apply_random_angle_mutation(self, genome: DualChromosome) -> None:
+        """Standard random angle mutation."""
+        idx = int(random.choice(self.master_template.mutable_indices))
+        genome.master_angles[idx] = np.int8(random.choice(self.allowed_angles))
+
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
@@ -567,3 +753,76 @@ class HybridAnytimeGeneticOptimizer:
         locked_angles = self.master_template.angles[self.master_template.fixed_mask]
         if locked_angles.size > 0 and not np.isin(locked_angles, self.allowed_angles).all():
             raise ValueError("User locks contain unsupported angles. Allowed: 0, 90, 45, -45.")
+
+    def get_topology_stats(self) -> Dict[str, Any]:
+        """
+        Analyze topology of current best solution.
+
+        Returns:
+            dict with:
+                - panel_angles: per-panel angle distributions
+                - panel_violations: panels with target violations
+                - critical_gene_map: which master genes affect which panels
+
+        Usage: Debugging and visualization
+        """
+        if self.best is None:
+            return {}
+
+        from solver.fitness_vectorized import _compact_panels
+
+        mask = generate_topology(
+            self.best.master_angles,
+            self.best.priority_values,
+            self.panel_ply_counts
+        )
+
+        compacted, valid_mask, counts = _compact_panels(mask, self.best.master_angles)
+
+        # Count angles per panel
+        angles_of_interest = np.array([0, 90, 45, -45], dtype=np.int8)
+        n_panels = compacted.shape[0]
+        actual_counts = np.zeros((n_panels, 4), dtype=np.int64)
+
+        for angle_idx, angle_val in enumerate(angles_of_interest):
+            matches = (compacted == angle_val) & valid_mask
+            actual_counts[:, angle_idx] = matches.sum(axis=1)
+
+        # Build stats
+        panel_angles = {}
+        for panel_idx in range(n_panels):
+            panel_angles[panel_idx] = {
+                '0°': int(actual_counts[panel_idx, 0]),
+                '90°': int(actual_counts[panel_idx, 1]),
+                '+45°': int(actual_counts[panel_idx, 2]),
+                '-45°': int(actual_counts[panel_idx, 3]),
+            }
+
+        # Identify violations
+        panel_violations = []
+        if self.panel_target_counts is not None:
+            for panel_idx in range(n_panels):
+                for angle_idx, angle in enumerate(angles_of_interest):
+                    actual = actual_counts[panel_idx, angle_idx]
+                    target = self.panel_target_counts[panel_idx, angle_idx]
+                    if actual != target:
+                        panel_violations.append({
+                            'panel': panel_idx,
+                            'angle': int(angle),
+                            'actual': int(actual),
+                            'target': int(target),
+                            'deficit': int(target - actual),
+                        })
+
+        # Critical gene map: which master genes appear in which panels
+        critical_gene_map = {}
+        for gene_idx in range(len(self.best.master_angles)):
+            panels = np.where(mask[:, gene_idx])[0].tolist()
+            critical_gene_map[gene_idx] = panels
+
+        return {
+            'panel_angles': panel_angles,
+            'panel_violations': panel_violations,
+            'critical_gene_map': critical_gene_map,
+            'mask_shape': mask.shape,
+        }

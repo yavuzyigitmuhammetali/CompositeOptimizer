@@ -266,6 +266,122 @@ class PriorityVector:
 
 
 # ============================================================================
+# SOLVER CONFIGURATION (CONFIG-AS-DATA FOR NUMBA COMPATIBILITY)
+# ============================================================================
+
+class SolverConfiguration:
+    """
+    Configuration container for solver penalty weights.
+
+    Design rationale:
+    - Stores weights as contiguous np.float64 array for Numba JIT
+    - Index constants allow array access without dict overhead
+    - Avoids JIT recompilation when weights change
+
+    Hard Penalties (weight = 1e9):
+    - Symmetry, Balance, 10%, Disorientation, Contiguity, Target Counts
+
+    Soft Penalties (weight = 1.0):
+    - Grouping, Staggering
+    """
+
+    # Index constants for array access (Numba-compatible)
+    IDX_SYMMETRY = 0
+    IDX_BALANCE = 1
+    IDX_TEN_PERCENT = 2
+    IDX_DISORIENTATION = 3
+    IDX_CONTIGUITY = 4
+    IDX_TARGET_COUNTS = 5
+    IDX_GROUPING = 6
+    IDX_STAGGERING = 7
+    NUM_WEIGHTS = 8
+
+    def __init__(
+        self,
+        symmetry_weight: float = 1e9,
+        balance_weight: float = 1e9,
+        ten_percent_weight: float = 1e9,
+        disorientation_weight: float = 1e9,
+        contiguity_weight: float = 1e9,
+        target_counts_weight: float = 1e9,
+        grouping_weight: float = 1.0,
+        staggering_weight: float = 1.0,
+    ) -> None:
+        """
+        Initialize solver configuration with penalty weights.
+
+        Args:
+            symmetry_weight: Master sequence mirror penalty
+            balance_weight: |+45° - -45°| penalty per panel
+            ten_percent_weight: Min fraction violation penalty
+            disorientation_weight: Angle jump > 45° penalty
+            contiguity_weight: Max run length penalty
+            target_counts_weight: Per-panel angle target deviation
+            grouping_weight: ±45° pairing penalty (soft)
+            staggering_weight: Drop clustering penalty (soft)
+        """
+        self.symmetry_weight = float(symmetry_weight)
+        self.balance_weight = float(balance_weight)
+        self.ten_percent_weight = float(ten_percent_weight)
+        self.disorientation_weight = float(disorientation_weight)
+        self.contiguity_weight = float(contiguity_weight)
+        self.target_counts_weight = float(target_counts_weight)
+        self.grouping_weight = float(grouping_weight)
+        self.staggering_weight = float(staggering_weight)
+
+    def to_array(self) -> np.ndarray:
+        """
+        Export weights as contiguous float64 array for Numba kernels.
+
+        Returns:
+            np.ndarray: shape (NUM_WEIGHTS,), dtype=float64, C-contiguous
+        """
+        return np.array([
+            self.symmetry_weight,
+            self.balance_weight,
+            self.ten_percent_weight,
+            self.disorientation_weight,
+            self.contiguity_weight,
+            self.target_counts_weight,
+            self.grouping_weight,
+            self.staggering_weight,
+        ], dtype=np.float64)
+
+    @classmethod
+    def from_rule_config(cls, config: Any) -> 'SolverConfiguration':
+        """
+        Create SolverConfiguration from legacy RuleConfig.
+
+        Maps boolean flags to hard penalties (1e9) vs disabled (0.0).
+
+        Args:
+            config: RuleConfig object with boolean rule flags
+
+        Returns:
+            SolverConfiguration: Configured instance
+        """
+        return cls(
+            symmetry_weight=1e9 if getattr(config, 'symmetry_enforced', False) else 0.0,
+            balance_weight=1e9 if getattr(config, 'balance_enforced', False) else 0.0,
+            ten_percent_weight=1e9 if getattr(config, 'ten_percent_rule', False) else 0.0,
+            disorientation_weight=1e9 if getattr(config, 'disorientation_rule', False) else 0.0,
+            contiguity_weight=1e9 if getattr(config, 'max_contiguity', 0) > 0 else 0.0,
+            target_counts_weight=1e9,  # Always enabled in advanced solver
+            grouping_weight=1.0,       # Soft penalty
+            staggering_weight=1.0,     # Soft penalty
+        )
+
+    def __repr__(self) -> str:
+        """String representation for debugging."""
+        return (
+            f"SolverConfiguration(hard=[{self.symmetry_weight:.0e}, {self.balance_weight:.0e}, "
+            f"{self.ten_percent_weight:.0e}, {self.disorientation_weight:.0e}, "
+            f"{self.contiguity_weight:.0e}, {self.target_counts_weight:.0e}], "
+            f"soft=[{self.grouping_weight:.1f}, {self.staggering_weight:.1f}])"
+        )
+
+
+# ============================================================================
 # NUMBA-ACCELERATED HELPER FUNCTIONS
 # ============================================================================
 
