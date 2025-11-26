@@ -13,7 +13,7 @@ Author: Boeing Composite Optimizer Team
 from __future__ import annotations
 
 from enum import IntEnum
-from typing import Dict, Tuple, Optional, Any
+from typing import Dict, Tuple, Optional, Any, Sequence
 import numpy as np
 from numba import njit
 
@@ -50,6 +50,219 @@ LOCKED_M45 = CellState.LOCKED_M45
 VALID_STATES = frozenset([
     FREE, FORCED_EMPTY, LOCKED_0, LOCKED_90, LOCKED_45, LOCKED_M45
 ])
+
+# Mapping utilities for converting between UI lock codes and physical angles
+ANGLE_TO_CODE = {0: LOCKED_0, 90: LOCKED_90, 45: LOCKED_45, -45: LOCKED_M45}
+CODE_TO_ANGLE = {int(v): k for k, v in ANGLE_TO_CODE.items()}
+
+
+# ============================================================================
+# MASTER PLY DATA MODEL
+# ============================================================================
+
+class MasterSequence:
+    """
+    Represents the global stacking sequence at the thickest location.
+
+    Attributes:
+        angles: 1D array of ply angles (degrees) with dtype=np.int8
+        fixed_mask: Boolean mask of same length. True = user-locked/immutable.
+    """
+    ALLOWED_ANGLES = np.array([0, 90, 45, -45], dtype=np.int8)
+
+    def __init__(self, angles: np.ndarray, fixed_mask: Optional[np.ndarray] = None) -> None:
+        angles_arr = np.asarray(angles, dtype=np.int8)
+        if angles_arr.ndim != 1:
+            raise ValueError(f"MasterSequence expects 1D array, got shape {angles_arr.shape}")
+
+        if not np.isin(angles_arr, self.ALLOWED_ANGLES).all():
+            raise ValueError(
+                "MasterSequence contains invalid angles. "
+                "Allowed values: 0, 90, 45, -45 degrees."
+            )
+
+        if fixed_mask is None:
+            fixed_mask = np.zeros_like(angles_arr, dtype=bool)
+        else:
+            fixed_mask = np.asarray(fixed_mask, dtype=bool)
+
+        if fixed_mask.shape != angles_arr.shape:
+            raise ValueError(
+                f"Fixed mask shape {fixed_mask.shape} does not match angles {angles_arr.shape}"
+            )
+
+        self.angles = angles_arr
+        self.fixed_mask = fixed_mask
+
+    # ----------------------------------------------------------------------
+    # Construction helpers
+    # ----------------------------------------------------------------------
+    @classmethod
+    def empty(cls, max_plies: int, default_angle: int = 0) -> "MasterSequence":
+        """
+        Create an unlocked master sequence filled with a default angle.
+        """
+        if default_angle not in CODE_TO_ANGLE.values():
+            raise ValueError(f"Invalid default angle {default_angle}. Use 0, 90, 45, or -45.")
+        angles = np.full(max_plies, np.int8(default_angle), dtype=np.int8)
+        fixed_mask = np.zeros(max_plies, dtype=bool)
+        return cls(angles, fixed_mask)
+
+    @classmethod
+    def from_fixed_genes(cls, fixed_genes: np.ndarray, fallback_angle: int = 0) -> "MasterSequence":
+        """
+        Build from legacy fixed_genes array (-1 free, 0-3 locked).
+        """
+        fixed_arr = np.asarray(fixed_genes, dtype=np.int8)
+        if fixed_arr.ndim != 1:
+            raise ValueError(f"fixed_genes must be 1D, got {fixed_arr.shape}")
+
+        if fallback_angle not in CODE_TO_ANGLE.values():
+            raise ValueError(f"Invalid fallback angle {fallback_angle}.")
+
+        angles = np.full_like(fixed_arr, np.int8(fallback_angle))
+        fixed_mask = np.zeros_like(fixed_arr, dtype=bool)
+
+        for idx, val in enumerate(fixed_arr):
+            if val == -1:
+                continue
+            if val not in CODE_TO_ANGLE:
+                raise ValueError(f"Invalid lock code {val} at index {idx}.")
+            angles[idx] = np.int8(CODE_TO_ANGLE[int(val)])
+            fixed_mask[idx] = True
+
+        return cls(angles, fixed_mask)
+
+    @classmethod
+    def from_blueprint(cls, blueprint: "MatrixBlueprint", default_angle: int = 0) -> "MasterSequence":
+        """
+        Collapse panel-level locks into a single master sequence.
+
+        Raises ValueError immediately on physically impossible locks (same ply
+        locked to different angles in different panels).
+        """
+        if default_angle not in CODE_TO_ANGLE.values():
+            raise ValueError(f"Invalid default angle {default_angle}. Use 0, 90, 45, or -45.")
+
+        angles = np.full(blueprint.max_plies, np.int8(default_angle), dtype=np.int8)
+        fixed_mask = np.zeros(blueprint.max_plies, dtype=bool)
+
+        for row in range(blueprint.max_plies):
+            row_vals = blueprint.grid[row, :]
+            # Only consider explicit locks (0-3). FREE/-1 and FORCED_EMPTY/-2 are ignored here.
+            locked_vals = row_vals[(row_vals >= 0)]
+            unique_vals = np.unique(locked_vals)
+            if len(unique_vals) == 0:
+                continue
+            if len(unique_vals) > 1:
+                raise ValueError(
+                    f"Conflicting locks detected for ply {row + 1}: "
+                    f"{[CODE_TO_ANGLE.get(int(v), v) for v in unique_vals]}"
+                )
+
+            lock_code = int(unique_vals[0])
+            if lock_code not in CODE_TO_ANGLE:
+                raise ValueError(f"Unsupported lock code {lock_code} in blueprint.")
+            angles[row] = np.int8(CODE_TO_ANGLE[lock_code])
+            fixed_mask[row] = True
+
+        return cls(angles, fixed_mask)
+
+    # ----------------------------------------------------------------------
+    # Properties and utilities
+    # ----------------------------------------------------------------------
+    @property
+    def max_plies(self) -> int:
+        return int(self.angles.shape[0])
+
+    @property
+    def mutable_indices(self) -> np.ndarray:
+        """Indices that are free to mutate."""
+        return np.where(~self.fixed_mask)[0]
+
+    def lock(self, idx: int, angle: int) -> None:
+        """Lock a specific ply index to an angle, enforcing consistency."""
+        if angle not in CODE_TO_ANGLE.values():
+            raise ValueError(f"Invalid angle {angle}. Use 0, 90, 45, or -45.")
+        if idx < 0 or idx >= self.max_plies:
+            raise IndexError(f"Ply index {idx} out of bounds for {self.max_plies} plies.")
+        existing_locked = self.fixed_mask[idx]
+        if existing_locked and self.angles[idx] != angle:
+            raise ValueError(
+                f"Conflicting lock for ply {idx}: {self.angles[idx]}° vs requested {angle}°"
+            )
+        self.angles[idx] = np.int8(angle)
+        self.fixed_mask[idx] = True
+
+    def to_fixed_gene_array(self) -> np.ndarray:
+        """
+        Export to legacy fixed_genes format (-1 free, 0-3 locked).
+        """
+        encoded = np.full(self.max_plies, np.int8(-1), dtype=np.int8)
+        for idx, locked in enumerate(self.fixed_mask):
+            if locked:
+                encoded[idx] = np.int8(ANGLE_TO_CODE[int(self.angles[idx])])
+        return encoded
+
+
+class PriorityVector:
+    """
+    Global drop-order vector. Lower values are dropped first.
+
+    Surface plies are automatically biased to high priority to prevent early
+    removal.
+    """
+
+    def __init__(
+        self,
+        values: Sequence[float],
+        surface_priority: float = 1.0
+    ) -> None:
+        arr = np.asarray(values, dtype=np.float64)
+        if arr.ndim != 1:
+            raise ValueError(f"PriorityVector expects 1D array, got shape {arr.shape}")
+        if np.any(np.isnan(arr)):
+            raise ValueError("PriorityVector cannot contain NaN values.")
+
+        # Clamp to [0, 1]
+        arr = np.clip(arr, 0.0, 1.0)
+        self.values = arr
+        self.apply_surface_bias(surface_priority)
+
+    @property
+    def max_plies(self) -> int:
+        return int(self.values.shape[0])
+
+    def apply_surface_bias(self, surface_priority: float = 1.0) -> None:
+        """
+        Force surface plies (first/last) to high priority to avoid early drops.
+        """
+        if self.max_plies == 0:
+            return
+        high = float(surface_priority)
+        self.values[0] = max(high, self.values[0])
+        self.values[-1] = max(high, self.values[-1])
+
+    @classmethod
+    def center_out(
+        cls,
+        max_plies: int,
+        surface_priority: float = 1.0,
+        core_priority: float = 0.1
+    ) -> "PriorityVector":
+        """
+        Create a center-out heuristic vector (surfaces high, core low).
+        """
+        if max_plies <= 0:
+            raise ValueError("max_plies must be positive.")
+
+        # Distance from surface normalized to [0, 1]
+        positions = np.abs(np.linspace(-1.0, 1.0, max_plies))
+        # positions: 1 at surfaces, 0 at center
+        span = max(surface_priority - core_priority, 0.0)
+        values = core_priority + span * positions
+        values = np.clip(values, 0.0, 1.0)
+        return cls(values, surface_priority=surface_priority)
 
 
 # ============================================================================
@@ -520,6 +733,7 @@ class MatrixBlueprint:
         new_blueprint = MatrixBlueprint(self.max_plies, self.num_panels)
         new_blueprint.grid = self.grid.copy()
         new_blueprint.target_counts = self.target_counts.copy()
+        new_blueprint.panel_ply_counts = self.panel_ply_counts.copy()
         return new_blueprint
 
     def __repr__(self) -> str:

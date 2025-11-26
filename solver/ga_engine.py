@@ -4,16 +4,19 @@ Now respects all rule flags including disorientation_rule.
 """
 import numpy as np
 import random
+from dataclasses import dataclass
 from typing import List, Dict, Optional
-from copy import deepcopy
 from core.rules import RuleConfig
 from core.dna import PLY_0, PLY_90, PLY_45, PLY_M45, check_contiguity_fast, count_disorientation_violations
+from core.matrix_model import MasterSequence, PriorityVector
 from solver.construct import StackBuilder
+from solver.fitness_vectorized import evaluate_vectorized
 from solver.repair import (
     repair_contiguity_lamarckian,
     repair_damtol_lamarckian,
     repair_disorientation_lamarckian
 )
+from solver.topology import generate_topology
 
 
 class GeneticOptimizer:
@@ -343,3 +346,224 @@ class GeneticOptimizer:
                 stack[idx] = lock_val
 
         return stack
+
+
+# ============================================================================
+# MASTER PLY + PRIORITY VECTOR OPTIMIZER (HYBRID ANYTIME)
+# ============================================================================
+
+@dataclass
+class DualChromosome:
+    """Dual genome containing master angles and global priority vector."""
+    master_angles: np.ndarray
+    priority_values: np.ndarray
+
+    def copy(self) -> "DualChromosome":
+        return DualChromosome(self.master_angles.copy(), self.priority_values.copy())
+
+
+class HybridAnytimeGeneticOptimizer:
+    """
+    Anytime evolutionary engine for the Master Ply architecture.
+
+    Phase 1 (Stability): Priority vector is frozen; only angles mutate.
+    Phase 2 (Exploration): Priority vector mutations are enabled to search
+    for better drop orderings/topologies.
+    """
+
+    def __init__(
+        self,
+        master_sequence: MasterSequence,
+        panel_ply_counts: Dict[int, int],
+        config: RuleConfig,
+        pop_size: int = 100,
+        mutation_rate: float = 0.1,
+        priority_mutation_rate: float = 0.05,
+        freeze_priority_generations: int = 25,
+        surface_priority: float = 1.0,
+    ) -> None:
+        self.master_template = master_sequence
+        self.panel_ply_counts = panel_ply_counts
+        self.config = config
+        self.pop_size = pop_size
+        self.mutation_rate = mutation_rate
+        self.priority_mutation_rate = priority_mutation_rate
+        self.freeze_priority_generations = freeze_priority_generations
+        self.surface_priority = surface_priority
+
+        self.priority_template = PriorityVector.center_out(
+            master_sequence.max_plies,
+            surface_priority=surface_priority
+        )
+
+        self.population: List[DualChromosome] = []
+        self.best: Optional[DualChromosome] = None
+        self.best_fitness: float = float("-inf")
+        self.allowed_angles = np.array([0, 90, 45, -45], dtype=np.int8)
+
+        self.priority_mutable_indices = (
+            np.arange(1, master_sequence.max_plies - 1)
+            if master_sequence.max_plies > 2 else np.array([], dtype=np.int64)
+        )
+
+        self._validate_user_locks()
+
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+    def evolve(self, generations: int = 100) -> DualChromosome:
+        """
+        Run the hybrid anytime loop for a fixed number of generations.
+        """
+        if not self.population:
+            self._initialize_population()
+
+        for gen in range(generations):
+            allow_priority_mutation = gen >= self.freeze_priority_generations
+
+            fitness_scores = [self._calculate_fitness(ind) for ind in self.population]
+            best_idx = int(np.argmax(fitness_scores))
+            best_score = fitness_scores[best_idx]
+
+            if best_score > self.best_fitness:
+                self.best_fitness = best_score
+                self.best = self.population[best_idx].copy()
+
+            # Elitism: keep the current best
+            new_pop = [self.population[best_idx].copy()]
+
+            while len(new_pop) < self.pop_size:
+                parent1 = self._tournament_select(fitness_scores)
+                parent2 = self._tournament_select(fitness_scores)
+                child = self._crossover(parent1, parent2)
+                child = self._mutate(child, allow_priority_mutation)
+                new_pop.append(child)
+
+            self.population = new_pop
+
+        return self.best
+
+    # ------------------------------------------------------------------
+    # Initialization
+    # ------------------------------------------------------------------
+    def _initialize_population(self) -> None:
+        self.population = []
+        for _ in range(self.pop_size):
+            angles = self._seed_master_angles()
+            priorities = self._seed_priority_vector()
+            self.population.append(DualChromosome(angles, priorities))
+
+    def _seed_master_angles(self) -> np.ndarray:
+        angles = self.master_template.angles.copy()
+        mutable = self.master_template.mutable_indices
+        if len(mutable) > 0:
+            random_angles = np.random.choice(self.allowed_angles, size=len(mutable))
+            angles[mutable] = random_angles
+        return angles
+
+    def _seed_priority_vector(self) -> np.ndarray:
+        base = self.priority_template.values.copy()
+        noise = np.random.uniform(-0.05, 0.05, size=base.shape)
+        priorities = np.clip(base + noise, 0.0, 1.0)
+        self._enforce_surface_priority(priorities)
+        return priorities
+
+    # ------------------------------------------------------------------
+    # Fitness
+    # ------------------------------------------------------------------
+    def _calculate_fitness(self, genome: DualChromosome) -> float:
+        mask = generate_topology(genome.master_angles, genome.priority_values, self.panel_ply_counts)
+
+        contig_limit = self.config.max_contiguity if self.config.max_contiguity > 0 else 10**6
+        contig_weight = 0.0 if self.config.max_contiguity <= 0 else 5.0
+        dis_limit = 45
+        dis_weight = 1.0 if self.config.disorientation_rule else 0.0
+        if not self.config.disorientation_rule:
+            dis_limit = 10**6
+
+        fitness, _ = evaluate_vectorized(
+            mask,
+            genome.master_angles,
+            max_contiguity=contig_limit,
+            disorientation_limit=dis_limit,
+            contiguity_weight=contig_weight,
+            disorientation_weight=dis_weight,
+            aggregation="worst",
+        )
+        return float(fitness)
+
+    # ------------------------------------------------------------------
+    # Genetic operators
+    # ------------------------------------------------------------------
+    def _tournament_select(self, fitness_scores: List[float], k: int = 3) -> DualChromosome:
+        indices = random.sample(range(len(self.population)), k)
+        best_idx = max(indices, key=lambda i: fitness_scores[i])
+        return self.population[best_idx].copy()
+
+    def _crossover(self, p1: DualChromosome, p2: DualChromosome) -> DualChromosome:
+        child_angles = self._crossover_master(p1.master_angles, p2.master_angles)
+        child_priorities = self._crossover_priority(p1.priority_values, p2.priority_values)
+        child = DualChromosome(child_angles, child_priorities)
+        self._restore_locks(child.master_angles)
+        self._enforce_surface_priority(child.priority_values)
+        return child
+
+    def _crossover_master(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        n = len(a)
+        if self.config.symmetry_enforced:
+            half = n // 2
+            cut = half // 2
+            child_half = np.concatenate((a[:cut], b[cut:half]))
+            mirror = np.concatenate((child_half, child_half[::-1]))
+            return mirror.astype(np.int8)
+
+        cut = n // 2
+        child = np.concatenate((a[:cut], b[cut:]))
+        return child.astype(np.int8)
+
+    def _crossover_priority(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        mask = np.random.rand(len(a)) < 0.5
+        child = np.where(mask, a, b)
+        return np.clip(child, 0.0, 1.0)
+
+    def _mutate(self, genome: DualChromosome, allow_priority: bool) -> DualChromosome:
+        if random.random() < self.mutation_rate and len(self.master_template.mutable_indices) > 0:
+            idx = int(random.choice(self.master_template.mutable_indices))
+            genome.master_angles[idx] = np.int8(random.choice(self.allowed_angles))
+
+        if allow_priority and len(self.priority_mutable_indices) >= 2:
+            if random.random() < self.priority_mutation_rate:
+                i, j = random.sample(list(self.priority_mutable_indices), 2)
+                genome.priority_values[i], genome.priority_values[j] = (
+                    genome.priority_values[j],
+                    genome.priority_values[i],
+                )
+                # Small jitter to explore non-trivial drop orderings
+                genome.priority_values[i] = np.clip(
+                    genome.priority_values[i] + np.random.uniform(-0.05, 0.05), 0.0, 1.0
+                )
+                genome.priority_values[j] = np.clip(
+                    genome.priority_values[j] + np.random.uniform(-0.05, 0.05), 0.0, 1.0
+                )
+
+        self._enforce_surface_priority(genome.priority_values)
+        self._restore_locks(genome.master_angles)
+        return genome
+
+    # ------------------------------------------------------------------
+    # Helpers
+    # ------------------------------------------------------------------
+    def _restore_locks(self, angles: np.ndarray) -> None:
+        locked_vals = self.master_template.angles[self.master_template.fixed_mask]
+        angles[self.master_template.fixed_mask] = locked_vals
+
+    def _enforce_surface_priority(self, priorities: np.ndarray) -> None:
+        if priorities.size == 0:
+            return
+        priorities[0] = max(priorities[0], self.surface_priority)
+        priorities[-1] = max(priorities[-1], self.surface_priority)
+
+    def _validate_user_locks(self) -> None:
+        locked_angles = self.master_template.angles[self.master_template.fixed_mask]
+        if locked_angles.size > 0 and not np.isin(locked_angles, self.allowed_angles).all():
+            raise ValueError("User locks contain unsupported angles. Allowed: 0, 90, 45, -45.")

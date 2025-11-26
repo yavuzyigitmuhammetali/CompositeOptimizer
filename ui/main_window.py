@@ -24,6 +24,7 @@ from matplotlib.colors import ListedColormap
 
 from core.rules import RuleConfig, InputValidator
 from core.dna import PLY_0, PLY_90, PLY_45, PLY_M45
+from core.matrix_model import MatrixBlueprint, FORCED_EMPTY
 from ui.worker import OptimizationWorker
 from ui.worker_anytime import AnytimeOptimizationWorker  # Phase 3: New Anytime worker
 from ui.styles import get_stylesheet, get_header_style, DEEP_SPACE, TEXT_MUTED, STATUS_INFO, TEXT_WHITE, BORDER_ACCENT
@@ -1328,10 +1329,14 @@ class MainWindow(QMainWindow):
         """
         try:
             # Store current best
-            self.current_sst = sst
-
-            # Update visualization LIVE
-            self._plot_sst(sst)
+            if isinstance(sst, MatrixBlueprint):
+                self.current_blueprint = sst
+                pseudo = self._blueprint_to_sst(sst)
+                self.current_sst = pseudo
+                self._plot_sst(pseudo)
+            else:
+                self.current_sst = sst
+                self._plot_sst(sst)
 
             # Log improvement (optional, can be noisy)
             # self.log_text.append(f"✓ New best solution found!")
@@ -1366,8 +1371,14 @@ class MainWindow(QMainWindow):
         Phase 9.5 Bug Fix: Added error handling for visualization failures.
         """
         try:
-            self.current_sst = sst
-            self._plot_sst(sst)
+            if isinstance(sst, MatrixBlueprint):
+                self.current_blueprint = sst
+                pseudo = self._blueprint_to_sst(sst)
+                self.current_sst = pseudo
+                self._plot_sst(pseudo)
+            else:
+                self.current_sst = sst
+                self._plot_sst(sst)
             self.progress_bar.setValue(100)
             self.progress_bar.setFormat(tr('PROGRESS_COMPLETE'))
             self.statusBar().showMessage(tr('STATUS_COMPLETE'))
@@ -1633,6 +1644,33 @@ class MainWindow(QMainWindow):
     # ========================================================================
     # VISUALIZATION (Same as Phase 9)
     # ========================================================================
+
+    def _blueprint_to_sst(self, blueprint: MatrixBlueprint):
+        """
+        Convert MatrixBlueprint to a lightweight SST-like object for plotting.
+        """
+        class _PseudoSST:
+            pass
+
+        num_panels = blueprint.num_panels
+        num_plies = blueprint.max_plies
+        grid = blueprint.grid
+        keep_mask = grid != FORCED_EMPTY
+
+        guide_stack = np.zeros(num_plies, dtype=int)
+        for r in range(num_plies):
+            row_vals = grid[r, :]
+            valid = row_vals[row_vals != FORCED_EMPTY]
+            guide_stack[r] = int(valid[0]) if valid.size > 0 else 0
+
+        panel_masks = [keep_mask[:, p].copy() for p in range(num_panels)]
+
+        pseudo = _PseudoSST()
+        pseudo.num_panels = num_panels
+        pseudo.guide_ply_count = num_plies
+        pseudo.panel_masks = panel_masks
+        pseudo.guide_stack = guide_stack
+        return pseudo
 
     def _plot_sst(self, sst):
         """
