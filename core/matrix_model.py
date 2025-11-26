@@ -277,11 +277,12 @@ class SolverConfiguration:
     - Stores weights as contiguous np.float64 array for Numba JIT
     - Index constants allow array access without dict overhead
     - Avoids JIT recompilation when weights change
+    - Uses lexicographic tuple comparison (-hard, -soft), so magnitude doesn't matter
 
-    Hard Penalties (weight = 1e9):
+    Hard Penalties (weight = 1.0, counts violations):
     - Symmetry, Balance, 10%, Disorientation, Contiguity, Target Counts
 
-    Soft Penalties (weight = 1.0):
+    Soft Penalties (weight = 1.0, aesthetic preferences):
     - Grouping, Staggering
     """
 
@@ -298,12 +299,12 @@ class SolverConfiguration:
 
     def __init__(
         self,
-        symmetry_weight: float = 1e9,
-        balance_weight: float = 1e9,
-        ten_percent_weight: float = 1e9,
-        disorientation_weight: float = 1e9,
-        contiguity_weight: float = 1e9,
-        target_counts_weight: float = 1e9,
+        symmetry_weight: float = 1.0,
+        balance_weight: float = 1.0,
+        ten_percent_weight: float = 1.0,
+        disorientation_weight: float = 1.0,
+        contiguity_weight: float = 1.0,
+        target_counts_weight: float = 1.0,
         grouping_weight: float = 1.0,
         staggering_weight: float = 1.0,
     ) -> None:
@@ -352,7 +353,8 @@ class SolverConfiguration:
         """
         Create SolverConfiguration from legacy RuleConfig.
 
-        Maps boolean flags to hard penalties (1e9) vs disabled (0.0).
+        Maps boolean flags to hard penalties (1.0) vs disabled (0.0).
+        Uses lexicographic tuple comparison, so magnitude doesn't matter - only enabled/disabled.
 
         Args:
             config: RuleConfig object with boolean rule flags
@@ -361,12 +363,12 @@ class SolverConfiguration:
             SolverConfiguration: Configured instance
         """
         return cls(
-            symmetry_weight=1e9 if getattr(config, 'symmetry_enforced', False) else 0.0,
-            balance_weight=1e9 if getattr(config, 'balance_enforced', False) else 0.0,
-            ten_percent_weight=1e9 if getattr(config, 'ten_percent_rule', False) else 0.0,
-            disorientation_weight=1e9 if getattr(config, 'disorientation_rule', False) else 0.0,
-            contiguity_weight=1e9 if getattr(config, 'max_contiguity', 0) > 0 else 0.0,
-            target_counts_weight=1e9,  # Always enabled in advanced solver
+            symmetry_weight=1.0 if getattr(config, 'symmetry_enforced', False) else 0.0,
+            balance_weight=1.0 if getattr(config, 'balance_enforced', False) else 0.0,
+            ten_percent_weight=1.0 if getattr(config, 'ten_percent_rule', False) else 0.0,
+            disorientation_weight=1.0 if getattr(config, 'disorientation_rule', False) else 0.0,
+            contiguity_weight=1.0 if getattr(config, 'max_contiguity', 0) > 0 else 0.0,
+            target_counts_weight=1.0,  # Always enabled in advanced solver
             grouping_weight=1.0,       # Soft penalty
             staggering_weight=1.0,     # Soft penalty
         )

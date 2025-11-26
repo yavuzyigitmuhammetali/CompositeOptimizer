@@ -26,6 +26,7 @@ from core.rules import RuleConfig
 from solver.ga_engine import HybridAnytimeGeneticOptimizer, DualChromosome
 from solver.topology import generate_topology
 from solver.drop_manager import generate_progressive_targets
+from solver.fitness_vectorized import build_target_tensor
 
 
 class AnytimeOptimizationWorker(QThread):
@@ -82,15 +83,71 @@ class AnytimeOptimizationWorker(QThread):
     # ------------------------------------------------------------------
     # Core thread execution
     # ------------------------------------------------------------------
+    def _build_panel_target_tensor(self) -> Optional[np.ndarray]:
+        """
+        Build per-panel target tensor from blueprint's target_counts.
+
+        CRITICAL: Handles -1 (IGNORE) sentinels from UI properly.
+
+        Returns:
+            np.ndarray: shape (num_panels, 4), dtype=int64
+                       -1 = IGNORE (no constraint)
+                       >= 0 = target count
+            or None if no targets defined
+        """
+        if self.matrix_blueprint is None:
+            # Fallback: use global target_counts with proportional scaling
+            if not self.target_counts:
+                return None
+            return build_target_tensor(
+                self.target_counts,
+                self._panel_counts,
+                strategy="proportional"
+            )
+
+        # Extract per-panel targets from blueprint
+        num_panels = len(self._panel_counts)
+        angles = [0, 90, 45, -45]
+
+        # Initialize with -1 (IGNORE)
+        tensor = np.full((num_panels, 4), -1, dtype=np.int64)
+
+        # Populate from blueprint.target_counts
+        # Format: {(panel_idx, orientation): count}
+        for (panel_idx, orientation), count in self.matrix_blueprint.target_counts.items():
+            if panel_idx < num_panels and orientation in [0, 1, 2, 3]:
+                angle_idx = orientation  # orientation codes match index positions
+                # count can be -1 (IGNORE) or > 0 (explicit target)
+                tensor[panel_idx, angle_idx] = count
+
+        # Check if any targets were set (not all -1)
+        if (tensor >= 0).any():
+            return tensor
+        else:
+            return None  # No targets defined
+
     def run(self):
         try:
             self._log_start()
 
+            # Build master sequence and target tensor
             master_seq = self._build_master_sequence()
+            target_tensor = self._build_panel_target_tensor()
+
+            # Log target tensor info
+            if target_tensor is not None:
+                num_active = (target_tensor >= 0).sum()
+                self.log_message.emit(f"Per-panel targets enabled: {num_active} active constraints")
+                self.log_message.emit(f"Target tensor shape: {target_tensor.shape}")
+            else:
+                self.log_message.emit("No per-panel targets defined (all free)")
+
+            # CRITICAL FIX: Pass panel_target_counts to enable per-panel constraints
             self.optimizer = HybridAnytimeGeneticOptimizer(
                 master_sequence=master_seq,
                 panel_ply_counts=self._panel_counts,
                 config=self.rule_config,
+                panel_target_counts=target_tensor,  # NEW: Pass target tensor
                 pop_size=self.pop_size,
                 mutation_rate=0.1,
                 priority_mutation_rate=0.05,

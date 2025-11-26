@@ -222,16 +222,21 @@ def _target_count_penalty(
     """
     Compute per-panel angle target deviation penalty.
 
+    CRITICAL: Targets with value -1 are IGNORED (free/unconstrained).
+    Only calculates penalty for targets >= 0.
+
     Logic:
     - For each panel, count actual angles: [0°, 90°, +45°, -45°]
     - Compare to target_counts_tensor[panel, angle_idx]
-    - Penalty = sum((Actual - Target)^2)
+    - Penalty = sum((Actual - Target)^2) for targets >= 0 only
 
     Args:
         compacted: (num_panels, max_plies) int8 array of angles
         valid_mask: (num_panels, max_plies) bool array
         target_counts_tensor: (num_panels, 4) int array
             Column order: [0°, 90°, +45°, -45°]
+            -1 = IGNORE (no constraint)
+            >= 0 = target count
 
     Returns:
         np.ndarray: (num_panels,) squared error per panel
@@ -248,8 +253,12 @@ def _target_count_penalty(
     # Sum along ply axis: actual_counts[p, a] = count of angle a in panel p
     actual_counts = angle_matches.sum(axis=1).astype(np.int64)
 
-    # Squared deviation
+    # CRITICAL FIX: Mask for active targets (ignore -1 sentinels)
+    active_targets = (target_counts_tensor >= 0)
+
+    # Squared deviation (only for active targets)
     deviation = actual_counts - target_counts_tensor
+    deviation = np.where(active_targets, deviation, 0)  # Zero out ignored targets
     squared_error = np.einsum('pa,pa->p', deviation, deviation)
 
     return squared_error.astype(np.float64)
@@ -263,13 +272,19 @@ def build_target_tensor(
     """
     Build per-panel target tensor from master targets.
 
+    CRITICAL: 0 or missing targets mean "IGNORE/FREE" (no constraint).
+    These are represented as -1 in the tensor (sentinel value).
+
     Args:
         master_target_counts: {0: 12, 90: 12, 45: 8, -45: 8}
+                             0 or missing = FREE (no constraint)
         panel_ply_counts: {0: 40, 1: 32, 2: 24}
         strategy: "proportional" | "uniform"
 
     Returns:
         np.ndarray: shape (num_panels, 4), dtype=int64
+                   -1 = IGNORE (free, no constraint)
+                   >= 0 = target count
 
     Strategies:
     - proportional: Scale targets by panel_plies / master_plies
@@ -279,7 +294,8 @@ def build_target_tensor(
     master_total = sum(master_target_counts.values())
     num_panels = len(panel_ply_counts)
 
-    tensor = np.zeros((num_panels, 4), dtype=np.int64)
+    # Initialize with -1 (IGNORE sentinel)
+    tensor = np.full((num_panels, 4), -1, dtype=np.int64)
 
     for panel_idx, panel_plies in enumerate(panel_ply_counts.values()):
         if strategy == "proportional":
@@ -289,8 +305,13 @@ def build_target_tensor(
 
         for angle_idx, angle in enumerate(angles):
             target = master_target_counts.get(angle, 0)
-            scaled = int(np.round(target * scale))
-            tensor[panel_idx, angle_idx] = scaled
+
+            # CRITICAL FIX: 0 means "ignore/free", not "target exactly 0"
+            if target == 0:
+                tensor[panel_idx, angle_idx] = -1  # IGNORE
+            else:
+                scaled = int(np.round(target * scale))
+                tensor[panel_idx, angle_idx] = scaled
 
     return tensor
 

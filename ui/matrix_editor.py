@@ -932,10 +932,12 @@ class MatrixEditorDialog(QDialog):
         """
         Handle target count spinbox value change.
 
+        CRITICAL: 0 means "No Limit/Ignore", stored as -1 in blueprint.
+
         Updates the blueprint's target_counts dictionary with the new value.
 
         Args:
-            value: New target count value
+            value: New target count value (0 = no limit)
 
         Time Complexity: O(1)
         """
@@ -951,8 +953,8 @@ class MatrixEditorDialog(QDialog):
         key = (self.current_panel_idx, orientation)
 
         if value == 0:
-            # Remove constraint if value is 0 (no limit)
-            self.blueprint.target_counts.pop(key, None)
+            # CRITICAL FIX: Store -1 (IGNORE sentinel) instead of removing
+            self.blueprint.target_counts[key] = -1
         else:
             self.blueprint.target_counts[key] = value
 
@@ -962,6 +964,8 @@ class MatrixEditorDialog(QDialog):
     def _update_target_panel_for_panel(self, panel_idx: int) -> None:
         """
         Update the target panel UI to show settings for the specified panel.
+
+        CRITICAL: Converts -1 (IGNORE) to 0 for user-friendly display.
 
         Loads target counts from blueprint and updates spinboxes and stats.
 
@@ -976,12 +980,15 @@ class MatrixEditorDialog(QDialog):
         # Load target counts and update spinboxes
         for orientation in [0, 1, 2, 3]:
             key = (panel_idx, orientation)
-            target_count = self.blueprint.target_counts.get(key, 0)
+            target_count = self.blueprint.target_counts.get(key, -1)
+
+            # CRITICAL FIX: Convert -1 (IGNORE) to 0 for display
+            display_value = 0 if target_count < 0 else target_count
 
             # Block signals to avoid triggering _on_target_changed
             spinbox = self.target_spinboxes[orientation]
             spinbox.blockSignals(True)
-            spinbox.setValue(target_count)
+            spinbox.setValue(display_value)
             spinbox.blockSignals(False)
 
         # Update stats
@@ -990,6 +997,8 @@ class MatrixEditorDialog(QDialog):
     def _update_target_stats(self) -> None:
         """
         Update the locked vs target statistics labels for the current panel.
+
+        CRITICAL: Treats -1 (IGNORE) as "No limit" for display.
 
         Time Complexity: O(n) - counts locked cells in panel
         """
@@ -1009,8 +1018,9 @@ class MatrixEditorDialog(QDialog):
         # Update stat labels
         for orientation in [0, 1, 2, 3]:
             locked_count = orientation_counts[orientation]
-            target_count = self.blueprint.target_counts.get((panel_idx, orientation), 0)
+            target_count = self.blueprint.target_counts.get((panel_idx, orientation), -1)
 
+            # CRITICAL FIX: -1 means IGNORE (no constraint)
             if target_count > 0:
                 # Show both locked and target
                 stat_text = f"Locked: {locked_count} / Target: {target_count}"
@@ -1023,7 +1033,7 @@ class MatrixEditorDialog(QDialog):
                 else:
                     color = TEXT_MUTED
             else:
-                # No constraint set
+                # No constraint set (target_count <= 0, including -1)
                 stat_text = f"Locked: {locked_count} (No limit)"
                 color = TEXT_MUTED
 

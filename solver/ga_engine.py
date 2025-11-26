@@ -690,9 +690,13 @@ class HybridAnytimeGeneticOptimizer:
             matches = (compacted == angle_val) & valid_mask
             actual_counts[:, angle_idx] = matches.sum(axis=1)
 
-        # Find violations (actual < target)
+        # CRITICAL FIX: Ignore targets marked as -1 (free/unconstrained)
+        active_targets = (self.panel_target_counts >= 0)
+
+        # Find violations (actual < target) only for active targets
         deficit = self.panel_target_counts - actual_counts
         deficit = np.clip(deficit, 0, None)  # Only count deficits, not excesses
+        deficit = np.where(active_targets, deficit, 0)  # Zero out ignored targets
 
         # Identify worst panel (max total deficit)
         total_deficit_per_panel = deficit.sum(axis=1)
@@ -810,14 +814,15 @@ class HybridAnytimeGeneticOptimizer:
                 '-45°': int(actual_counts[panel_idx, 3]),
             }
 
-        # Identify violations
+        # Identify violations (ignore targets marked as -1)
         panel_violations = []
         if self.panel_target_counts is not None:
             for panel_idx in range(n_panels):
                 for angle_idx, angle in enumerate(angles_of_interest):
                     actual = actual_counts[panel_idx, angle_idx]
                     target = self.panel_target_counts[panel_idx, angle_idx]
-                    if actual != target:
+                    # CRITICAL FIX: Skip ignored targets (-1 = free/unconstrained)
+                    if target >= 0 and actual != target:
                         panel_violations.append({
                             'panel': panel_idx,
                             'angle': int(angle),
