@@ -75,6 +75,49 @@ def _disorientation_violations(
     return violations.sum(axis=1).astype(np.int64)
 
 
+def _balance_penalty(compacted: np.ndarray, valid_mask: np.ndarray) -> np.ndarray:
+    """
+    Compute |+45 - -45| count difference per panel.
+    """
+    p45 = ((compacted == 45) & valid_mask).sum(axis=1)
+    m45 = ((compacted == -45) & valid_mask).sum(axis=1)
+    return np.abs(p45 - m45).astype(np.float64)
+
+
+def _ten_percent_penalty(
+    compacted: np.ndarray,
+    valid_mask: np.ndarray,
+    counts: np.ndarray,
+    min_fraction: float,
+) -> np.ndarray:
+    """
+    10% rule penalty per panel based on total kept plies.
+    """
+    total_valid = counts.astype(np.float64)
+    min_required = np.ceil(total_valid * float(min_fraction))
+
+    penalties = np.zeros_like(total_valid, dtype=np.float64)
+    for angle in (0, 90, 45, -45):
+        angle_count = ((compacted == angle) & valid_mask).sum(axis=1).astype(np.float64)
+        shortfall = np.clip(min_required - angle_count, 0.0, None)
+        penalties += shortfall
+    return penalties
+
+
+def _master_symmetry_penalty(master_angles: np.ndarray) -> float:
+    """
+    Symmetry penalty on the master sequence (simplified VMD rule).
+    """
+    n = master_angles.shape[0]
+    if n == 0:
+        return 0.0
+    half = n // 2
+    front = master_angles[:half]
+    back = master_angles[-half:][::-1]
+    mismatches = (front != back).sum()
+    return float(mismatches)
+
+
 def evaluate_vectorized(
     mask: np.ndarray,
     master_angles: np.ndarray,
@@ -83,6 +126,10 @@ def evaluate_vectorized(
     disorientation_limit: int = 45,
     contiguity_weight: float = 5.0,
     disorientation_weight: float = 1.0,
+    balance_weight: float = 5.0,
+    ten_percent_weight: float = 8.0,
+    symmetry_weight: float = 5.0,
+    ten_percent_fraction: float = 0.10,
     aggregation: Literal["worst", "mean", "sum"] = "worst",
 ) -> Tuple[float, Dict[str, np.ndarray]]:
     """
@@ -100,8 +147,15 @@ def evaluate_vectorized(
 
     contig_over = _contiguity_overage(compacted, valid_mask, max_contiguity)
     disor_viol = _disorientation_violations(compacted, valid_mask, disorientation_limit)
+    balance_pen = _balance_penalty(compacted, valid_mask)
+    ten_pen = _ten_percent_penalty(compacted, valid_mask, counts, ten_percent_fraction)
 
-    panel_penalty = contiguity_weight * contig_over + disorientation_weight * disor_viol
+    panel_penalty = (
+        contiguity_weight * contig_over
+        + disorientation_weight * disor_viol
+        + balance_weight * balance_pen
+        + ten_percent_weight * ten_pen
+    )
 
     if aggregation == "mean":
         total_penalty = panel_penalty.mean()
@@ -110,10 +164,14 @@ def evaluate_vectorized(
     else:
         total_penalty = panel_penalty.max()  # weakest link
 
+    total_penalty += symmetry_weight * _master_symmetry_penalty(master_angles)
+
     fitness = 1.0 / (1.0 + float(total_penalty))
     return fitness, {
         "panel_penalty": panel_penalty,
         "contiguity_overage": contig_over,
         "disorientation_violations": disor_viol,
         "panel_counts": counts,
+        "balance_penalty": balance_pen,
+        "ten_percent_penalty": ten_pen,
     }
