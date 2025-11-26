@@ -5,7 +5,7 @@ Now respects all rule flags including disorientation_rule.
 import numpy as np
 import random
 from dataclasses import dataclass
-from typing import List, Dict, Optional, Any
+from typing import List, Dict, Optional, Any, Tuple
 from core.rules import RuleConfig
 from core.dna import PLY_0, PLY_90, PLY_45, PLY_M45, check_contiguity_fast, count_disorientation_violations
 from core.matrix_model import MasterSequence, PriorityVector
@@ -400,7 +400,7 @@ class HybridAnytimeGeneticOptimizer:
 
         self.population: List[DualChromosome] = []
         self.best: Optional[DualChromosome] = None
-        self.best_fitness: float = float("-inf")
+        self.best_fitness: Tuple[float, float] = (-float("inf"), -float("inf"))
         self.allowed_angles = np.array([0, 90, 45, -45], dtype=np.int8)
 
         self.priority_mutable_indices = (
@@ -427,6 +427,8 @@ class HybridAnytimeGeneticOptimizer:
     def evolve(self, generations: int = 100) -> DualChromosome:
         """
         Run the hybrid anytime loop for a fixed number of generations.
+
+        CRITICAL FIX: Uses tuple comparison for lexicographic fitness.
         """
         if not self.population:
             self._initialize_population()
@@ -434,10 +436,14 @@ class HybridAnytimeGeneticOptimizer:
         for gen in range(generations):
             allow_priority_mutation = gen >= self.freeze_priority_generations
 
+            # Evaluate fitness (returns tuples)
             fitness_scores = [self._calculate_fitness(ind) for ind in self.population]
-            best_idx = int(np.argmax(fitness_scores))
-            best_score = fitness_scores[best_idx]
 
+            # Find best using Python's max (handles tuples lexicographically)
+            best_score = max(fitness_scores)
+            best_idx = fitness_scores.index(best_score)
+
+            # Update best if improved (tuple comparison is lexicographic by default)
             if best_score > self.best_fitness:
                 self.best_fitness = best_score
                 self.best = self.population[best_idx].copy()
@@ -484,17 +490,19 @@ class HybridAnytimeGeneticOptimizer:
     # ------------------------------------------------------------------
     # Fitness
     # ------------------------------------------------------------------
-    def _calculate_fitness(self, genome: DualChromosome) -> float:
+    def _calculate_fitness(self, genome: DualChromosome) -> Tuple[float, float]:
         """
-        Compute lexicographic fitness using Big-M method.
+        Compute lexicographic fitness using TUPLE comparison.
 
-        NEW BEHAVIOR:
-        - Calls evaluate_vectorized() which returns (hard, soft)
-        - Combines: fitness = 1.0 / (1.0 + hard * 1e9 + soft)
-        - This ensures any hard improvement outweighs all soft improvements
+        NEW BEHAVIOR (CRITICAL FIX):
+        - Returns tuple: (-hard_score, -soft_score)
+        - Negative values because Python's max() picks highest values
+        - Lower penalties = better = more negative = "higher" in max()
+        - Example: (-2, -50) > (-2, -100) (same hard, better soft)
+        -          (-1, -5000) > (-2, -10) (better hard dominates)
 
         Returns:
-            float: Combined fitness for tournament selection
+            Tuple[float, float]: (-hard_penalty, -soft_penalty) for lexicographic comparison
         """
         # Generate topology
         mask = generate_topology(genome.master_angles, genome.priority_values, self.panel_ply_counts)
@@ -514,21 +522,25 @@ class HybridAnytimeGeneticOptimizer:
             aggregation="worst",
         )
 
-        # Big-M combination: hard penalties dominate
-        combined_penalty = hard_score * 1e9 + soft_score
-        fitness = 1.0 / (1.0 + combined_penalty)
-
-        # Store details for debugging (optional)
+        # Store details for debugging
         if not hasattr(genome, '_fitness_details'):
             genome._fitness_details = {}
         genome._fitness_details = details
 
-        return float(fitness)
+        # Return negative penalties (lower penalty = better = more negative = "higher" for max())
+        return (-hard_score, -soft_score)
 
     # ------------------------------------------------------------------
     # Genetic operators
     # ------------------------------------------------------------------
-    def _tournament_select(self, fitness_scores: List[float], k: int = 3) -> DualChromosome:
+    def _tournament_select(self, fitness_scores: List[Tuple[float, float]], k: int = 3) -> DualChromosome:
+        """
+        Tournament selection with lexicographic tuple comparison.
+
+        Python's max() naturally handles tuple comparison lexicographically:
+        - First compares first element (hard penalty)
+        - If equal, compares second element (soft penalty)
+        """
         indices = random.sample(range(len(self.population)), k)
         best_idx = max(indices, key=lambda i: fitness_scores[i])
         return self.population[best_idx].copy()
@@ -605,7 +617,7 @@ class HybridAnytimeGeneticOptimizer:
         Returns:
             DualChromosome: Mutated genome
         """
-        SMART_MUTATION_PROB = 0.3  # 30% chance of smart mutation
+        SMART_MUTATION_PROB = 0.5  # 50% chance of smart mutation (increased for better exploration)
 
         # Standard angle mutation (always applied with mutation_rate)
         if random.random() < self.mutation_rate and len(self.master_template.mutable_indices) > 0:

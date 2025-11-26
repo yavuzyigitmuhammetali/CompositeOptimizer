@@ -75,7 +75,7 @@ class AnytimeOptimizationWorker(QThread):
         self._stop_requested = False
         self._generation = 0
         self._stagnation = 0
-        self._last_best = float("-inf")
+        self._last_best = (-float("inf"), -float("inf"))  # Tuple for lexicographic comparison
         self._base_blueprint = matrix_blueprint.copy() if matrix_blueprint else None
         self._panel_counts = self._derive_panel_counts()
 
@@ -102,18 +102,34 @@ class AnytimeOptimizationWorker(QThread):
                 self.optimizer.evolve(generations=chunk)
                 self._generation += chunk
 
-                best_fit = float(self.optimizer.best_fitness)
-                if best_fit > self._last_best + 1e-6:
+                # CRITICAL FIX: Handle tuple fitness
+                best_fit_tuple = self.optimizer.best_fitness  # (-hard, -soft)
+
+                # Check for improvement using lexicographic tuple comparison
+                if best_fit_tuple > self._last_best:
                     self._stagnation = 0
-                    self._last_best = best_fit
+                    self._last_best = best_fit_tuple
                     best = self.optimizer.best
                     if best is not None:
                         bp = self._genome_to_blueprint(best)
                         self.solution_found.emit(bp)
+
+                    # Log improvement with detailed breakdown
+                    hard_penalty = -best_fit_tuple[0]
+                    soft_penalty = -best_fit_tuple[1]
+                    self.log_message.emit(
+                        f"Gen {self._generation}: IMPROVEMENT! "
+                        f"Hard={hard_penalty:.2f}, Soft={soft_penalty:.2f}"
+                    )
                 else:
                     self._stagnation += chunk
 
-                self.progress_updated.emit(self._generation, max(best_fit, 0.0), self._stagnation)
+                # Convert tuple fitness to display value for UI (0-100%)
+                hard_penalty = -best_fit_tuple[0]
+                display_fitness = 1.0 / (1.0 + hard_penalty) if hard_penalty >= 0 else 1.0
+                display_fitness = max(0.0, min(1.0, display_fitness))  # Clamp to [0, 1]
+
+                self.progress_updated.emit(self._generation, display_fitness, self._stagnation)
 
                 # Light sleep to keep UI responsive
                 time.sleep(0.001)
@@ -140,6 +156,7 @@ class AnytimeOptimizationWorker(QThread):
     def _log_start(self):
         self.log_message.emit("=" * 60)
         self.log_message.emit("ANYTIME OPTIMIZATION ENGINE (Master Ply)")
+        self.log_message.emit("LEXICOGRAPHIC FITNESS (Hard/Soft Separation)")
         self.log_message.emit("=" * 60)
         self.log_message.emit(f"Population Size: {self.pop_size}")
         self.log_message.emit(f"Stagnation Threshold: {self.stagnation_threshold}")
