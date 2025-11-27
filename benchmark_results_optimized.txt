@@ -1,0 +1,10 @@
+HPC PERFORMANCE BENCHMARK - OPTIMIZED
+======================================================================
+Population Size: 500
+Generations: 20
+Total Time: 2.40s
+Avg Time per Generation: 120.18ms
+Avg Fitness Eval Time: 0.2404ms
+Avg Mutation Time: 0.0058ms
+Fitness Time Fraction: 105.0%
+Mutation Time Fraction: 2.5%
