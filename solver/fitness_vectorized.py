@@ -182,14 +182,15 @@ def _staggering_penalty(mask: np.ndarray, counts: np.ndarray) -> np.ndarray:
 
     HPC: JIT-compiled with explicit loops (faster than np.convolve in Numba).
 
-    REFINEMENT (Phase 11): The aerospace logic is that even "trailing drop blocks"
-    at the panel edge represent bad manufacturing practice (Shear Lag). This penalty
-    correctly identifies and penalizes such clumping.
+    REFINEMENT (Phase 11 - Rule Compliance Fix):
+    Fixed "false positive" staggering on thin panels. We now identify the
+    "active region" (up to the last kept ply) and ignore trailing drop blocks
+    that simply represent the thickness reduction at the end of the stack.
 
     Logic:
-    - Measure local drop density using sliding window
+    - Identify "active region" (index of last kept ply)
+    - Only scan sliding window within this active region
     - Penalize regions where drops are concentrated
-    - Manual sliding window for Numba compatibility
 
     Args:
         mask: (num_panels, max_plies) bool array (True = kept, False = dropped)
@@ -197,14 +198,6 @@ def _staggering_penalty(mask: np.ndarray, counts: np.ndarray) -> np.ndarray:
 
     Returns:
         np.ndarray: (num_panels,) clustering penalty
-
-    Algorithm:
-    1. Invert mask to get drop_mask (False = kept, True = dropped)
-    2. Apply sliding window of size 3 to count local drops
-    3. Penalty = sum(excess^2) where excess = max(0, local_drop_count - 1)
-
-    Rationale: Adjacent drops create manufacturing complexity (interlaminar stress,
-    shear lag effects). Even "edge drops" should be staggered for structural integrity.
     """
     n_panels, width = mask.shape
     window_size = 3
@@ -215,7 +208,28 @@ def _staggering_penalty(mask: np.ndarray, counts: np.ndarray) -> np.ndarray:
 
     # Manual sliding window (Numba-friendly)
     for panel_idx in range(n_panels):
-        for i in range(width - window_size + 1):
+        # Find last kept ply to define "active region"
+        last_kept = -1
+        for k in range(width - 1, -1, -1):
+            if mask[panel_idx, k]:
+                last_kept = k
+                break
+        
+        # If no plies kept (empty panel), no staggering penalty
+        if last_kept < 0:
+            continue
+
+        # Effective width is up to the last kept ply + 1 (to include it)
+        # We want to scan windows that fall within the "start" to "last_kept" range.
+        # Any window starting after `last_kept - window_size + 1` would include
+        # trailing drops, which we want to ignore.
+        
+        limit = last_kept + 1
+        
+        if limit < window_size:
+            continue
+
+        for i in range(limit - window_size + 1):
             # Count drops in window [i, i+window_size)
             drop_count = 0
             for j in range(window_size):

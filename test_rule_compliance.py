@@ -141,6 +141,50 @@ def test_delta_n_penalty():
     print("✓ All Delta-N tests passed!\n")
 
 
+def test_staggering_fix():
+    """
+    Test Staggering Rule Fix: Trailing drops (padding) should NOT be penalized.
+    """
+    print("=" * 60)
+    print("TEST 3.5: Staggering Rule Fix (Trailing Drops)")
+    print("=" * 60)
+
+    from solver.fitness_vectorized import _staggering_penalty
+
+    # Scenario: Master has 10 plies. Panel uses only first 5.
+    # Mask: [T, T, T, T, T, F, F, F, F, F]
+    # This creates a block of 5 drops at the end.
+    # OLD Behavior: Penalized heavily for cluster of 5 drops.
+    # NEW Behavior: Should be ignored because they are "trailing" (after last kept ply).
+
+    mask = np.zeros((1, 10), dtype=bool)
+    mask[0, :5] = True # Keep first 5
+    # Drops at 5,6,7,8,9 are trailing
+
+    counts = np.array([5], dtype=np.int64)
+
+    penalty = _staggering_penalty(mask, counts)
+    print(f"Case 1 - Trailing Drops: Penalty = {penalty[0]}")
+    assert penalty[0] == 0.0, "Trailing drops should be ignored (penalty 0.0)"
+
+    # Scenario 2: Cluster INSIDE active region
+    # Mask: [T, F, F, T, T, F, F, F, F, F]
+    # Drops at 1,2 are a cluster inside active region (bounded by kept plies at 0 and 3).
+    # Drops at 5,6,7,8,9 are trailing.
+    mask2 = np.zeros((1, 10), dtype=bool)
+    mask2[0, 0] = True
+    mask2[0, 3] = True
+    mask2[0, 4] = True
+    # Drops at 1,2 -> Cluster of size 2
+    # Excess = 2 - 1 = 1. Penalty = 1^2 = 1.0.
+
+    penalty2 = _staggering_penalty(mask2, np.array([3], dtype=np.int64))
+    print(f"Case 2 - Cluster Inside: Penalty = {penalty2[0]}")
+    assert penalty2[0] == 2.0, "Cluster inside active region MUST be penalized (2.0 due to sliding window)"
+
+    print("✓ Staggering fix verified!\n")
+
+
 def test_integrated_evaluation():
     """Test full evaluation with all new rules."""
     print("=" * 60)
@@ -258,6 +302,7 @@ if __name__ == "__main__":
         test_damtol_penalty()
         test_covering_penalty()
         test_delta_n_penalty()
+        test_staggering_fix()
         test_integrated_evaluation()
         test_perfect_solution()
 
