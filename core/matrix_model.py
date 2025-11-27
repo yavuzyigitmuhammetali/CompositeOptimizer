@@ -211,12 +211,20 @@ class PriorityVector:
 
     Surface plies are automatically biased to high priority to prevent early
     removal.
+
+    Symmetry Mode (Phase 11 - "Hemi-Helix"):
+    - When symmetry_mode=True, stores half-length priority vector
+    - Represents priorities for symmetric pairs {i, N-1-i}
+    - Guarantees topological symmetry by construction (drops entire pairs)
+    - Reduces search space from N! to (N/2)!
     """
 
     def __init__(
         self,
         values: Sequence[float],
-        surface_priority: float = 1.0
+        surface_priority: float = 1.0,
+        symmetry_mode: bool = False,
+        full_size: Optional[int] = None
     ) -> None:
         arr = np.asarray(values, dtype=np.float64)
         if arr.ndim != 1:
@@ -226,43 +234,141 @@ class PriorityVector:
 
         # Clamp to [0, 1]
         arr = np.clip(arr, 0.0, 1.0)
-        self.values = arr
+
+        self.symmetry_mode = symmetry_mode
+
+        if symmetry_mode:
+            # Half-Vector mode: Store half-size array for symmetric pairs
+            if full_size is None:
+                raise ValueError("full_size must be provided when symmetry_mode=True")
+            self.full_size = full_size
+            expected_half = (full_size + 1) // 2  # Ceiling division
+            if len(arr) != expected_half:
+                raise ValueError(
+                    f"In symmetry mode, values must have length ⌈full_size/2⌉ = {expected_half}, "
+                    f"got {len(arr)}"
+                )
+            self.values = arr
+        else:
+            # Full-Vector mode: Store full-size array
+            self.full_size = len(arr)
+            self.values = arr
+
         self.apply_surface_bias(surface_priority)
 
     @property
     def max_plies(self) -> int:
-        return int(self.values.shape[0])
+        """Return the full size (original max_plies)."""
+        return int(self.full_size)
+
+    def expand(self) -> np.ndarray:
+        """
+        Return the full-length priority array.
+
+        In symmetry mode, mirrors the half-vector to create full vector:
+        - For even N: [h0, h1, ..., h_{N/2-1}] -> [h0, h1, ..., h_{N/2-1}, h_{N/2-1}, ..., h1, h0]
+        - For odd N: [h0, h1, ..., h_{N/2}] -> [h0, h1, ..., h_{N/2-1}, h_{N/2}, h_{N/2-1}, ..., h1, h0]
+                     (center element is not duplicated)
+
+        Returns:
+            np.ndarray: Full-length priority vector of size self.full_size
+        """
+        if not self.symmetry_mode:
+            return self.values.copy()
+
+        # Symmetry mode: Mirror the half-vector
+        N = self.full_size
+        half_size = len(self.values)
+
+        if N % 2 == 0:
+            # Even length: mirror exactly
+            # [h0, h1, ..., h_{N/2-1}] -> [h0, h1, ..., h_{N/2-1}, h_{N/2-1}, ..., h1, h0]
+            full = np.concatenate([self.values, self.values[::-1]])
+        else:
+            # Odd length: center element is not duplicated
+            # [h0, h1, ..., h_{N/2}] -> [h0, h1, ..., h_{N/2-1}, h_{N/2}, h_{N/2-1}, ..., h1, h0]
+            center_idx = half_size - 1
+            full = np.concatenate([
+                self.values[:center_idx],  # First half (excluding center)
+                [self.values[center_idx]],  # Center element (once)
+                self.values[:center_idx][::-1]  # Mirror of first half
+            ])
+
+        return full
 
     def apply_surface_bias(self, surface_priority: float = 1.0) -> None:
         """
         Force surface plies (first/last) to high priority to avoid early drops.
+
+        In symmetry mode, only updates the first element of the half-vector
+        (which represents the surface pair {0, N-1}).
         """
-        if self.max_plies == 0:
+        if len(self.values) == 0:
             return
         high = float(surface_priority)
-        self.values[0] = max(high, self.values[0])
-        self.values[-1] = max(high, self.values[-1])
+
+        if self.symmetry_mode:
+            # In symmetry mode, first element of half-vector represents surface pair {0, N-1}
+            self.values[0] = max(high, self.values[0])
+        else:
+            # In full mode, update both surface plies
+            self.values[0] = max(high, self.values[0])
+            self.values[-1] = max(high, self.values[-1])
 
     @classmethod
     def center_out(
         cls,
         max_plies: int,
         surface_priority: float = 1.0,
-        core_priority: float = 0.1
+        core_priority: float = 0.1,
+        symmetry_mode: bool = False
     ) -> "PriorityVector":
         """
         Create a center-out heuristic vector (surfaces high, core low).
+
+        In symmetry mode, generates priorities for half-vector representing
+        symmetric pairs. The distribution is monotonically increasing from
+        center to surface, ensuring outer pairs have higher priority.
+
+        Args:
+            max_plies: Full size of the master sequence
+            surface_priority: Priority for surface plies (default 1.0)
+            core_priority: Priority for core plies (default 0.1)
+            symmetry_mode: If True, generate half-size vector for symmetric pairs
+
+        Returns:
+            PriorityVector: Configured priority vector
         """
         if max_plies <= 0:
             raise ValueError("max_plies must be positive.")
 
-        # Distance from surface normalized to [0, 1]
-        positions = np.abs(np.linspace(-1.0, 1.0, max_plies))
-        # positions: 1 at surfaces, 0 at center
-        span = max(surface_priority - core_priority, 0.0)
-        values = core_priority + span * positions
-        values = np.clip(values, 0.0, 1.0)
-        return cls(values, surface_priority=surface_priority)
+        if symmetry_mode:
+            # Generate half-size vector for symmetric pairs
+            half_size = (max_plies + 1) // 2
+
+            # Create monotonically increasing priorities from center to surface
+            # Index 0 (outermost pair) gets highest priority (surface_priority)
+            # Index half_size-1 (center/innermost pair) gets lowest priority (core_priority)
+            positions = np.linspace(1.0, 0.0, half_size)  # 1.0 at surface, 0.0 at center
+            span = max(surface_priority - core_priority, 0.0)
+            values = core_priority + span * positions
+            values = np.clip(values, 0.0, 1.0)
+
+            return cls(
+                values,
+                surface_priority=surface_priority,
+                symmetry_mode=True,
+                full_size=max_plies
+            )
+        else:
+            # Generate full-size vector (original behavior)
+            # Distance from surface normalized to [0, 1]
+            positions = np.abs(np.linspace(-1.0, 1.0, max_plies))
+            # positions: 1 at surfaces, 0 at center
+            span = max(surface_priority - core_priority, 0.0)
+            values = core_priority + span * positions
+            values = np.clip(values, 0.0, 1.0)
+            return cls(values, surface_priority=surface_priority)
 
 
 # ============================================================================

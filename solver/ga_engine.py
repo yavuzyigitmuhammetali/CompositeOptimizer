@@ -369,6 +369,11 @@ class HybridAnytimeGeneticOptimizer:
     Phase 1 (Stability): Priority vector is frozen; only angles mutate.
     Phase 2 (Exploration): Priority vector mutations are enabled to search
     for better drop orderings/topologies.
+
+    Phase 11 (Hemi-Helix):
+    - Supports symmetry_mode for topological symmetry enforcement
+    - In symmetric mode, evolves half-size priority vectors representing symmetric pairs
+    - Guarantees visual symmetry by construction (drops entire pairs {i, N-1-i})
     """
 
     def __init__(
@@ -383,6 +388,7 @@ class HybridAnytimeGeneticOptimizer:
         surface_priority: float = 1.0,
         panel_target_counts: Optional[np.ndarray] = None,
         solver_config: Optional['SolverConfiguration'] = None,
+        symmetry_mode: bool = False,
     ) -> None:
         self.master_template = master_sequence
         self.panel_ply_counts = panel_ply_counts
@@ -392,10 +398,13 @@ class HybridAnytimeGeneticOptimizer:
         self.priority_mutation_rate = priority_mutation_rate
         self.freeze_priority_generations = freeze_priority_generations
         self.surface_priority = surface_priority
+        self.symmetry_mode = symmetry_mode
 
+        # Create priority template with symmetry mode
         self.priority_template = PriorityVector.center_out(
             master_sequence.max_plies,
-            surface_priority=surface_priority
+            surface_priority=surface_priority,
+            symmetry_mode=symmetry_mode
         )
 
         self.population: List[DualChromosome] = []
@@ -403,10 +412,21 @@ class HybridAnytimeGeneticOptimizer:
         self.best_fitness: Tuple[float, float] = (-float("inf"), -float("inf"))
         self.allowed_angles = np.array([0, 90, 45, -45], dtype=np.int8)
 
-        self.priority_mutable_indices = (
-            np.arange(1, master_sequence.max_plies - 1)
-            if master_sequence.max_plies > 2 else np.array([], dtype=np.int64)
-        )
+        # Calculate mutable indices for priority vector
+        if symmetry_mode:
+            # In symmetry mode, work with half-size vector
+            # Exclude first element (surface pair) from mutation
+            half_size = (master_sequence.max_plies + 1) // 2
+            self.priority_mutable_indices = (
+                np.arange(1, half_size)
+                if half_size > 1 else np.array([], dtype=np.int64)
+            )
+        else:
+            # In full mode, exclude first and last (surface plies) from mutation
+            self.priority_mutable_indices = (
+                np.arange(1, master_sequence.max_plies - 1)
+                if master_sequence.max_plies > 2 else np.array([], dtype=np.int64)
+            )
 
         # NEW: Store panel targets and solver config
         self.panel_target_counts = panel_target_counts
@@ -501,11 +521,29 @@ class HybridAnytimeGeneticOptimizer:
         - Example: (-2, -50) > (-2, -100) (same hard, better soft)
         -          (-1, -5000) > (-2, -10) (better hard dominates)
 
+        Phase 11 Update (Hemi-Helix):
+        - Wraps priority_values in PriorityVector for symmetry mode detection
+
         Returns:
             Tuple[float, float]: (-hard_penalty, -soft_penalty) for lexicographic comparison
         """
+        # Wrap priority values in PriorityVector for generate_topology
+        if self.symmetry_mode:
+            priority_vec = PriorityVector(
+                genome.priority_values,
+                surface_priority=self.surface_priority,
+                symmetry_mode=True,
+                full_size=self.master_template.max_plies
+            )
+        else:
+            priority_vec = PriorityVector(
+                genome.priority_values,
+                surface_priority=self.surface_priority
+            )
+
         # Generate topology
-        mask = generate_topology(genome.master_angles, genome.priority_values, self.panel_ply_counts)
+        master_seq = MasterSequence(genome.master_angles)
+        mask = generate_topology(master_seq, priority_vec, self.panel_ply_counts)
 
         # Prepare parameters
         contig_limit = self.config.max_contiguity if self.config.max_contiguity > 0 else 10**6
@@ -671,12 +709,23 @@ class HybridAnytimeGeneticOptimizer:
         """
         from solver.fitness_vectorized import _compact_panels
 
+        # Wrap priority values for generate_topology
+        if self.symmetry_mode:
+            priority_vec = PriorityVector(
+                genome.priority_values,
+                surface_priority=self.surface_priority,
+                symmetry_mode=True,
+                full_size=self.master_template.max_plies
+            )
+        else:
+            priority_vec = PriorityVector(
+                genome.priority_values,
+                surface_priority=self.surface_priority
+            )
+
         # Generate topology for this genome
-        mask = generate_topology(
-            genome.master_angles,
-            genome.priority_values,
-            self.panel_ply_counts
-        )
+        master_seq = MasterSequence(genome.master_angles)
+        mask = generate_topology(master_seq, priority_vec, self.panel_ply_counts)
 
         # Compact and count angles
         compacted, valid_mask, counts = _compact_panels(mask, genome.master_angles)
@@ -760,10 +809,22 @@ class HybridAnytimeGeneticOptimizer:
         angles[self.master_template.fixed_mask] = locked_vals
 
     def _enforce_surface_priority(self, priorities: np.ndarray) -> None:
+        """
+        Enforce high priority for surface plies.
+
+        In symmetry mode, only the first element (representing surface pair {0, N-1})
+        needs to be enforced since it represents both surfaces.
+        """
         if priorities.size == 0:
             return
-        priorities[0] = max(priorities[0], self.surface_priority)
-        priorities[-1] = max(priorities[-1], self.surface_priority)
+
+        if self.symmetry_mode:
+            # In symmetry mode, first element represents surface pair {0, N-1}
+            priorities[0] = max(priorities[0], self.surface_priority)
+        else:
+            # In full mode, enforce both surface plies
+            priorities[0] = max(priorities[0], self.surface_priority)
+            priorities[-1] = max(priorities[-1], self.surface_priority)
 
     def _validate_user_locks(self) -> None:
         locked_angles = self.master_template.angles[self.master_template.fixed_mask]
@@ -787,11 +848,22 @@ class HybridAnytimeGeneticOptimizer:
 
         from solver.fitness_vectorized import _compact_panels
 
-        mask = generate_topology(
-            self.best.master_angles,
-            self.best.priority_values,
-            self.panel_ply_counts
-        )
+        # Wrap priority values for generate_topology
+        if self.symmetry_mode:
+            priority_vec = PriorityVector(
+                self.best.priority_values,
+                surface_priority=self.surface_priority,
+                symmetry_mode=True,
+                full_size=self.master_template.max_plies
+            )
+        else:
+            priority_vec = PriorityVector(
+                self.best.priority_values,
+                surface_priority=self.surface_priority
+            )
+
+        master_seq = MasterSequence(self.best.master_angles)
+        mask = generate_topology(master_seq, priority_vec, self.panel_ply_counts)
 
         compacted, valid_mask, counts = _compact_panels(mask, self.best.master_angles)
 
