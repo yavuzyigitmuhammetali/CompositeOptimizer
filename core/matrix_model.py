@@ -387,6 +387,7 @@ class SolverConfiguration:
 
     Hard Penalties (weight = 1.0, counts violations):
     - Symmetry, Balance, 10%, Disorientation, Contiguity, Target Counts
+    - Damage Tolerance (DamTol), Covering, Delta-N
 
     Soft Penalties (weight = 1.0, aesthetic preferences):
     - Grouping, Staggering
@@ -401,7 +402,10 @@ class SolverConfiguration:
     IDX_TARGET_COUNTS = 5
     IDX_GROUPING = 6
     IDX_STAGGERING = 7
-    NUM_WEIGHTS = 8
+    IDX_DAMTOL = 8        # Damage Tolerance (surface plies not 0°)
+    IDX_COVERING = 9      # Covering rule (master surface plies kept)
+    IDX_DELTAN = 10       # Delta-N rule (thickness gradation)
+    NUM_WEIGHTS = 11
 
     def __init__(
         self,
@@ -413,6 +417,9 @@ class SolverConfiguration:
         target_counts_weight: float = 1.0,
         grouping_weight: float = 1.0,
         staggering_weight: float = 1.0,
+        damtol_weight: float = 1.0,
+        covering_weight: float = 1.0,
+        deltan_weight: float = 1.0,
     ) -> None:
         """
         Initialize solver configuration with penalty weights.
@@ -426,6 +433,9 @@ class SolverConfiguration:
             target_counts_weight: Per-panel angle target deviation
             grouping_weight: ±45° pairing penalty (soft)
             staggering_weight: Drop clustering penalty (soft)
+            damtol_weight: Damage tolerance (surface not 0°) (hard)
+            covering_weight: Covering rule (master surface kept) (hard)
+            deltan_weight: Delta-N thickness gradation (hard)
         """
         self.symmetry_weight = float(symmetry_weight)
         self.balance_weight = float(balance_weight)
@@ -435,6 +445,9 @@ class SolverConfiguration:
         self.target_counts_weight = float(target_counts_weight)
         self.grouping_weight = float(grouping_weight)
         self.staggering_weight = float(staggering_weight)
+        self.damtol_weight = float(damtol_weight)
+        self.covering_weight = float(covering_weight)
+        self.deltan_weight = float(deltan_weight)
 
     def to_array(self) -> np.ndarray:
         """
@@ -452,6 +465,9 @@ class SolverConfiguration:
             self.target_counts_weight,
             self.grouping_weight,
             self.staggering_weight,
+            self.damtol_weight,
+            self.covering_weight,
+            self.deltan_weight,
         ], dtype=np.float64)
 
     @classmethod
@@ -477,6 +493,9 @@ class SolverConfiguration:
             target_counts_weight=1.0,  # Always enabled in advanced solver
             grouping_weight=1.0,       # Soft penalty
             staggering_weight=1.0,     # Soft penalty
+            damtol_weight=1.0,         # Always enabled (aerospace requirement)
+            covering_weight=1.0,       # Always enabled (aerospace requirement)
+            deltan_weight=1.0,         # Always enabled (aerospace requirement)
         )
 
     def __repr__(self) -> str:
@@ -484,7 +503,8 @@ class SolverConfiguration:
         return (
             f"SolverConfiguration(hard=[{self.symmetry_weight:.0e}, {self.balance_weight:.0e}, "
             f"{self.ten_percent_weight:.0e}, {self.disorientation_weight:.0e}, "
-            f"{self.contiguity_weight:.0e}, {self.target_counts_weight:.0e}], "
+            f"{self.contiguity_weight:.0e}, {self.target_counts_weight:.0e}, "
+            f"{self.damtol_weight:.0e}, {self.covering_weight:.0e}, {self.deltan_weight:.0e}], "
             f"soft=[{self.grouping_weight:.1f}, {self.staggering_weight:.1f}])"
         )
 

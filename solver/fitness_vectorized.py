@@ -182,6 +182,10 @@ def _staggering_penalty(mask: np.ndarray, counts: np.ndarray) -> np.ndarray:
 
     HPC: JIT-compiled with explicit loops (faster than np.convolve in Numba).
 
+    REFINEMENT (Phase 11): The aerospace logic is that even "trailing drop blocks"
+    at the panel edge represent bad manufacturing practice (Shear Lag). This penalty
+    correctly identifies and penalizes such clumping.
+
     Logic:
     - Measure local drop density using sliding window
     - Penalize regions where drops are concentrated
@@ -197,9 +201,10 @@ def _staggering_penalty(mask: np.ndarray, counts: np.ndarray) -> np.ndarray:
     Algorithm:
     1. Invert mask to get drop_mask (False = kept, True = dropped)
     2. Apply sliding window of size 3 to count local drops
-    3. Penalty = sum((local_drop_count > 1)^2)
+    3. Penalty = sum(excess^2) where excess = max(0, local_drop_count - 1)
 
-    Rationale: Adjacent drops create manufacturing complexity
+    Rationale: Adjacent drops create manufacturing complexity (interlaminar stress,
+    shear lag effects). Even "edge drops" should be staggered for structural integrity.
     """
     n_panels, width = mask.shape
     window_size = 3
@@ -217,10 +222,120 @@ def _staggering_penalty(mask: np.ndarray, counts: np.ndarray) -> np.ndarray:
                 if not mask[panel_idx, i + j]:  # dropped (mask=False)
                     drop_count += 1
 
-            # Penalize windows with > 1 drop
+            # Penalize windows with > 1 drop using quadratic penalty
             if drop_count > 1:
                 excess = drop_count - 1
                 penalties[panel_idx] += float(excess * excess)
+
+    return penalties
+
+
+@njit(cache=True)
+def _damtol_penalty(compacted: np.ndarray, valid_mask: np.ndarray, counts: np.ndarray) -> np.ndarray:
+    """
+    Damage Tolerance (Hard Rule): Surface plies must NOT be 0°.
+
+    HPC: JIT-compiled for performance.
+
+    Logic:
+    - Top ply (physical index 0) must not be 0°
+    - Bottom ply (physical index count-1) must not be 0°
+    - Penalty: 1.0 per violation
+
+    Args:
+        compacted: (num_panels, max_plies) int8 array of angles
+        valid_mask: (num_panels, max_plies) bool array
+        counts: (num_panels,) int array of kept plies per panel
+
+    Returns:
+        np.ndarray: (num_panels,) violation count (0.0 or 1.0 or 2.0)
+    """
+    n_panels = compacted.shape[0]
+    penalties = np.zeros(n_panels, dtype=np.float64)
+
+    for panel_idx in range(n_panels):
+        panel_count = counts[panel_idx]
+
+        if panel_count == 0:
+            continue  # Empty panel, no surface plies to check
+
+        # Check top ply (index 0)
+        if compacted[panel_idx, 0] == 0:
+            penalties[panel_idx] += 1.0
+
+        # Check bottom ply (index count-1)
+        bottom_idx = panel_count - 1
+        if compacted[panel_idx, bottom_idx] == 0:
+            penalties[panel_idx] += 1.0
+
+    return penalties
+
+
+@njit(cache=True)
+def _covering_penalty(mask: np.ndarray) -> np.ndarray:
+    """
+    Covering Rule (Hard Rule): Surface plies of master sequence must be kept in ALL panels.
+
+    HPC: JIT-compiled for performance.
+
+    Logic:
+    - Master sequence index 0 (outermost) must be kept (mask=True) in all panels
+    - Master sequence index N-1 (outermost) must be kept (mask=True) in all panels
+    - Penalty: 1.0 per violation
+
+    Args:
+        mask: (num_panels, max_plies) bool array (True = kept, False = dropped)
+
+    Returns:
+        np.ndarray: (num_panels,) violation count (0.0, 1.0, or 2.0)
+    """
+    n_panels, width = mask.shape
+    penalties = np.zeros(n_panels, dtype=np.float64)
+
+    if width == 0:
+        return penalties
+
+    for panel_idx in range(n_panels):
+        # Check if first master ply is dropped
+        if not mask[panel_idx, 0]:
+            penalties[panel_idx] += 1.0
+
+        # Check if last master ply is dropped
+        if not mask[panel_idx, width - 1]:
+            penalties[panel_idx] += 1.0
+
+    return penalties
+
+
+@njit(cache=True)
+def _delta_n_penalty(counts: np.ndarray, delta_n_limit: int) -> np.ndarray:
+    """
+    Delta-N Rule (Hard Rule): Thickness difference between adjacent panels must not exceed limit.
+
+    HPC: JIT-compiled for performance.
+
+    Logic:
+    - For each adjacent panel pair, |count[i+1] - count[i]| <= delta_n_limit
+    - Penalty: sum(excess) where excess = max(0, diff - limit)
+
+    Args:
+        counts: (num_panels,) int array of ply counts per panel
+        delta_n_limit: Maximum allowed thickness difference (default 4)
+
+    Returns:
+        np.ndarray: (num_panels-1,) penalty per panel transition
+    """
+    n_panels = len(counts)
+
+    if n_panels <= 1:
+        return np.zeros(0, dtype=np.float64)
+
+    penalties = np.zeros(n_panels - 1, dtype=np.float64)
+
+    for i in range(n_panels - 1):
+        diff = abs(counts[i + 1] - counts[i])
+        if diff > delta_n_limit:
+            penalties[i] = float(diff - delta_n_limit)
 
     return penalties
 
@@ -416,6 +531,7 @@ def evaluate_vectorized(
 
     Hard Penalties (cannot be violated):
     - Symmetry, Balance, 10%, Disorientation, Contiguity, Target Counts
+    - Damage Tolerance (DamTol), Covering, Delta-N
 
     Soft Penalties (preferences):
     - Grouping, Staggering
@@ -428,7 +544,7 @@ def evaluate_vectorized(
         max_contiguity: Max consecutive plies of same angle
         disorientation_limit: Max angle jump (degrees)
         ten_percent_fraction: Min fraction per angle
-        config_array: (8,) float64 weight array from SolverConfiguration.to_array()
+        config_array: (11,) float64 weight array from SolverConfiguration.to_array()
             If None, uses default hard/soft split
         aggregation: How to combine panel penalties
 
@@ -449,6 +565,7 @@ def evaluate_vectorized(
     if config_array is None:
         # Hard: 1.0, Soft: 1.0 (caller will apply Big-M)
         w_sym, w_bal, w_10p, w_dis, w_con, w_tgt, w_grp, w_stg = [1.0] * 8
+        w_dam, w_cov, w_del = [1.0] * 3  # New hard rules
     else:
         # Extract from config array
         from core.matrix_model import SolverConfiguration as SC
@@ -460,6 +577,9 @@ def evaluate_vectorized(
         w_tgt = config_array[SC.IDX_TARGET_COUNTS]
         w_grp = config_array[SC.IDX_GROUPING]
         w_stg = config_array[SC.IDX_STAGGERING]
+        w_dam = config_array[SC.IDX_DAMTOL]
+        w_cov = config_array[SC.IDX_COVERING]
+        w_del = config_array[SC.IDX_DELTAN]
 
     # Step 3: Compute all penalties
     # HARD PENALTIES
@@ -474,6 +594,11 @@ def evaluate_vectorized(
         tgt_pen = _target_count_penalty(compacted, valid_mask, target_counts_tensor)
     else:
         tgt_pen = np.zeros(n_panels, dtype=np.float64)
+
+    # NEW HARD PENALTIES (Phase 11 - Rule Compliance Sprint)
+    dam_pen = _damtol_penalty(compacted, valid_mask, counts)
+    cov_pen = _covering_penalty(mask)
+    del_pen = _delta_n_penalty(counts, delta_n_limit=4)
 
     # SOFT PENALTIES
     grp_pen = _grouping_penalty(compacted, valid_mask)
@@ -496,7 +621,9 @@ def evaluate_vectorized(
         w_10p * ten_pen +
         w_dis * dis_viol +
         w_con * con_over +
-        w_tgt * tgt_pen
+        w_tgt * tgt_pen +
+        w_dam * dam_pen +
+        w_cov * cov_pen
     )
 
     soft_panel = (
@@ -507,6 +634,11 @@ def evaluate_vectorized(
     # Aggregate (symmetry now included in hard_panel)
     hard_score = float(agg_func(hard_panel))
     soft_score = float(agg_func(soft_panel))
+
+    # Delta-N is a global penalty (panel-transition level, not per-panel)
+    # Add it directly to hard_score as a scalar
+    if len(del_pen) > 0:
+        hard_score += float(w_del * np.sum(del_pen))
 
     # Step 5: Return lexicographic scores + details
     details = {
@@ -520,6 +652,9 @@ def evaluate_vectorized(
         "target_count_penalty": tgt_pen,
         "grouping_penalty": grp_pen,
         "staggering_penalty": stg_pen,
+        "damtol_penalty": dam_pen,
+        "covering_penalty": cov_pen,
+        "delta_n_penalty": del_pen,
         "panel_counts": counts,
     }
 

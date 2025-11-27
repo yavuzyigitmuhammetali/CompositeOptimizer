@@ -174,9 +174,13 @@ class AnytimeOptimizationWorker(QThread):
                     # Log improvement with detailed breakdown
                     hard_penalty = -best_fit_tuple[0]
                     soft_penalty = -best_fit_tuple[1]
+
+                    # Extract granular penalty breakdown from fitness details
+                    breakdown = self._format_penalty_breakdown(best)
+
                     self.log_message.emit(
                         f"Gen {self._generation}: IMPROVEMENT! "
-                        f"Hard={hard_penalty:.2f}, Soft={soft_penalty:.2f}"
+                        f"Hard={hard_penalty:.2f}, Soft={soft_penalty:.2f} {breakdown}"
                     )
                 else:
                     self._stagnation += chunk
@@ -258,3 +262,65 @@ class AnytimeOptimizationWorker(QThread):
                     bp.grid[r, p] = FORCED_EMPTY
 
         return bp
+
+    def _format_penalty_breakdown(self, genome: DualChromosome) -> str:
+        """
+        Format granular penalty breakdown from genome fitness details.
+
+        Maps internal penalty names to short codes for compact logging.
+
+        Returns:
+            str: Formatted string like "[Hard: Bal=2.0, Sym=0.5] [Soft: Grp=12.5, Stg=24.0]"
+        """
+        if not hasattr(genome, '_fitness_details') or not genome._fitness_details:
+            return ""
+
+        details = genome._fitness_details
+
+        # Map internal names to short codes
+        hard_mapping = {
+            'balance_penalty': 'Bal',
+            'symmetry_penalty': 'Sym',
+            'ten_percent_penalty': '10%',
+            'disorientation_violations': 'Dis',
+            'contiguity_overage': 'Con',
+            'target_count_penalty': 'Tgt',
+            'damtol_penalty': 'Dam',
+            'covering_penalty': 'Cov',
+            'delta_n_penalty': 'ΔN',
+        }
+
+        soft_mapping = {
+            'grouping_penalty': 'Grp',
+            'staggering_penalty': 'Stg',
+        }
+
+        def extract_penalties(mapping, details):
+            """Extract non-zero penalties from details dict."""
+            penalties = []
+            for key, code in mapping.items():
+                if key in details:
+                    val = details[key]
+                    # Handle both scalar and array values
+                    if isinstance(val, (np.ndarray, list)):
+                        # For arrays, use max value as representative
+                        penalty_val = float(np.max(val)) if len(val) > 0 else 0.0
+                    else:
+                        penalty_val = float(val)
+
+                    # Only include non-zero penalties
+                    if penalty_val > 0.01:  # Small threshold to avoid floating point noise
+                        penalties.append(f"{code}={penalty_val:.1f}")
+            return penalties
+
+        hard_penalties = extract_penalties(hard_mapping, details)
+        soft_penalties = extract_penalties(soft_mapping, details)
+
+        # Build formatted string
+        parts = []
+        if hard_penalties:
+            parts.append(f"[Hard: {', '.join(hard_penalties)}]")
+        if soft_penalties:
+            parts.append(f"[Soft: {', '.join(soft_penalties)}]")
+
+        return ' '.join(parts) if parts else ""

@@ -359,7 +359,11 @@ class DualChromosome:
     priority_values: np.ndarray
 
     def copy(self) -> "DualChromosome":
-        return DualChromosome(self.master_angles.copy(), self.priority_values.copy())
+        new_genome = DualChromosome(self.master_angles.copy(), self.priority_values.copy())
+        # Preserve fitness details if they exist
+        if hasattr(self, '_fitness_details'):
+            new_genome._fitness_details = self._fitness_details.copy()
+        return new_genome
 
 
 class HybridAnytimeGeneticOptimizer:
