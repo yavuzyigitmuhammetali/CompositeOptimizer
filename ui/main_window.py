@@ -389,14 +389,15 @@ class MainWindow(QMainWindow):
         ga_layout.setSpacing(4)
         ga_layout.setContentsMargins(6, 8, 6, 6)
 
-        # Population Size (UNLOCKED - Phase 3 Update: Max 10000)
+        # Population Size (no enforced upper limit)
         pop_row = QHBoxLayout()
         pop_row.setSpacing(4)
         self.lbl_population = QLabel()
         pop_row.addWidget(self.lbl_population)
         self.spin_population = QSpinBox()
         self.spin_population.setMinimum(20)
-        self.spin_population.setMaximum(10000)  # Increased from 500
+        # Use the widest 32-bit int range to avoid capping population size in the UI
+        self.spin_population.setMaximum(2_147_483_647)
         self.spin_population.setValue(100)
         self.spin_population.setSingleStep(10)
         pop_row.addWidget(self.spin_population)
