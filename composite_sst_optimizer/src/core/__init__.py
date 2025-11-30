@@ -1,52 +1,85 @@
 """
-Core package for the Composite SST Optimizer.
-"""
-from __future__ import annotations
+Core module exports.
 
-from .constants import Angle, CellState, RulePriority, Defaults, PenaltyWeights, Colors
+Contains all business logic components with zero UI dependency.
+"""
+from .constants import (
+    Angle,
+    CellState,
+    RulePriority,
+    Defaults,
+    PenaltyWeights
+)
+
 from .models import (
     Ply,
     PlyDrop,
     Laminate,
     Panel,
-    PanelConstraints,
     PanelSet,
+    PanelConstraints,
     SST,
     SSTCell,
-    MatrixLock,
     UserConstraints,
-    GAConfig,
-    RuleConfig,
+    MatrixLock,
     OptimizationConfig,
-    SelectionMethod,
-    CrossoverMethod,
-    MutationMethod,
+    GAConfig,
+    RuleConfig
 )
-from .utils import angle_utils, validators
+
+from .rules import (
+    RuleEngine,
+    FitnessCalculator,
+    RuleViolation,
+    RuleResult,
+    EvaluationResult,
+    FitnessResult
+)
+
+from .genetic import (
+    GeneticOptimizer,
+    Chromosome,
+    ChromosomeFactory,
+    Population,
+    PopulationStats,
+    GenerationResult,
+    OptimizationProgress,
+    OptimizerState,
+    AdaptiveStrategyManager
+)
+
+from .sst import (
+    SSTGenerator,
+    SSTValidator,
+    SSTExporter,
+    SSTImporter,
+    SSTOptimizer,
+    SSTGenerationResult,
+    SSTValidationResult,
+    DropStrategy,
+    QuickSSTGenerator
+)
 
 __all__ = [
-    "Angle",
-    "CellState",
-    "RulePriority",
-    "Defaults",
-    "PenaltyWeights",
-    "Colors",
-    "Ply",
-    "PlyDrop",
-    "Laminate",
-    "Panel",
-    "PanelConstraints",
-    "PanelSet",
-    "SST",
-    "SSTCell",
-    "MatrixLock",
-    "UserConstraints",
-    "GAConfig",
-    "RuleConfig",
-    "OptimizationConfig",
-    "SelectionMethod",
-    "CrossoverMethod",
-    "MutationMethod",
-    "angle_utils",
-    "validators",
+    # Constants
+    "Angle", "CellState", "RulePriority", "Defaults", "PenaltyWeights",
+    
+    # Models
+    "Ply", "PlyDrop", "Laminate", "Panel", "PanelSet", "PanelConstraints",
+    "SST", "SSTCell", "UserConstraints", "MatrixLock",
+    "OptimizationConfig", "GAConfig", "RuleConfig",
+    
+    # Rules
+    "RuleEngine", "FitnessCalculator", "RuleViolation", "RuleResult",
+    "EvaluationResult", "FitnessResult",
+    
+    # Genetic
+    "GeneticOptimizer", "Chromosome", "ChromosomeFactory", "Population",
+    "PopulationStats", "GenerationResult", "OptimizationProgress",
+    "OptimizerState", "AdaptiveStrategyManager",
+    
+    # SST
+    "SSTGenerator", "SSTValidator", "SSTExporter", "SSTImporter",
+    "SSTOptimizer", "SSTGenerationResult", "SSTValidationResult",
+    "DropStrategy", "QuickSSTGenerator",
 ]
