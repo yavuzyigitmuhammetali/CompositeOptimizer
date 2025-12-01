@@ -231,43 +231,52 @@ class BenchmarkRunner:
         seed: int,
         config: BenchmarkConfig
     ) -> TrialResult:
-        """Run a single optimization trial."""
+        """Run a single optimization trial using REAL SST optimization."""
         np.random.seed(seed)
         
-        # Get initial ply counts from problem
-        initial_ply_counts = self.problem.get_initial_ply_counts()
-        ply_count_list = [initial_ply_counts[i] for i in range(1, 19)]
+        from ..sst.sst_optimizer import SSTOptimizer
         
-        # Create optimizer
+        # Build panels dict from problem
+        panels = {}
+        initial_plies = self.problem.get_initial_ply_counts()
+        
+        for panel_id, panel_def in self.problem.get_panels().items():
+            panels[panel_id] = {
+                "ply_count": initial_plies[panel_id],
+                "area": panel_def.area
+            }
+        
+        # Get adjacency
+        adjacency = {k: set(v) for k, v in self.problem.get_adjacency().items()}
+        
+        # Create SST optimizer
         ga_config = GeneticConfig(
             population_size=config.population_size,
-            mutation_rate=0.1,
-            crossover_rate=0.7,
+            mutation_rate=0.15,
+            crossover_rate=0.8,
             elite_ratio=0.1
         )
         
-        optimizer = FastGeneticOptimizer(
-            config=ga_config,
-            use_cache=True,
-            use_numba=True,
-            use_vectorized=True
+        optimizer = SSTOptimizer(
+            material=self.problem.material,
+            ga_config=ga_config
         )
-        
-        optimizer.initialize_population(ply_count_list)
         
         # Track progress
         fitness_history = []
+        mass_history = []
         best_fitness = float('-inf')
         stagnation = 0
         
         start_time = time.perf_counter()
         
-        for progress in optimizer.optimize():
-            fitness_history.append(float(progress.best_fitness))
+        for progress in optimizer.optimize(panels, adjacency, config.max_generations):
+            fitness_history.append(progress.best_fitness)
+            mass_history.append(progress.current_mass)
             
             # Check improvement
-            if progress.best_fitness > best_fitness:
-                best_fitness = float(progress.best_fitness)
+            if progress.best_fitness > best_fitness + 0.1:
+                best_fitness = progress.best_fitness
                 stagnation = 0
             else:
                 stagnation += 1
@@ -283,27 +292,36 @@ class BenchmarkRunner:
         
         elapsed = time.perf_counter() - start_time
         
-        # Get solution
-        best_solution = optimizer.get_best_solution()
+        # Get result
+        result = optimizer.get_result()
         
-        # Calculate mass (simplified - using initial ply counts)
-        # In full implementation, would extract ply counts from solution
-        mass = float(self.problem.calculate_mass(initial_ply_counts))
-        
-        # Check validity (simplified)
-        is_valid = bool(best_fitness > 0)
+        if result is not None:
+            mass = result.total_mass
+            is_valid = result.is_feasible and result.is_blended
+            final_ply_counts = {
+                pid: p.ply_count for pid, p in result.panels.items()
+            }
+            fitness = result.fitness
+            generations = result.generations
+        else:
+            mass = self.problem.calculate_mass(initial_plies)
+            is_valid = False
+            final_ply_counts = initial_plies
+            fitness = best_fitness
+            generations = len(fitness_history)
         
         return TrialResult(
             run_id=int(run_id),
             seed=int(seed),
-            best_mass=mass,
-            best_fitness=best_fitness,
-            generations=int(progress.generation),
+            best_mass=float(mass),
+            best_fitness=float(fitness),
+            generations=int(generations),
             time_seconds=float(elapsed),
             converged=bool(stagnation < config.stagnation_limit),
-            is_valid=is_valid,
-            final_ply_counts=initial_ply_counts,
-            fitness_history=fitness_history
+            is_valid=bool(is_valid),
+            final_ply_counts=final_ply_counts,
+            fitness_history=fitness_history,
+            mass_history=mass_history
         )
     
     def _save_results(self, results: BenchmarkResults, config: BenchmarkConfig) -> None:

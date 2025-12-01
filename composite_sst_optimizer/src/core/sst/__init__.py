@@ -23,6 +23,7 @@ from .optimizer_integration import (
     SSTOptimizationResult,
     SSTOptimizer,
 )
+from .sst_optimizer import SSTOptimizer, SSTResult, PanelResult, optimize_horseshoe
 from .validator import SSTValidationResult, SSTValidator, ValidationIssue
 
 __all__ = [
@@ -52,4 +53,7 @@ __all__ = [
     "SSTOptimizationProgress",
     "SSTOptimizer",
     "QuickSSTGenerator",
+    "SSTResult",
+    "PanelResult",
+    "optimize_horseshoe",
 ]
