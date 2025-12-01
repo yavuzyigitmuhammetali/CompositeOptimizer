@@ -14,7 +14,7 @@ from pathlib import Path
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from composite_sst_optimizer.src.core.benchmark import (
+from src.core.benchmark import (
     run_quick_benchmark,
     run_full_benchmark,
     run_all_quick_tests,

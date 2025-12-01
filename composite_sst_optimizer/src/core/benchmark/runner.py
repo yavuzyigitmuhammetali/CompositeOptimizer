@@ -263,11 +263,11 @@ class BenchmarkRunner:
         start_time = time.perf_counter()
         
         for progress in optimizer.optimize():
-            fitness_history.append(progress.best_fitness)
+            fitness_history.append(float(progress.best_fitness))
             
             # Check improvement
             if progress.best_fitness > best_fitness:
-                best_fitness = progress.best_fitness
+                best_fitness = float(progress.best_fitness)
                 stagnation = 0
             else:
                 stagnation += 1
@@ -288,19 +288,19 @@ class BenchmarkRunner:
         
         # Calculate mass (simplified - using initial ply counts)
         # In full implementation, would extract ply counts from solution
-        mass = self.problem.calculate_mass(initial_ply_counts)
+        mass = float(self.problem.calculate_mass(initial_ply_counts))
         
         # Check validity (simplified)
-        is_valid = best_fitness > 0
+        is_valid = bool(best_fitness > 0)
         
         return TrialResult(
-            run_id=run_id,
-            seed=seed,
+            run_id=int(run_id),
+            seed=int(seed),
             best_mass=mass,
             best_fitness=best_fitness,
-            generations=progress.generation,
-            time_seconds=elapsed,
-            converged=stagnation < config.stagnation_limit,
+            generations=int(progress.generation),
+            time_seconds=float(elapsed),
+            converged=bool(stagnation < config.stagnation_limit),
             is_valid=is_valid,
             final_ply_counts=initial_ply_counts,
             fitness_history=fitness_history
@@ -330,13 +330,13 @@ class BenchmarkRunner:
             },
             "trials": [
                 {
-                    "run_id": t.run_id,
-                    "seed": t.seed,
-                    "best_mass": t.best_mass,
-                    "best_fitness": t.best_fitness,
-                    "generations": t.generations,
-                    "time_seconds": t.time_seconds,
-                    "is_valid": t.is_valid
+                    "run_id": int(t.run_id),
+                    "seed": int(t.seed),
+                    "best_mass": float(t.best_mass),
+                    "best_fitness": float(t.best_fitness),
+                    "generations": int(t.generations),
+                    "time_seconds": float(t.time_seconds),
+                    "is_valid": bool(t.is_valid)
                 }
                 for t in results.trials
             ]
