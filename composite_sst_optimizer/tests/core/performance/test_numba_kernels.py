@@ -178,7 +178,7 @@ class TestPerformanceRegression:
     def test_population_faster_than_loop(self):
         import time
         
-        population = np.random.randint(0, 4, size=(1000, 32), dtype=np.int8)
+        population = np.random.randint(0, 4, size=(50000, 32), dtype=np.int8)
         
         # Numba version
         start = time.perf_counter()

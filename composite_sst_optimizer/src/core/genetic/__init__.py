@@ -14,6 +14,7 @@ from .adaptive import AdaptiveAction, AdaptiveState, AdaptiveStrategyManager
 from .cache import CachedFitnessEvaluator, SolutionCache
 from .chromosome import Chromosome, ChromosomeFactory, Gene
 from .optimizer import GenerationResult, GeneticOptimizer, OptimizationProgress, OptimizerState
+from .optimizer_fast import FastGeneticOptimizer, PerformanceComparison, PerformanceStats
 from .population import EvolutionHistory, Population, PopulationStats
 
 __all__ = [
@@ -32,4 +33,7 @@ __all__ = [
     "OptimizerState",
     "GenerationResult",
     "OptimizationProgress",
+    "FastGeneticOptimizer",
+    "PerformanceComparison",
+    "PerformanceStats",
 ]
