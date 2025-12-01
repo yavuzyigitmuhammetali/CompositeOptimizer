@@ -37,6 +37,8 @@ from ..performance.vectorized_ops import (
 from ..performance.cache import FastSolutionCache
 from ..performance.fitness_fast import FastFitnessCalculator
 
+from .sequence_generator import generate_valid_population, validate_sequence
+from .repair_operators import repair_sequence, repair_population
 from .chromosome import Chromosome
 from .population import Population
 # from .config import GeneticConfig  # Will need to create or ensure this exists in correct path
@@ -181,33 +183,30 @@ class FastGeneticOptimizer:
         balanced: bool = True
     ) -> None:
         """
-        Initialize population for given panel configuration.
+        Initialize population with VALID sequences.
         
-        Args:
-            ply_counts: List of ply counts for each panel
-            symmetric: Enforce symmetry
-            balanced: Enforce balance
+        CRITICAL: Uses constraint-satisfying generator, not random.
         """
-        # For SST optimization, use max ply count
         max_plies = max(ply_counts)
         pop_size = self.config.population_size
         
-        # Create random population (encoded as 0-3)
-        self._population = create_random_population(
+        # Generate VALID population (satisfies all constraints)
+        self._population = generate_valid_population(
             pop_size=pop_size,
-            n_plies=max_plies,
-            symmetric=symmetric,
-            balanced=balanced
+            ply_count=max_plies,
+            max_contiguous=4,
+            ensure_balance=balanced,
+            surface_45=True
         )
         
-        # Store configuration
+        # Validate a sample to ensure quality
+        sample_valid, violations = validate_sequence(self._population[0])
+        if not sample_valid:
+            print(f"Warning: Sample validation failed: {violations}")
+        
         self._ply_counts = ply_counts
         self._max_plies = max_plies
-        
-        # Initialize fitness array
         self._fitness = np.full(pop_size, float('-inf'))
-        
-        # Reset state
         self._generation = 0
         self._best_fitness = float('-inf')
         self._best_individual = None
@@ -285,6 +284,10 @@ class FastGeneticOptimizer:
                 )
             else:
                 offspring = self._slow_mutation(offspring)
+            
+            # === REPAIR INVALID SEQUENCES ===
+            offspring = repair_population(offspring, max_contiguous=4)
+            
             self.stats.mutation_time += time.perf_counter() - mut_start
             
             # === ELITISM ===

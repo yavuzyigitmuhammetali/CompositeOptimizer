@@ -1,0 +1,287 @@
+{
+  "config": {
+    "n_runs": 30,
+    "max_generations": 500,
+    "population_size": 100,
+    "target_mass": 28.63
+  },
+  "summary": {
+    "best_mass": 0.0,
+    "mean_mass": 0.0,
+    "std_mass": 0.0,
+    "success_rate": 0.0,
+    "total_time": 17.611102212045807
+  },
+  "trials": [
+    {
+      "run_id": 0,
+      "seed": 1000,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5672274579992518,
+      "is_valid": false
+    },
+    {
+      "run_id": 1,
+      "seed": 1001,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5701142500038259,
+      "is_valid": false
+    },
+    {
+      "run_id": 2,
+      "seed": 1002,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.556657292007003,
+      "is_valid": false
+    },
+    {
+      "run_id": 3,
+      "seed": 1003,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.6275027499941643,
+      "is_valid": false
+    },
+    {
+      "run_id": 4,
+      "seed": 1004,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5754190840234514,
+      "is_valid": false
+    },
+    {
+      "run_id": 5,
+      "seed": 1005,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5713478329998907,
+      "is_valid": false
+    },
+    {
+      "run_id": 6,
+      "seed": 1006,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5787404169968795,
+      "is_valid": false
+    },
+    {
+      "run_id": 7,
+      "seed": 1007,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.551918334007496,
+      "is_valid": false
+    },
+    {
+      "run_id": 8,
+      "seed": 1008,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5532742080104072,
+      "is_valid": false
+    },
+    {
+      "run_id": 9,
+      "seed": 1009,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5560738340136595,
+      "is_valid": false
+    },
+    {
+      "run_id": 10,
+      "seed": 1010,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5851991669915151,
+      "is_valid": false
+    },
+    {
+      "run_id": 11,
+      "seed": 1011,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5809442919853609,
+      "is_valid": false
+    },
+    {
+      "run_id": 12,
+      "seed": 1012,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5888828330207616,
+      "is_valid": false
+    },
+    {
+      "run_id": 13,
+      "seed": 1013,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.6952385830227286,
+      "is_valid": false
+    },
+    {
+      "run_id": 14,
+      "seed": 1014,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.585794040991459,
+      "is_valid": false
+    },
+    {
+      "run_id": 15,
+      "seed": 1015,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.7075452499848325,
+      "is_valid": false
+    },
+    {
+      "run_id": 16,
+      "seed": 1016,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5658745419932529,
+      "is_valid": false
+    },
+    {
+      "run_id": 17,
+      "seed": 1017,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5479128749866504,
+      "is_valid": false
+    },
+    {
+      "run_id": 18,
+      "seed": 1018,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5767171249899548,
+      "is_valid": false
+    },
+    {
+      "run_id": 19,
+      "seed": 1019,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5524931669933721,
+      "is_valid": false
+    },
+    {
+      "run_id": 20,
+      "seed": 1020,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5824329590250272,
+      "is_valid": false
+    },
+    {
+      "run_id": 21,
+      "seed": 1021,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.6853178750025108,
+      "is_valid": false
+    },
+    {
+      "run_id": 22,
+      "seed": 1022,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5589438749884721,
+      "is_valid": false
+    },
+    {
+      "run_id": 23,
+      "seed": 1023,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5547705409990158,
+      "is_valid": false
+    },
+    {
+      "run_id": 24,
+      "seed": 1024,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.6844142499903683,
+      "is_valid": false
+    },
+    {
+      "run_id": 25,
+      "seed": 1025,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5763650420121849,
+      "is_valid": false
+    },
+    {
+      "run_id": 26,
+      "seed": 1026,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5592652090126649,
+      "is_valid": false
+    },
+    {
+      "run_id": 27,
+      "seed": 1027,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5788552919984795,
+      "is_valid": false
+    },
+    {
+      "run_id": 28,
+      "seed": 1028,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5654309169913176,
+      "is_valid": false
+    },
+    {
+      "run_id": 29,
+      "seed": 1029,
+      "best_mass": 30.90163999999999,
+      "best_fitness": 1100.0,
+      "generations": 102,
+      "time_seconds": 0.5704289170098491,
+      "is_valid": false
+    }
+  ]
+}
