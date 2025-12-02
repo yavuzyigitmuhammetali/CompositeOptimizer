@@ -16,6 +16,7 @@ from typing import List, Dict, Tuple, Optional, Set
 import numpy as np
 
 from ..validation.benchmarks.materials import IM7_8552, MaterialProperties
+from ..structural.buckling import BucklingAnalyzer, optimize_panel_plies
 
 
 @dataclass
@@ -108,7 +109,7 @@ class HorseshoeProblem:
             panels[i] = PanelDefinition(
                 id=i, length=L, width=W,
                 Nx=tip_Nx, Ny=tip_Ny,
-                min_plies=12, max_plies=28
+                min_plies=28, max_plies=36
             )
         
         return panels
@@ -165,7 +166,7 @@ class HorseshoeProblem:
             1: 40, 2: 40, 3: 40, 4: 40, 5: 40, 6: 40,  # Root: thick
             7: 36, 8: 36, 9: 36, 12: 36, 13: 36, 14: 36,  # Column: medium-thick
             10: 32, 11: 32,  # Junction: medium
-            15: 24, 16: 24, 17: 24, 18: 24,  # Tip: thin
+            15: 28, 16: 28, 17: 28, 18: 28,  # Tip: need more for buckling
         }
     
     def calculate_mass(self, ply_counts: Dict[int, int]) -> float:
@@ -188,6 +189,41 @@ class HorseshoeProblem:
             total_mass += mass
         
         return total_mass
+    
+    def get_optimized_ply_counts(self, safety_factor: float = 1.15) -> Dict[int, int]:
+        """
+        Get OPTIMIZED ply counts based on buckling analysis.
+        
+        This replaces the conservative initial estimates with
+        actual buckling-based minimum requirements.
+        """
+        initial_counts = self.get_initial_ply_counts()
+        panels_for_buckling = {}
+        
+        for panel_id, panel in self._panels.items():
+            panels_for_buckling[panel_id] = {
+                "Nx": panel.Nx,
+                "Ny": panel.Ny,
+                "a": panel.length,
+                "b": panel.width,
+                "max_plies": panel.max_plies,
+                "min_plies": panel.min_plies,
+                "current_plies": initial_counts.get(panel_id, panel.max_plies),
+            }
+        
+        optimized = optimize_panel_plies(
+            panels_for_buckling,
+            self.material,
+            safety_factor
+        )
+        
+        # Ensure even numbers and minimum thickness
+        for pid in optimized:
+            if optimized[pid] % 2 != 0:
+                optimized[pid] += 1
+            optimized[pid] = max(optimized[pid], self._panels[pid].min_plies)
+        
+        return optimized
     
     def validate_blending(
         self,

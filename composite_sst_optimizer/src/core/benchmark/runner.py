@@ -238,12 +238,23 @@ class BenchmarkRunner:
         
         # Build panels dict from problem
         panels = {}
-        initial_plies = self.problem.get_initial_ply_counts()
+        
+        # Get OPTIMIZED ply counts based on buckling (fallback to initial)
+        if hasattr(self.problem, "get_optimized_ply_counts"):
+            initial_plies = self.problem.get_optimized_ply_counts(safety_factor=1.30)
+        else:
+            initial_plies = self.problem.get_initial_ply_counts()
         
         for panel_id, panel_def in self.problem.get_panels().items():
             panels[panel_id] = {
                 "ply_count": initial_plies[panel_id],
-                "area": panel_def.area
+                "area": panel_def.area,
+                "Nx": panel_def.Nx,
+                "Ny": panel_def.Ny,
+                "a": panel_def.length,
+                "b": panel_def.width,
+                "min_plies": panel_def.min_plies,
+                "max_plies": panel_def.max_plies,
             }
         
         # Get adjacency
@@ -284,11 +295,11 @@ class BenchmarkRunner:
             # Stopping conditions
             if progress.generation >= config.max_generations:
                 optimizer.stop()
-                break
+                continue
             
             if stagnation >= config.stagnation_limit:
                 optimizer.stop()
-                break
+                continue
         
         elapsed = time.perf_counter() - start_time
         
@@ -303,6 +314,13 @@ class BenchmarkRunner:
             }
             fitness = result.fitness
             generations = result.generations
+            
+            # Debug visibility for validity breakdown
+            print(f"DEBUG: mass={mass:.2f}, feasible={result.is_feasible}, blended={result.is_blended}")
+            if not result.is_feasible:
+                print(f"  Rule violations: {result.rule_violations[:3]}")
+            if not result.is_blended:
+                print(f"  Blending violations: {result.blending_violations[:3]}")
         else:
             mass = self.problem.calculate_mass(initial_plies)
             is_valid = False

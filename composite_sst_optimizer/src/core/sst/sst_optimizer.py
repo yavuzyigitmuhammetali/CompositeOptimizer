@@ -25,6 +25,7 @@ from ..performance.numba_kernels import (
     encode_angles, decode_angles, warm_up_jit
 )
 from ..validation.benchmarks.materials import MaterialProperties, IM7_8552
+from ..structural.buckling import BucklingAnalyzer
 
 
 @dataclass
@@ -390,50 +391,97 @@ class SSTOptimizer:
         if target_count >= len(source):
             return source.copy()
         
-        result = source.copy()
-        n = len(result)
-        
-        # Number of plies to drop (must be even for symmetry)
-        to_drop = n - target_count
-        if to_drop % 2 != 0:
-            to_drop -= 1  # Keep it even
-        
-        # Identify droppable positions (not surface, symmetric pairs)
-        # For symmetric laminate, positions i and (n-1-i) are paired
-        half = n // 2
-        
-        # Priority: drop 90° first, then 0°, then ±45°
         drop_priority = {90: 0, 0: 1, 45: 2, -45: 2}
+        valid_next = {
+            0: {0, 45, -45},
+            45: {0, 45, 90},
+            -45: {0, -45, 90},
+            90: {45, -45, 90},
+        }
         
-        # Find pairs to drop
-        droppable = []
-        for i in range(1, half):  # Skip position 0 (surface)
-            mirror = n - 1 - i
-            if mirror > i:  # Valid pair
-                angle = result[i]
-                priority = drop_priority.get(angle, 3)
-                droppable.append((priority, i, mirror))
+        def passes_local_rules(seq: List[int]) -> bool:
+            # Check contiguity and disorientation only (symmetry is preserved by paired drops)
+            run = 1
+            for idx in range(1, len(seq)):
+                if seq[idx] == seq[idx - 1]:
+                    run += 1
+                    if run > self.max_contiguous:
+                        return False
+                else:
+                    run = 1
+                
+                if seq[idx] not in valid_next.get(seq[idx - 1], {0, 45, -45, 90}):
+                    return False
+            return True
         
-        # Sort by priority (lower = drop first)
-        droppable.sort(key=lambda x: x[0])
+        attempts = 50  # Guard against rare dead-ends
+        best_valid: List[int] = source.copy()
         
-        # Drop pairs
-        dropped = 0
-        indices_to_remove = []
-        
-        for priority, i, mirror in droppable:
-            if dropped >= to_drop:
-                break
+        for _ in range(attempts):
+            seq = source.copy()
+            to_drop = len(seq) - target_count
+            if to_drop % 2 != 0:
+                to_drop -= 1  # Keep it even for symmetry
             
-            indices_to_remove.extend([i, mirror])
-            dropped += 2
+            success = True
+            
+            while to_drop > 0:
+                n = len(seq)
+                half = n // 2
+                
+                # Build droppable list (skip surface ply at index 0)
+                droppable = []
+                for i in range(1, half):
+                    mirror = n - 1 - i
+                    if mirror <= i:
+                        continue
+                    angle = seq[i]
+                    priority = drop_priority.get(angle, 3)
+                    droppable.append((priority, i))
+                
+                if not droppable:
+                    success = False
+                    break
+                
+                # Sort by priority and randomize within same priority
+                droppable.sort(key=lambda x: x[0])
+                
+                chosen_seq = None
+                remaining_after_drop = to_drop - 2
+                
+                for priority, idx in droppable:
+                    mirror = len(seq) - 1 - idx
+                    
+                    # Remove symmetric pair
+                    candidate = seq[:idx] + seq[idx + 1:mirror] + seq[mirror + 1:]
+                    
+                    # Balance feasibility: ensure +45/-45 difference can still be fixed
+                    plus = candidate.count(45)
+                    minus = candidate.count(-45)
+                    if abs(plus - minus) > remaining_after_drop:
+                        continue
+                    
+                    if not passes_local_rules(candidate):
+                        continue
+                    
+                    chosen_seq = candidate
+                    break
+                
+                if chosen_seq is None:
+                    success = False
+                    break
+                
+                seq = chosen_seq
+                to_drop -= 2
+            
+            if success and len(seq) == target_count and seq.count(45) == seq.count(-45) and passes_local_rules(seq):
+                return seq
+            
+            if success and passes_local_rules(seq):
+                best_valid = seq
         
-        # Remove dropped plies (in reverse order to maintain indices)
-        for idx in sorted(indices_to_remove, reverse=True):
-            if idx < len(result):
-                result.pop(idx)
-        
-        return result
+        # Fallback: best attempt (may still be slightly longer if odd to_drop trimmed)
+        return best_valid
     
     def _estimate_total_mass(self) -> float:
         """Estimate mass based on target ply counts."""
@@ -501,7 +549,7 @@ class SSTOptimizer:
         
         return thin_idx == len(thin)
     
-    def _validate_panel_rules(self, sequence: List[int]) -> Tuple[bool, List[str]]:
+    def _validate_panel_rules(self, sequence: List[int], panel_id: Optional[int] = None) -> Tuple[bool, List[str]]:
         """Validate design rules for a single panel."""
         violations = []
         encoded = encode_angles(np.array(sequence, dtype=np.int16))
@@ -518,7 +566,29 @@ class SSTOptimizer:
         if not check_disorientation_single(encoded, self.max_disorientation):
             violations.append(f"Disorientation violation (>{self.max_disorientation}°)")
         
+        buckling_ok, buckling_factor = self._validate_buckling(panel_id, sequence)
+        if not buckling_ok:
+            violations.append(f"Buckling violation (λ={buckling_factor:.2f} < 1.0)")
+    
         return len(violations) == 0, violations
+
+    def _validate_buckling(self, panel_id: int, sequence: List[int]) -> Tuple[bool, float]:
+        """Validate that panel satisfies buckling requirement."""
+        if not hasattr(self, "_buckling_analyzer"):
+            self._buckling_analyzer = BucklingAnalyzer(self.material)
+        
+        panel = self._panels.get(panel_id, {})
+        Nx = panel.get("Nx", -100000.0)
+        Ny = panel.get("Ny", -50000.0)
+        a = panel.get("a", 0.5)
+        b = panel.get("b", 0.5)
+        
+        angle_map = {0: 0, 1: 45, 2: -45, 3: 90}
+        angles = [angle_map.get(int(s), int(s)) for s in sequence]
+        
+        result = self._buckling_analyzer.compute_buckling_factor(angles, Nx, Ny, a, b)
+        
+        return result.is_safe, result.load_factor
     
     def _build_result(self, elapsed_time: float) -> SSTResult:
         """Build final result object."""
@@ -532,7 +602,7 @@ class SSTOptimizer:
             thickness = ply_count * self.material.ply_thickness
             mass = area * thickness * self.material.density
             
-            is_feasible, violations = self._validate_panel_rules(sequence)
+            is_feasible, violations = self._validate_panel_rules(sequence, panel_id)
             
             panels[panel_id] = PanelResult(
                 panel_id=panel_id,
@@ -547,6 +617,11 @@ class SSTOptimizer:
             
             for v in violations:
                 all_rule_violations.append(f"Panel {panel_id}: {v}")
+            
+            # Debug buckling per panel
+            safe, lf = self._validate_buckling(panel_id, sequence)
+            if not safe:
+                print(f"BUCKLING FAIL: Panel {panel_id}, λ={lf:.2f}, plies={len(sequence)}")
         
         # Validate blending
         is_blended, blending_violations = self._validate_blending()
@@ -612,12 +687,21 @@ def optimize_horseshoe(
     
     # Build panels dict
     panels = {}
-    initial_plies = problem.get_initial_ply_counts()
+    if hasattr(problem, "get_optimized_ply_counts"):
+        initial_plies = problem.get_optimized_ply_counts(safety_factor=1.30)
+    else:
+        initial_plies = problem.get_initial_ply_counts()
     
     for panel_id, panel_def in problem.get_panels().items():
         panels[panel_id] = {
             "ply_count": initial_plies[panel_id],
-            "area": panel_def.area
+            "area": panel_def.area,
+            "Nx": panel_def.Nx,
+            "Ny": panel_def.Ny,
+            "a": panel_def.length,
+            "b": panel_def.width,
+            "min_plies": panel_def.min_plies,
+            "max_plies": panel_def.max_plies,
         }
     
     # Get adjacency
