@@ -14,6 +14,7 @@ from .numba_kernels import (
     warm_up_jit
 )
 from .cache import FastSolutionCache
+from ..genetic.fitness import calculate_fitness_feasibility_first, INFEASIBLE_PENALTY
 
 
 class FastFitnessCalculator:
@@ -150,11 +151,25 @@ class FastFitnessCalculator:
             w_ten_percent=self.soft_penalty / 5
         )
         
-        # Calculate fitness
-        fitness = self.base_score - penalties
-        
-        # Bonus for fully feasible solutions
-        fitness[is_feasible] += 100.0
+        # Calculate feasibility-first fitness (convert cost to score)
+        fitness = np.empty(len(population), dtype=np.float64)
+        for i in range(len(population)):
+            violations = {
+                "symmetry": 0.0 if sym_ok[i] else 1.0,
+                "balance": 0.0 if bal_ok[i] else 1.0,
+                "contiguity": 0.0 if cont_ok[i] else 1.0,
+                "disorientation": 0.0 if dis_ok[i] else 1.0,
+                "ten_percent": 0.0 if ten_ok[i] else 1.0,
+                "covering": 0.0 if cov_ok[i] else 1.0,
+            }
+            cost = calculate_fitness_feasibility_first(
+                mass=float(penalties[i]),
+                is_feasible=bool(is_feasible[i]),
+                constraint_violations=violations,
+                buckling_factor=1.0
+            )
+            # High score for feasible solutions, infeasible heavily penalized
+            fitness[i] = INFEASIBLE_PENALTY - cost
         
         return fitness
     
@@ -179,11 +194,32 @@ class FastFitnessCalculator:
             min_percent=self.min_percent
         )
         
-        penalties = compute_penalties_population(pop)
-        fitness = self.base_score - penalties[0]
-        
-        if is_feasible[0]:
-            fitness += 100.0
+        penalties = compute_penalties_population(
+            pop,
+            max_contiguous=self.max_contiguous,
+            max_disorientation=self.max_disorientation,
+            min_percent=self.min_percent,
+            w_symmetry=self.hard_penalty,
+            w_balance=self.hard_penalty,
+            w_contiguity=self.soft_penalty,
+            w_disorientation=self.soft_penalty,
+            w_ten_percent=self.soft_penalty / 5
+        )
+        violations = {
+            "symmetry": 0.0 if sym_ok[0] else 1.0,
+            "balance": 0.0 if bal_ok[0] else 1.0,
+            "contiguity": 0.0 if cont_ok[0] else 1.0,
+            "disorientation": 0.0 if dis_ok[0] else 1.0,
+            "ten_percent": 0.0 if ten_ok[0] else 1.0,
+            "covering": 0.0 if cov_ok[0] else 1.0,
+        }
+        cost = calculate_fitness_feasibility_first(
+            mass=float(penalties[0]),
+            is_feasible=bool(is_feasible[0]),
+            constraint_violations=violations,
+            buckling_factor=1.0
+        )
+        fitness = INFEASIBLE_PENALTY - cost
         
         details = {
             "symmetry": bool(sym_ok[0]),

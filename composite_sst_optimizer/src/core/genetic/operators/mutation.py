@@ -6,7 +6,7 @@ Implements various mutation strategies for introducing variation.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Mapping, Any
 
 import numpy as np
 
@@ -274,3 +274,128 @@ def create_mutation_operator(method: str, **kwargs) -> MutationOperator:
         raise ValueError(f"Unknown mutation method: {method}")
 
     return operators[method](**kwargs)
+
+
+def permutation_mutation(chromosome: np.ndarray, mutation_rate: float = 0.15) -> np.ndarray:
+    """
+    Swap mutation operator - exchanges positions of two plies.
+    
+    This is the most effective operator for buckling optimization because:
+    - It changes the D-matrix (bending stiffness) without changing mass
+    - Outer plies contribute z^3 more to buckling resistance
+    - Allows GA to "shuffle" 0°/90° to optimal positions
+    
+    Research: Le Riche & Haftka (1993) found this MORE effective than angle mutation.
+    """
+    result = chromosome.copy()
+    n_half = len(result)
+    
+    if np.random.random() < mutation_rate:
+        # Select two random positions to swap
+        i, j = np.random.choice(n_half, size=2, replace=False)
+        result[i], result[j] = result[j], result[i]
+    
+    return result
+
+
+def block_swap_mutation(chromosome: np.ndarray, mutation_rate: float = 0.10) -> np.ndarray:
+    """
+    Swap a block of 2-3 consecutive plies with another block.
+    Preserves local ply groupings while exploring different arrangements.
+    """
+    result = chromosome.copy()
+    n_half = len(result)
+    
+    if n_half < 6 or np.random.random() >= mutation_rate:
+        return result
+    
+    # Random block size (2 or 3)
+    max_block = min(3, n_half // 2)
+    block_size = np.random.randint(2, max_block + 1)
+    
+    # Select two non-overlapping block start positions
+    max_start = n_half - block_size
+    i = np.random.randint(0, max_start)
+    
+    # Ensure j doesn't overlap with i
+    valid_starts = [s for s in range(max_start + 1) if abs(s - i) >= block_size]
+    if not valid_starts:
+        return result
+    
+    j = np.random.choice(valid_starts)
+    
+    # Swap blocks
+    block_i = result[i:i+block_size].copy()
+    block_j = result[j:j+block_size].copy()
+    result[i:i+block_size] = block_j
+    result[j:j+block_size] = block_i
+    
+    return result
+
+
+def targeted_permutation_mutation(chromosome: np.ndarray, mutation_rate: float = 0.15) -> np.ndarray:
+    """
+    Smart permutation that tends to move 0°/90° outward and ±45° inward.
+    
+    This directly optimizes the D-matrix for buckling because:
+    - D11, D22 ∝ z³ contribution of 0° and 90° plies
+    - Outer plies have 8x more z³ contribution than inner
+    """
+    result = chromosome.copy()
+    n_half = len(result)
+    
+    if n_half < 4 or np.random.random() >= mutation_rate:
+        return result
+    
+    # Find a 0° or 90° ply in inner region
+    inner_start = n_half // 3
+    inner_090_indices = [i for i in range(inner_start, n_half) if result[i] in [0, 3]]
+    
+    # Find a ±45° ply in outer region (but not surface - index 0)
+    outer_end = max(1, n_half // 3)
+    outer_45_indices = [i for i in range(1, outer_end) if result[i] in [1, 2]]
+    
+    if inner_090_indices and outer_45_indices:
+        # Swap them - moves 0/90 outward, ±45 inward
+        i = np.random.choice(inner_090_indices)
+        j = np.random.choice(outer_45_indices)
+        result[i], result[j] = result[j], result[i]
+    else:
+        # Fallback to random swap
+        i, j = np.random.choice(n_half, size=2, replace=False)
+        result[i], result[j] = result[j], result[i]
+    
+    return result
+
+
+def composite_mutation(chromosome: np.ndarray, config: Any) -> np.ndarray:
+    """
+    Combined mutation with research-backed operator weights.
+    
+    UPDATED: Added targeted permutation for D-matrix optimization.
+    """
+    result = chromosome.copy()
+    
+    roll = np.random.random()
+    
+    if roll < 0.30:
+        # Targeted permutation - moves 0/90 outward
+        result = targeted_permutation_mutation(result, mutation_rate=0.8)
+    elif roll < 0.50:
+        # Random permutation - general exploration
+        result = permutation_mutation(result, mutation_rate=0.8)
+    elif roll < 0.65:
+        # Block swap - preserves building blocks
+        result = block_swap_mutation(result, mutation_rate=0.8)
+    elif roll < 0.90:
+        # Angle change - explore new compositions
+        mutation_rate = config.get("mutation_rate", 0.05) if isinstance(config, Mapping) else getattr(config, "mutation_rate", 0.05)
+        if np.random.random() < mutation_rate:
+            idx = np.random.randint(len(result))
+            result[idx] = np.random.randint(0, 4)  # 0, 45, -45, 90
+    else:
+        # Random gene change for diversity
+        idx = np.random.randint(len(result))
+        result[idx] = np.random.randint(0, 4)
+    
+    return result

@@ -5,7 +5,9 @@ These functions process the entire population without Python loops,
 achieving 10-67x speedup over iterative approaches.
 """
 import numpy as np
-from typing import Tuple, Optional
+from typing import Tuple, Optional, Any
+
+from ..genetic.operators.mutation import composite_mutation
 
 
 def vectorized_tournament_selection(
@@ -181,6 +183,24 @@ def vectorized_swap_mutation(
     for i, idx in enumerate(mutate_indices):
         result[idx, pos1[i]], result[idx, pos2[i]] = \
             result[idx, pos2[i]], result[idx, pos1[i]]
+    
+    return result
+
+
+def apply_composite_mutation(
+    population: np.ndarray,
+    config: Any
+) -> np.ndarray:
+    """
+    Apply research-backed composite mutation to each chromosome.
+    
+    Uses permutation/block swap/angle change/random operators with
+    weights supplied by config.
+    """
+    result = population.copy()
+    
+    for i in range(len(result)):
+        result[i] = composite_mutation(result[i], config=config)
     
     return result
 

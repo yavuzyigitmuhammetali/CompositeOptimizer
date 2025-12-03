@@ -162,12 +162,7 @@ class SSTOptimizer:
             min_angle_percent: Minimum percentage of each angle (10% rule)
         """
         self.material = material or IM7_8552
-        self.ga_config = ga_config or GeneticConfig(
-            population_size=100,
-            mutation_rate=0.15,
-            crossover_rate=0.8,
-            elite_ratio=0.1
-        )
+        self.ga_config = ga_config or GeneticConfig()
         # Compatibility with older interfaces (panel_set, etc.)
         self._panel_set = kwargs.get("panel_set")
         self._user_constraints = kwargs.get("user_constraints")
@@ -205,7 +200,7 @@ class SSTOptimizer:
         self,
         panels: Optional[Dict[int, dict]] = None,
         adjacency: Optional[Dict[int, Set[int]]] = None,
-        max_generations: int = 500
+        max_generations: Optional[int] = None
     ) -> Iterator[SSTOptimizationProgress]:
         """
         Run full SST optimization.
@@ -238,6 +233,7 @@ class SSTOptimizer:
         self._adjacency = adjacency
         self._running = True
         self._generation = 0
+        max_generations = max_generations if max_generations is not None else getattr(self.ga_config, "max_generations", 500)
         
         start_time = time.perf_counter()
         
@@ -741,8 +737,10 @@ def optimize_horseshoe(
     
     # Build panels dict
     panels = {}
-    if hasattr(problem, "get_optimized_ply_counts"):
-        initial_plies = problem.get_optimized_ply_counts(safety_factor=1.30)
+    if hasattr(problem, "get_smart_optimized_ply_counts"):
+        initial_plies = problem.get_smart_optimized_ply_counts()
+    elif hasattr(problem, "get_optimized_ply_counts"):
+        initial_plies = problem.get_optimized_ply_counts(safety_factor=1.15)
     else:
         initial_plies = problem.get_initial_ply_counts()
     

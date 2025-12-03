@@ -3,7 +3,7 @@ Main Benchmark Runner.
 
 Executes optimization trials and collects results.
 """
-from typing import List, Dict, Optional, Callable, Any
+from typing import List, Dict, Optional, Callable, Any, Set
 from dataclasses import dataclass, field
 import numpy as np
 import time
@@ -21,14 +21,15 @@ from ..performance.numba_kernels import warm_up_jit
 class BenchmarkConfig:
     """Configuration for benchmark run."""
     n_runs: int = 30
-    max_generations: int = 500
-    population_size: int = 100
+    max_generations: int = 150
+    n_restarts: int = 4
+    stagnation_limit: int = 30
+    population_size: int = 80
     target_mass: float = 28.63  # kg
     tolerance_percent: float = 5.0
     
     # Early stopping
     stop_on_target: bool = True
-    stagnation_limit: int = 100
     
     # Parallel execution
     parallel: bool = False
@@ -116,7 +117,8 @@ BENCHMARK RESULTS SUMMARY
 
 Configuration:
   Runs: {self.config.n_runs}
-  Max Generations: {self.config.max_generations}
+  Max Generations: {self.config.max_generations} (per restart)
+  Restarts: {getattr(self.config, 'n_restarts', 1)}
   Population Size: {self.config.population_size}
   Target Mass: {self.config.target_mass:.2f} kg (±{self.config.tolerance_percent}%)
 
@@ -231,7 +233,7 @@ class BenchmarkRunner:
         seed: int,
         config: BenchmarkConfig
     ) -> TrialResult:
-        """Run a single optimization trial using REAL SST optimization."""
+        """Run a single optimization trial using MULTI-RESTART strategy."""
         np.random.seed(seed)
         
         from ..sst.sst_optimizer import SSTOptimizer
@@ -240,8 +242,10 @@ class BenchmarkRunner:
         panels = {}
         
         # Get OPTIMIZED ply counts based on buckling (fallback to initial)
-        if hasattr(self.problem, "get_optimized_ply_counts"):
-            initial_plies = self.problem.get_optimized_ply_counts(safety_factor=1.30)
+        if hasattr(self.problem, "get_smart_optimized_ply_counts"):
+            initial_plies = self.problem.get_smart_optimized_ply_counts()
+        elif hasattr(self.problem, "get_optimized_ply_counts"):
+            initial_plies = self.problem.get_optimized_ply_counts(safety_factor=1.15)
         else:
             initial_plies = self.problem.get_initial_ply_counts()
         
@@ -257,76 +261,67 @@ class BenchmarkRunner:
                 "max_plies": panel_def.max_plies,
             }
         
-        # Get adjacency
         adjacency = {k: set(v) for k, v in self.problem.get_adjacency().items()}
         
-        # Create SST optimizer
-        ga_config = GeneticConfig(
-            population_size=config.population_size,
-            mutation_rate=0.15,
-            crossover_rate=0.8,
-            elite_ratio=0.1
-        )
+        # Multi-restart parameters
+        n_restarts = getattr(config, "n_restarts", 4)
+        gens_per_restart = getattr(config, "max_generations", 150)
+        stagnation_limit = getattr(config, "stagnation_limit", 30)
         
-        optimizer = SSTOptimizer(
-            material=self.problem.material,
-            ga_config=ga_config
-        )
+        best_result = None
+        last_result = None
+        best_mass = float("inf")
+        best_fitness_value = float("-inf")
+        total_time = 0.0
+        all_fitness_history: list = []
+        all_mass_history: list = []
         
-        # Track progress
-        fitness_history = []
-        mass_history = []
-        best_fitness = float('-inf')
-        stagnation = 0
-        
-        start_time = time.perf_counter()
-        
-        for progress in optimizer.optimize(panels, adjacency, config.max_generations):
-            fitness_history.append(progress.best_fitness)
-            mass_history.append(progress.current_mass)
+        for restart in range(n_restarts):
+            restart_seed = seed + restart * 1000
             
-            # Check improvement
-            if progress.best_fitness > best_fitness + 0.1:
-                best_fitness = progress.best_fitness
-                stagnation = 0
+            result, fitness_history, mass_history, elapsed, best_local_fitness = self._run_single_optimization(
+                restart_seed,
+                panels,
+                adjacency,
+                population_size=config.population_size,
+                max_generations=gens_per_restart,
+                stagnation_limit=stagnation_limit
+            )
+            
+            total_time += elapsed
+            all_fitness_history.extend(fitness_history)
+            all_mass_history.extend(mass_history)
+            last_result = result
+            best_fitness_value = max(best_fitness_value, best_local_fitness)
+            
+            if result is not None and result.is_feasible and result.is_blended and result.total_mass < best_mass:
+                best_mass = result.total_mass
+                best_result = result
+            
+            if result is not None:
+                print(f"DEBUG: restart {restart + 1}/{n_restarts}, mass={result.total_mass:.2f}, "
+                      f"feasible={result.is_feasible}, blended={result.is_blended}")
+                if not result.is_feasible and result.rule_violations:
+                    print(f"  Rule violations: {result.rule_violations[:3]}")
+                if not result.is_blended and result.blending_violations:
+                    print(f"  Blending violations: {result.blending_violations[:3]}")
             else:
-                stagnation += 1
-            
-            # Stopping conditions
-            if progress.generation >= config.max_generations:
-                optimizer.stop()
-                continue
-            
-            if stagnation >= config.stagnation_limit:
-                optimizer.stop()
-                continue
+                print(f"DEBUG: restart {restart + 1}/{n_restarts} produced no result")
         
-        elapsed = time.perf_counter() - start_time
+        chosen_result = best_result or last_result
         
-        # Get result
-        result = optimizer.get_result()
-        
-        if result is not None:
-            mass = result.total_mass
-            is_valid = result.is_feasible and result.is_blended
-            final_ply_counts = {
-                pid: p.ply_count for pid, p in result.panels.items()
-            }
-            fitness = result.fitness
-            generations = result.generations
-            
-            # Debug visibility for validity breakdown
-            print(f"DEBUG: mass={mass:.2f}, feasible={result.is_feasible}, blended={result.is_blended}")
-            if not result.is_feasible:
-                print(f"  Rule violations: {result.rule_violations[:3]}")
-            if not result.is_blended:
-                print(f"  Blending violations: {result.blending_violations[:3]}")
+        if chosen_result is not None:
+            mass = chosen_result.total_mass
+            is_valid = chosen_result.is_feasible and chosen_result.is_blended
+            final_ply_counts = {pid: p.ply_count for pid, p in chosen_result.panels.items()}
+            fitness = chosen_result.fitness
         else:
             mass = self.problem.calculate_mass(initial_plies)
             is_valid = False
             final_ply_counts = initial_plies
-            fitness = best_fitness
-            generations = len(fitness_history)
+            fitness = best_fitness_value if best_fitness_value != float("-inf") else 0.0
+        
+        generations = len(all_fitness_history)
         
         return TrialResult(
             run_id=int(run_id),
@@ -334,13 +329,57 @@ class BenchmarkRunner:
             best_mass=float(mass),
             best_fitness=float(fitness),
             generations=int(generations),
-            time_seconds=float(elapsed),
-            converged=bool(stagnation < config.stagnation_limit),
+            time_seconds=float(total_time),
+            converged=bool(is_valid),
             is_valid=bool(is_valid),
             final_ply_counts=final_ply_counts,
-            fitness_history=fitness_history,
-            mass_history=mass_history
+            fitness_history=all_fitness_history,
+            mass_history=all_mass_history
         )
+
+    def _run_single_optimization(
+        self,
+        seed: int,
+        panels: Dict[int, dict],
+        adjacency: Dict[int, Set[int]],
+        population_size: int,
+        max_generations: int,
+        stagnation_limit: int
+    ):
+        """Execute one optimization run with early stagnation stop."""
+        np.random.seed(seed)
+        
+        from ..sst.sst_optimizer import SSTOptimizer
+        
+        ga_config = GeneticConfig(population_size=population_size)
+        optimizer = SSTOptimizer(
+            material=self.problem.material,
+            ga_config=ga_config
+        )
+        
+        fitness_history = []
+        mass_history = []
+        best_fitness = float("-inf")
+        stagnation = 0
+        
+        start_time = time.perf_counter()
+        for progress in optimizer.optimize(panels, adjacency, max_generations):
+            fitness_history.append(progress.best_fitness)
+            mass_history.append(progress.current_mass)
+            
+            if progress.best_fitness > best_fitness + 0.1:
+                best_fitness = progress.best_fitness
+                stagnation = 0
+            else:
+                stagnation += 1
+            
+            if progress.generation >= max_generations or stagnation >= stagnation_limit:
+                optimizer.stop()
+                continue
+        
+        elapsed = time.perf_counter() - start_time
+        
+        return optimizer.get_result(), fitness_history, mass_history, elapsed, best_fitness
     
     def _save_results(self, results: BenchmarkResults, config: BenchmarkConfig) -> None:
         """Save results to file."""
@@ -354,6 +393,8 @@ class BenchmarkRunner:
             "config": {
                 "n_runs": config.n_runs,
                 "max_generations": config.max_generations,
+                "n_restarts": getattr(config, "n_restarts", 1),
+                "stagnation_limit": getattr(config, "stagnation_limit", 0),
                 "population_size": config.population_size,
                 "target_mass": config.target_mass
             },
@@ -386,7 +427,7 @@ class BenchmarkRunner:
 
 def run_quick_benchmark(
     n_runs: int = 5,
-    max_generations: int = 100,
+    max_generations: int = 150,
     verbose: bool = True
 ) -> BenchmarkResults:
     """
@@ -397,7 +438,7 @@ def run_quick_benchmark(
     config = BenchmarkConfig(
         n_runs=n_runs,
         max_generations=max_generations,
-        population_size=50,
+        population_size=80,
         verbose=verbose,
         save_results=False
     )
@@ -408,7 +449,7 @@ def run_quick_benchmark(
 
 def run_full_benchmark(
     n_runs: int = 30,
-    max_generations: int = 500,
+    max_generations: int = 150,
     verbose: bool = True
 ) -> BenchmarkResults:
     """
@@ -419,7 +460,7 @@ def run_full_benchmark(
     config = BenchmarkConfig(
         n_runs=n_runs,
         max_generations=max_generations,
-        population_size=100,
+        population_size=80,
         verbose=verbose,
         save_results=True
     )

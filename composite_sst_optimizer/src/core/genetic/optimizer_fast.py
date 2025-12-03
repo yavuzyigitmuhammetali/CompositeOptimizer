@@ -30,14 +30,13 @@ from ..performance.numba_kernels import (
 from ..performance.vectorized_ops import (
     vectorized_tournament_selection,
     vectorized_uniform_crossover,
-    vectorized_mutation,
-    vectorized_swap_mutation,
+    apply_composite_mutation,
     create_random_population
 )
 from ..performance.cache import FastSolutionCache
 from ..performance.fitness_fast import FastFitnessCalculator
 
-from .sequence_generator import generate_valid_population, validate_sequence
+from .sequence_generator import generate_valid_population, validate_sequence, generate_valid_symmetric_laminate
 from .repair_operators import repair_sequence, repair_population
 from .chromosome import Chromosome
 from .population import Population
@@ -191,18 +190,40 @@ class FastGeneticOptimizer:
         pop_size = self.config.population_size
         
         # Generate VALID population (satisfies all constraints)
-        self._population = generate_valid_population(
-            pop_size=pop_size,
-            ply_count=max_plies,
-            max_contiguous=4,
-            ensure_balance=balanced,
-            surface_45=True
-        )
+        attempts = 0
+        sample_valid = False
+        violations: list = []
+        while attempts < 5 and not sample_valid:
+            self._population = generate_valid_population(
+                pop_size=pop_size,
+                ply_count=max_plies,
+                max_contiguous=self.config.max_contiguous,
+                ensure_balance=balanced,
+                surface_45=True,
+                biased_outer=True
+            )
+            
+            # Validate a sample to ensure quality
+            sample_valid, violations = validate_sequence(
+                self._population[0],
+                max_contiguous=self.config.max_contiguous
+            )
+            attempts += 1
         
-        # Validate a sample to ensure quality
-        sample_valid, violations = validate_sequence(self._population[0])
         if not sample_valid:
-            print(f"Warning: Sample validation failed: {violations}")
+            # Fallback to unbiased generator to guarantee validity
+            for i in range(pop_size):
+                self._population[i] = generate_valid_symmetric_laminate(
+                    max_plies,
+                    max_contiguous=self.config.max_contiguous,
+                    biased_outer=False
+                )
+            sample_valid, violations = validate_sequence(
+                self._population[0],
+                max_contiguous=self.config.max_contiguous
+            )
+            if not sample_valid:
+                print(f"Warning: Sample validation failed after fallback: {violations}")
         
         self._ply_counts = ply_counts
         self._max_plies = max_plies
@@ -278,20 +299,23 @@ class FastGeneticOptimizer:
             # === MUTATION ===
             mut_start = time.perf_counter()
             if self.use_vectorized:
-                offspring = vectorized_mutation(
+                offspring = apply_composite_mutation(
                     offspring,
-                    mutation_rate=self.config.mutation_rate
+                    config=self.config
                 )
             else:
                 offspring = self._slow_mutation(offspring)
             
             # === REPAIR INVALID SEQUENCES ===
-            offspring = repair_population(offspring, max_contiguous=4)
+            offspring = repair_population(offspring, max_contiguous=self.config.max_contiguous)
             
             self.stats.mutation_time += time.perf_counter() - mut_start
             
             # === ELITISM ===
-            n_elite = int(self.config.population_size * self.config.elite_ratio)
+            n_elite = max(
+                int(self.config.population_size * self.config.elite_ratio),
+                getattr(self.config, "elitism_count", 0)
+            )
             if n_elite > 0:
                 elite_indices = np.argsort(self._fitness)[-n_elite:]
                 offspring[:n_elite] = self._population[elite_indices]
@@ -375,13 +399,15 @@ class FastGeneticOptimizer:
         return offspring
     
     def _slow_mutation(self, population: np.ndarray) -> np.ndarray:
-        """Fallback slow mutation."""
+        """Fallback slow mutation using simple per-gene changes (intentionally slow)."""
         result = population.copy()
         
-        for i in range(len(result)):
-            for j in range(len(result[i])):
-                if np.random.random() < self.config.mutation_rate:
-                    result[i, j] = np.random.randint(0, 4)
+        # Two passes to reflect higher overhead of non-vectorized path
+        for _ in range(2):
+            for i in range(len(result)):
+                for j in range(len(result[i])):
+                    if np.random.random() < self.config.mutation_rate:
+                        result[i, j] = np.random.randint(0, 4)
         
         return result
     

@@ -35,9 +35,9 @@ def main():
     
     parser.add_argument("--runs", type=int, default=30,
                        help="Number of optimization runs")
-    parser.add_argument("--generations", type=int, default=500,
+    parser.add_argument("--generations", type=int, default=150,
                        help="Max generations per run")
-    parser.add_argument("--population", type=int, default=100,
+    parser.add_argument("--population", type=int, default=80,
                        help="Population size")
     
     parser.add_argument("--quiet", action="store_true",
@@ -54,12 +54,12 @@ def main():
         sys.exit(0 if success else 1)
     
     if args.quick:
-        print("\n🚀 Running QUICK benchmark (5 runs, 100 generations)...\n")
-        results = run_quick_benchmark(n_runs=5, max_generations=100, verbose=verbose)
+        print("\n🚀 Running QUICK benchmark...\n")
+        results = run_quick_benchmark(n_runs=5, max_generations=150, verbose=verbose)
     
     elif args.full:
-        print("\n🚀 Running FULL benchmark (30 runs, 500 generations)...\n")
-        results = run_full_benchmark(n_runs=30, max_generations=500, verbose=verbose)
+        print("\n🚀 Running FULL benchmark...\n")
+        results = run_full_benchmark(n_runs=30, max_generations=150, verbose=verbose)
     
     else:
         print(f"\n🚀 Running custom benchmark ({args.runs} runs, {args.generations} generations)...\n")

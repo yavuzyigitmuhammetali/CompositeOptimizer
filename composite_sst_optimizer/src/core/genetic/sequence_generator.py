@@ -35,6 +35,119 @@ for k, values in VALID_NEXT.items():
     TRANSITION_MATRIX[k, values] = True
 
 
+def validate_contiguity(sequence: np.ndarray, max_run: int = 4) -> bool:
+    """Check that no angle appears more than max_run times consecutively."""
+    if len(sequence) < 2:
+        return True
+    
+    current_run = 1
+    for i in range(1, len(sequence)):
+        if sequence[i] == sequence[i - 1]:
+            current_run += 1
+            if current_run > max_run:
+                return False
+        else:
+            current_run = 1
+    return True
+
+
+def generate_quasi_isotropic(n_plies: int) -> np.ndarray:
+    """
+    Generate a simple quasi-isotropic symmetric laminate (encoded angles).
+    """
+    unit = [1, 0, 2, 3]  # +45, 0, -45, 90 encoded
+    half_len = (n_plies + 1) // 2
+    half = (unit * ((half_len // len(unit)) + 1))[:half_len]
+    
+    if n_plies % 2 == 0:
+        full = half + half[::-1]
+    else:
+        full = half + half[-2::-1]
+    
+    return np.array(full[:n_plies], dtype=np.int8)
+
+
+def generate_biased_half_laminate(n_half: int, max_contiguity: int = 4) -> np.ndarray:
+    """
+    Generate half-laminate with bias toward 0°/90° in outer positions.
+    
+    FIXED: Now respects contiguity constraint during generation.
+    """
+    result = np.zeros(n_half, dtype=np.int8)
+    
+    # Track consecutive count
+    consecutive_count = 0
+    last_angle = -1
+    
+    # Surface plies must be ±45° (design rule) - position 0
+    result[0] = np.random.choice([1, 2])  # 45° or -45°
+    last_angle = result[0]
+    consecutive_count = 1
+    plus45_count = 1 if result[0] == 1 else 0
+    minus45_count = 1 if result[0] == 2 else 0
+    
+    # Determine outer region (first 30% of half-laminate)
+    outer_count = max(2, int(n_half * 0.3))
+    
+    for i in range(1, n_half):
+        # Determine available angles based on contiguity
+        if consecutive_count >= max_contiguity:
+            # Must change angle - exclude last_angle
+            available = [a for a in [0, 1, 2, 3] if a != last_angle]
+        else:
+            available = [0, 1, 2, 3]
+        
+        # Force balance if counts are drifting
+        diff = plus45_count - minus45_count  # + if too many +45
+        if diff >= 2 and 2 in available:
+            choice = 2
+        elif diff <= -2 and 1 in available:
+            choice = 1
+        else:
+        # Apply outer bias (prefer 0°/90° in outer region)
+            if i < outer_count:
+                # Bias toward 0° and 90° (indices 0 and 3)
+                weights = []
+                for a in available:
+                    if a in [0, 3]:  # 0° or 90°
+                        denom = sum(1 for x in available if x in [0, 3])
+                        weights.append(0.7 / denom if denom else 0.25)
+                    else:
+                        denom = sum(1 for x in available if x in [1, 2])
+                        weights.append(0.3 / denom if denom else 0.25)
+                
+                # Normalize weights
+                total = sum(weights)
+                weights = [w / total for w in weights]
+                
+                choice = np.random.choice(available, p=weights)
+            else:
+                # Inner region - random from available with light balance preference
+                if diff > 0 and 2 in available:
+                    weights = [0.15, 0.2, 0.45, 0.2]  # Favor -45
+                elif diff < 0 and 1 in available:
+                    weights = [0.15, 0.45, 0.2, 0.2]  # Favor +45
+                else:
+                    weights = [0.25, 0.25, 0.25, 0.25]
+                choice = np.random.choice([0, 1, 2, 3], p=weights)
+        
+        result[i] = choice
+        
+        # Update contiguity tracking
+        if result[i] == last_angle:
+            consecutive_count += 1
+        else:
+            last_angle = result[i]
+            consecutive_count = 1
+        
+        if result[i] == 1:
+            plus45_count += 1
+        elif result[i] == 2:
+            minus45_count += 1
+    
+    return result
+
+
 def generate_balanced_half(half_length: int) -> List[int]:
     """
     Generate a half-laminate with GUARANTEED equal +45/-45 counts.
@@ -154,7 +267,8 @@ def arrange_with_disorientation(pool: List[int]) -> List[int]:
 def generate_valid_symmetric_laminate(
     ply_count: int,
     max_contiguous: int = 4,
-    max_attempts: int = 50
+    max_attempts: int = 50,
+    biased_outer: bool = False
 ) -> np.ndarray:
     """
     Generate complete valid symmetric AND balanced laminate.
@@ -181,12 +295,12 @@ def generate_valid_symmetric_laminate(
         if is_odd:
             # For odd count, middle ply is shared
             half_length = (ply_count + 1) // 2
-            half = generate_balanced_half(half_length)
-            full = half + half[-2::-1]  # Don't duplicate middle
+            half = generate_biased_half_laminate(half_length, max_contiguous) if biased_outer else generate_balanced_half(half_length)
+            full = list(half) + list(half[-2::-1])  # Don't duplicate middle
         else:
             half_length = ply_count // 2
-            half = generate_balanced_half(half_length)
-            full = half + half[::-1]
+            half = generate_biased_half_laminate(half_length, max_contiguous) if biased_outer else generate_balanced_half(half_length)
+            full = list(half) + list(half[::-1])
         
         # Verify and fix mid-plane contiguity
         full = fix_midplane_contiguity(full, max_contiguous)
@@ -201,6 +315,9 @@ def generate_valid_symmetric_laminate(
             # Emergency fix: swap to balance
             result = emergency_balance_fix(result)
         
+        if not validate_contiguity(result, max_contiguous):
+            continue
+        
         is_valid, _ = validate_sequence(result, max_contiguous=max_contiguous)
         if is_valid:
             return result
@@ -214,6 +331,33 @@ def generate_valid_symmetric_laminate(
         repaired = emergency_balance_fix(repaired)
     
     return repaired
+
+
+def generate_valid_biased_laminate(
+    n_plies: int,
+    max_attempts: int = 10,
+    max_contiguity: int = 4
+) -> np.ndarray:
+    """
+    Generate a biased laminate with guaranteed validity.
+    """
+    for _ in range(max_attempts):
+        half = generate_biased_half_laminate((n_plies + 1) // 2, max_contiguity)
+        
+        if n_plies % 2 == 0:
+            full = np.concatenate([half, half[::-1]])
+        else:
+            full = np.concatenate([half, half[-2::-1]])
+        
+        if not validate_contiguity(full, max_contiguity):
+            continue
+        
+        is_valid, _ = validate_sequence(full, max_contiguous=max_contiguity)
+        if is_valid:
+            return full
+    
+    # Fallback to safe quasi-isotropic if biased fails
+    return generate_quasi_isotropic(n_plies)
 
 
 def emergency_balance_fix(sequence: np.ndarray) -> np.ndarray:
@@ -372,13 +516,25 @@ def generate_valid_population(
     ply_count: int,
     max_contiguous: int = 4,
     ensure_balance: bool = True,
-    surface_45: bool = True
+    surface_45: bool = True,
+    biased_outer: bool = True
 ) -> np.ndarray:
     """Generate population of valid laminates."""
     population = np.empty((pop_size, ply_count), dtype=np.int8)
     
     for i in range(pop_size):
-        population[i] = generate_valid_symmetric_laminate(ply_count, max_contiguous)
+        if biased_outer:
+            population[i] = generate_valid_biased_laminate(
+                ply_count,
+                max_attempts=20,
+                max_contiguity=max_contiguous
+            )
+        else:
+            population[i] = generate_valid_symmetric_laminate(
+                ply_count,
+                max_contiguous,
+                biased_outer=biased_outer
+            )
     
     return population
 

@@ -196,6 +196,9 @@ class HorseshoeProblem:
         
         This replaces the conservative initial estimates with
         actual buckling-based minimum requirements.
+        
+        Default safety factor reduced from 1.30 → 1.15 to target
+        lighter laminates while maintaining margin.
         """
         initial_counts = self.get_initial_ply_counts()
         panels_for_buckling = {}
@@ -222,6 +225,44 @@ class HorseshoeProblem:
             if optimized[pid] % 2 != 0:
                 optimized[pid] += 1
             optimized[pid] = max(optimized[pid], self._panels[pid].min_plies)
+        
+        return optimized
+
+    def get_smart_optimized_ply_counts(self) -> Dict[int, int]:
+        """
+        Get panel-specific optimized ply counts.
+        
+        Strategy:
+        - Root panels (1-6): High load, use SF=1.18 (need margin)
+        - Mid panels (7-14): Medium load, use SF=1.14
+        - Tip panels (15-18): Lower load, use SF=1.08 (aggressive but safe)
+        """
+        analyzer = BucklingAnalyzer()
+        optimized: Dict[int, int] = {}
+        
+        for panel_id, panel in self.get_panels().items():
+            if panel_id <= 6:
+                sf = 1.18
+            elif panel_id <= 14:
+                sf = 1.14
+            else:
+                sf = 1.08
+            
+            min_plies = analyzer.find_minimum_plies(
+                Nx=panel.Nx,
+                Ny=panel.Ny,
+                a=panel.length,
+                b=panel.width,
+                min_plies=panel.min_plies,
+                max_plies=panel.max_plies,
+                safety_factor=sf
+            )
+            
+            min_plies = max(panel.min_plies, min_plies)
+            if min_plies % 2 != 0:
+                min_plies += 1
+            
+            optimized[panel_id] = min(min_plies, panel.max_plies)
         
         return optimized
     
