@@ -1,0 +1,15 @@
+# Boeing-Standard Multi-Panel Composite Stacking Sequence Generator
+# Google OR-Tools CP-SAT Solver Implementation
+
+# Core dependencies
+ortools>=9.8.3296
+pandas>=2.0.0
+numpy>=1.24.0
+
+# Excel export (visualization)
+openpyxl>=3.1.0
+
+# Optional: for development and testing
+# pytest>=7.0.0
+# pytest-cov>=4.0.0
+
