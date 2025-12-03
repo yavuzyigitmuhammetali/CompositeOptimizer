@@ -740,7 +740,7 @@ def optimize_horseshoe(
     if hasattr(problem, "get_smart_optimized_ply_counts"):
         initial_plies = problem.get_smart_optimized_ply_counts()
     elif hasattr(problem, "get_optimized_ply_counts"):
-        initial_plies = problem.get_optimized_ply_counts(safety_factor=1.15)
+        initial_plies = problem.get_optimized_ply_counts(safety_factor=1.12)
     else:
         initial_plies = problem.get_initial_ply_counts()
     

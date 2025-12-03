@@ -245,7 +245,7 @@ class BenchmarkRunner:
         if hasattr(self.problem, "get_smart_optimized_ply_counts"):
             initial_plies = self.problem.get_smart_optimized_ply_counts()
         elif hasattr(self.problem, "get_optimized_ply_counts"):
-            initial_plies = self.problem.get_optimized_ply_counts(safety_factor=1.15)
+            initial_plies = self.problem.get_optimized_ply_counts(safety_factor=1.12)
         else:
             initial_plies = self.problem.get_initial_ply_counts()
         

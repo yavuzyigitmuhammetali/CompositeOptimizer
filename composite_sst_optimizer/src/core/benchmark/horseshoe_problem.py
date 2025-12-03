@@ -190,14 +190,14 @@ class HorseshoeProblem:
         
         return total_mass
     
-    def get_optimized_ply_counts(self, safety_factor: float = 1.15) -> Dict[int, int]:
+    def get_optimized_ply_counts(self, safety_factor: float = 1.12) -> Dict[int, int]:
         """
         Get OPTIMIZED ply counts based on buckling analysis.
         
         This replaces the conservative initial estimates with
         actual buckling-based minimum requirements.
         
-        Default safety factor reduced from 1.30 → 1.15 to target
+        Default safety factor reduced from 1.30 → 1.12 to target
         lighter laminates while maintaining margin.
         """
         initial_counts = self.get_initial_ply_counts()
@@ -233,20 +233,20 @@ class HorseshoeProblem:
         Get panel-specific optimized ply counts.
         
         Strategy:
-        - Root panels (1-6): High load, use SF=1.18 (need margin)
-        - Mid panels (7-14): Medium load, use SF=1.14
-        - Tip panels (15-18): Lower load, use SF=1.08 (aggressive but safe)
+        - Root panels (1-6): High load, use SF=1.16 (still conservative)
+        - Mid panels (7-14): Medium load, use SF=1.12
+        - Tip panels (15-18): Lower load, use SF=1.06 (aggressive but safe)
         """
         analyzer = BucklingAnalyzer()
         optimized: Dict[int, int] = {}
         
         for panel_id, panel in self.get_panels().items():
             if panel_id <= 6:
-                sf = 1.18
+                sf = 1.16
             elif panel_id <= 14:
-                sf = 1.14
+                sf = 1.12
             else:
-                sf = 1.08
+                sf = 1.06
             
             min_plies = analyzer.find_minimum_plies(
                 Nx=panel.Nx,
