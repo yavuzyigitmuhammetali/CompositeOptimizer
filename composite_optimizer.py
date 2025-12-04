@@ -218,9 +218,13 @@ class PenaltyWeights:
     # v4.0: DISTRIBUTED strategy weights (1-in-4 Rule / Master-Ply Blending)
     STRATEGY_DISTRIBUTED_SPACING = 500000   # High penalty for violating 1-in-4 rule
     STRATEGY_DISTRIBUTED_SURFACE = 2000000  # VERY HIGH: Penalty for dropping surface plies (must dominate)
+    # Gradient term to push distributed drops away from the outer 15-20% toward the core
+    STRATEGY_DISTRIBUTED_SURFACE_GRADIENT = 60000
     
     # Surface protection (HARD constraint level penalty for INTERNAL mode)
     SURFACE_PROTECTION = 500000      # Extreme penalty for surface drops in INTERNAL mode
+    # Stronger center attraction for INTERNAL strategy (quadratic bias)
+    STRATEGY_INTERNAL_CENTER = 200000
     
     # =========================================================================
     # v4.1: PHYSICS-AWARE MATERIAL COSTS (Lamination Parameter Preservation)
@@ -238,7 +242,7 @@ class PenaltyWeights:
     MATERIAL_COST_90DEG = 10000     # LOW: Sacrifice 90° first (least impact on primary load)
     
     # POSITION COST: Prefer center drops to preserve outer ply bending stiffness
-    POSITION_CENTER_BIAS = 80000    # Cost multiplier for drops away from center
+    POSITION_CENTER_BIAS = 120000    # Cost multiplier for drops away from center
 
 
 # =============================================================================
@@ -976,11 +980,11 @@ class CompositeOptimizer:
           → ply near surface: high penalty (avoid dropping)
         """
         mid_index = self.max_plies // 2
-        weight = PenaltyWeights.STRATEGY_INTERNAL_SYM
+        weight = PenaltyWeights.STRATEGY_INTERNAL_CENTER
         surface_protection_weight = PenaltyWeights.SURFACE_PROTECTION
         
         # Calculate surface protection zone (outer ~15% on each side)
-        surface_zone_size = max(2, self.max_plies // 7)  # At least 2 plies, ~15%
+        surface_zone_size = max(2, self.max_plies // 5)  # At least 2 plies, ~20%
         
         for p in range(1, self.n_panels):  # Skip Panel 0 (Guide Laminate - all plies exist)
             # For each ply position, check if it's dropped in this panel
@@ -1020,8 +1024,10 @@ class CompositeOptimizer:
                 # Penalty proportional to distance from center
                 # Plies near center: LOW penalty when dropped (good)
                 # Plies far from center: HIGH penalty when dropped (avoid)
-                
-                center_penalty_amount = dist_from_mid * weight // (self.max_plies // 2 + 1)
+                # Quadratic growth pushes drops aggressively toward the mid-plane.
+                center_penalty_amount = (
+                    dist_from_mid * dist_from_mid * weight // max(1, mid_index)
+                )
                 
                 if center_penalty_amount > 0:
                     center_penalty = self.model.NewIntVar(
@@ -1106,6 +1112,7 @@ class CompositeOptimizer:
         """
         spacing_penalty = PenaltyWeights.STRATEGY_DISTRIBUTED_SPACING
         surface_penalty = PenaltyWeights.STRATEGY_DISTRIBUTED_SURFACE
+        gradient_penalty_weight = PenaltyWeights.STRATEGY_DISTRIBUTED_SURFACE_GRADIENT
         
         # v4.1: Physics-aware material costs
         material_costs = {
@@ -1167,6 +1174,27 @@ class CompositeOptimizer:
                     
                     self.strategy_penalties.append(surf_pen)
                     self.total_penalty_terms.append(surf_pen)
+            
+            # =================================================================
+            # STEP 2B: SURFACE GRADIENT (Non-linear distance penalty)
+            # =================================================================
+            # Penalize drops more heavily as they approach the surface; quarter-depth
+            # still carries high cost, center carries low/zero cost.
+            gradient_span = max(1, mid_index)
+            for i in range(self.max_plies):
+                dist_from_surface = min(i, self.max_plies - 1 - i)
+                scaled = gradient_span - dist_from_surface
+                if scaled <= 0:
+                    continue
+                gradient_pen = (
+                    gradient_penalty_weight * scaled * scaled // gradient_span
+                )
+                if gradient_pen > 0:
+                    grad_var = self.model.NewIntVar(0, gradient_pen, f'dist_grad_p{p}_i{i}')
+                    self.model.Add(grad_var == gradient_pen).OnlyEnforceIf(is_dropped_cumulative[i])
+                    self.model.Add(grad_var == 0).OnlyEnforceIf(is_dropped_cumulative[i].Not())
+                    self.strategy_penalties.append(grad_var)
+                    self.total_penalty_terms.append(grad_var)
             
             # =================================================================
             # STEP 3: 1-IN-4 RULE (Spacing Constraint per Interface)
@@ -1754,7 +1782,11 @@ class CompositeOptimizer:
         
         return dropped_angles
     
-    def export_to_excel(self, filename: str = "sst_solution.xlsx") -> bool:
+    def export_to_excel(
+        self,
+        filename: str = "sst_solution.xlsx",
+        scenario_description: Optional[List[str]] = None,
+    ) -> bool:
         """
         Export the solution to a color-coded Excel file for visualization.
         
@@ -1764,6 +1796,11 @@ class CompositeOptimizer:
         - +45° = YELLOW  (positive shear)
         - -45° = RED     (negative shear)  
         - DROP = GRAY    (ply dropped)
+
+        Args:
+            filename: Destination Excel filename.
+            scenario_description: Optional list of strings describing the scenario
+                                  expectations to embed in a dedicated sheet.
         """
         if self.solution_matrix is None:
             print("❌ Error: No solution available to export. Run solve() first.")
@@ -1839,6 +1876,20 @@ class CompositeOptimizer:
         for p in range(self.n_panels):
             col_letter = get_column_letter(p + 2)
             ws.column_dimensions[col_letter].width = 15
+
+        # Scenario info sheet for human review
+        ws_info = wb.create_sheet(title="Scenario Info")
+        title_cell = ws_info.cell(row=1, column=1, value="SCENARIO EXPECTATIONS")
+        title_cell.font = Font(bold=True)
+        title_cell.alignment = center_align
+        ws_info.column_dimensions['A'].width = 100
+
+        if not scenario_description:
+            scenario_description = ["No scenario description provided."]
+
+        for idx, line in enumerate(scenario_description, start=2):
+            info_cell = ws_info.cell(row=idx, column=1, value=line)
+            info_cell.alignment = Alignment(wrap_text=True, vertical='top')
         
         # Legend Sheet
         ws_legend = wb.create_sheet(title="Legend")
@@ -1906,7 +1957,7 @@ class CompositeOptimizer:
         try:
             wb.save(filename)
             print(f"✅ Excel export successful: {filename}")
-            print(f"   📊 Sheets: 'SST Solution', 'Legend', 'Statistics', 'Drop Analysis'")
+            print(f"   📊 Sheets: 'SST Solution', 'Scenario Info', 'Legend', 'Statistics', 'Drop Analysis'")
             return True
         except Exception as e:
             print(f"❌ Error saving Excel file: {e}")
