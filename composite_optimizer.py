@@ -551,20 +551,42 @@ class CompositeOptimizer:
     
     def _add_continuity_constraint(self) -> None:
         """
-        (HARD) Global ply continuity: No re-birth of dropped plies.
+        (HARD) Global ply continuity: No re-birth AND no angle mutation.
         
-        If a ply exists in a thinner panel, it MUST exist in all thicker panels.
-        This prevents manufacturing issues where a ply would need to "reappear".
+        PHYSICAL REALITY:
+        A composite ply is a continuous sheet of material. When it extends
+        across multiple panels:
+        1. It cannot "reappear" after being dropped (topological continuity)
+        2. It cannot change its fiber orientation angle (identity constraint)
         
-        Implementation: E[thinner_panel, i] => E[thicker_panel, i]
+        CONSTRAINTS ENFORCED:
+        1. Topological: E[thinner_panel, i] => E[thicker_panel, i]
+           (If ply exists in thinner panel, must exist in thicker panel)
+        
+        2. Identity: E[thinner_panel, i] => X[thicker_panel, i] == X[thinner_panel, i]
+           (If ply exists in both panels, angles MUST be identical)
+        
+        Implementation Note:
+        Since E[p+1, i] implies E[p, i] (topological), checking E[p+1, i]
+        is sufficient to enforce angle equality on shared plies.
+        
         (Panels are sorted by decreasing thickness, so p+1 is thinner than p)
         """
         for p in range(self.n_panels - 1):
             thinner_thickness = self.panel_thicknesses[p + 1]
             
             for i in range(thinner_thickness):
+                # TOPOLOGICAL CONTINUITY:
                 # If ply exists in thinner panel (p+1), must exist in thicker panel (p)
                 self.model.AddImplication(self.E[p + 1, i], self.E[p, i])
+                
+                # IDENTITY CONSTRAINT (THE FIX):
+                # If ply exists in thinner panel, it exists in BOTH panels.
+                # The same physical ply CANNOT have different angles.
+                # Enforce: X[p, i] == X[p+1, i] when the ply is shared.
+                self.model.Add(
+                    self.X[p, i] == self.X[p + 1, i]
+                ).OnlyEnforceIf(self.E[p + 1, i])
     
     def _add_blending_constraint(self) -> None:
         """
@@ -939,7 +961,7 @@ class CompositeOptimizer:
         
         if self.config.continuity:
             self._add_continuity_constraint()
-            print("  ✓ [HARD] Global continuity constraint (no re-birth)")
+            print("  ✓ [HARD] Global continuity constraint (no re-birth + angle identity)")
         
         if self.config.blending:
             self._add_blending_constraint()
