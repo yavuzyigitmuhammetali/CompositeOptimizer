@@ -364,7 +364,7 @@ class SSTValidator:
         result = ValidationResult(check_name="CHECK_SYMMETRY_ROBUST", passed=True)
         
         # Check if symmetry is enabled in config
-        if hasattr(optimizer, 'config') and not optimizer.config.symmetry:
+        if hasattr(optimizer, 'config') and not getattr(optimizer.config.symmetry, "enabled", False):
             result.details['info'] = "Symmetry constraint disabled in config"
             return result
         
@@ -409,7 +409,7 @@ class SSTValidator:
         result = ValidationResult(check_name="CHECK_BALANCE", passed=True)
         
         # Check if balance is enabled in config
-        if hasattr(optimizer, 'config') and not optimizer.config.balance:
+        if hasattr(optimizer, 'config') and not getattr(optimizer.config.balance, "enabled", False):
             result.details['info'] = "Balance constraint disabled in config"
             return result
         
