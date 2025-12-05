@@ -55,8 +55,12 @@ Version: 4.2.0 - Symmetric Distributed (HARD Symmetric Pair Drops)
 
 import sys
 import time
+from pathlib import Path
 from typing import Dict, List, Optional
 from dataclasses import dataclass
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+sys.path.append(str(BASE_DIR))
 
 # Import the Golden File v5.0
 from composite_optimizer import (
@@ -69,7 +73,7 @@ from composite_optimizer import (
 )
 
 # Import the Rigorous Validator
-from sst_validator import SSTValidator, ValidationReport
+from composite_optimizer.validation.validator import SSTValidator, ValidationReport
 
 
 # =============================================================================

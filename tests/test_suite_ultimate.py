@@ -6,6 +6,12 @@ Focuses on the "Advanced Mode" behavior with mixed locks/targets, physics-aware
 distributed drops, and strict global indexing semantics.
 """
 
+import os
+import sys
+from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+
 import time
 import unittest
 from typing import List, Optional

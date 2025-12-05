@@ -6,10 +6,18 @@ Creates eight Excel files, each embedding a Scenario Info sheet that tells
 reviewers what to look for (expectations vs. reality) in the visualization.
 """
 
+import sys
+from pathlib import Path
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
+BASE_DIR = Path(__file__).resolve().parent.parent
+sys.path.append(str(BASE_DIR))
+
 from composite_optimizer import CompositeOptimizer, DropStrategy, Angle
+
+OUTPUT_DIR = BASE_DIR / "output"
+OUTPUT_DIR.mkdir(exist_ok=True)
 
 
 # Default rule configuration shared across scenarios
@@ -87,7 +95,7 @@ def run_scenario(scenario: Scenario, idx: int, total: int) -> bool:
         return False
 
     export_ok = optimizer.export_to_excel(
-        scenario.filename,
+        str(OUTPUT_DIR / scenario.filename),
         scenario_description=scenario.description,
     )
 
