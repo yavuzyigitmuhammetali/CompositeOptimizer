@@ -498,22 +498,17 @@ class CompositeOptimizer:
     
     def _add_symmetry_constraint_soft(self) -> None:
         """
-        Symmetric layup constraint governed by RuleConfig.
+        Symmetric layup constraint governed by RuleConfig (soft mode only).
         """
         cfg = self.config.symmetry
-        if not cfg.enabled:
+        if not cfg.enabled or cfg.is_hard:
             return
         
         for p in range(self.n_panels):
-            thickness = self.panel_thicknesses[p]
-            mid = thickness // 2
+            mid = self.max_plies // 2
             
             for i in range(mid):
-                mirror_idx = thickness - 1 - i
-                
-                if cfg.is_hard:
-                    self.model.Add(self.X[p, i] == self.X[p, mirror_idx])
-                    continue
+                mirror_idx = self.max_plies - 1 - i
                 
                 is_violated = self.model.NewBoolVar(f'sym_violation_p{p}_i{i}')
                 
@@ -526,6 +521,22 @@ class CompositeOptimizer:
                 
                 self.symmetry_penalties.append(penalty)
                 self.total_penalty_terms.append(penalty)
+
+    def _add_strict_symmetry_constraint(self) -> None:
+        """
+        HARD geometric symmetry: enforce palindrome on the full ply grid.
+        """
+        cfg = self.config.symmetry
+        if not (cfg.enabled and cfg.is_hard):
+            return
+        
+        for p in range(self.n_panels):
+            mid = self.max_plies // 2
+            for i in range(mid):
+                mirror_idx = self.max_plies - 1 - i
+                if i == mirror_idx:
+                    continue
+                self.model.Add(self.X[p, i] == self.X[p, mirror_idx])
     
     def _add_balance_constraint_soft(self) -> None:
         """
@@ -853,9 +864,8 @@ class CompositeOptimizer:
             # This ensures the active laminate remains symmetric after drops.
             
             if self.config.symmetry.enabled and self.config.symmetry.is_hard:
-                thickness = self.panel_thicknesses[p]
-                for i in range(thickness // 2):
-                    mirror_i = thickness - 1 - i
+                for i in range(self.max_plies // 2):
+                    mirror_i = self.max_plies - 1 - i
                     
                     # Skip if i == mirror_i (center ply in odd-sized laminate)
                     if i == mirror_i:
@@ -1155,9 +1165,8 @@ class CompositeOptimizer:
             # CP-SAT is excellent at this kind of constraint satisfaction.
             
             if self.config.symmetry.enabled and self.config.symmetry.is_hard:
-                thickness = self.panel_thicknesses[p]
-                for i in range(thickness // 2):
-                    mirror_i = thickness - 1 - i
+                for i in range(self.max_plies // 2):
+                    mirror_i = self.max_plies - 1 - i
                     
                     if i == mirror_i:
                         continue
@@ -1167,17 +1176,18 @@ class CompositeOptimizer:
             # =================================================================
             # STEP 7: PRESERVE 0° COUNTS ACROSS TRANSITIONS (Physics bias)
             # =================================================================
-            # For distributed strategy, preserve the number of 0° plies between
-            # adjacent panels to honor "protect 0°" guidance.
-            count_0_prev = sum(self.B[p - 1, i, Angle.DEG_0] for i in range(self.max_plies))
-            count_0_curr = sum(self.B[p, i, Angle.DEG_0] for i in range(self.max_plies))
-            diff_0 = self.model.NewIntVar(-self.max_plies, self.max_plies, f'diff0_p{p}')
-            self.model.Add(diff_0 == count_0_prev - count_0_curr)
-            self.model.Add(diff_0 == 0)
-            
-            # Additionally, do not allow dropping individual 0° plies (index-wise preservation)
-            for i in range(self.max_plies):
-                self.model.Add(self.B[p - 1, i, Angle.DEG_0] <= self.B[p, i, Angle.DEG_0])
+            # Optional: can be disabled via config.preserve_zero_drops to allow
+            # 0° drops in stress-test scenarios.
+            if self.config.preserve_zero_drops:
+                count_0_prev = sum(self.B[p - 1, i, Angle.DEG_0] for i in range(self.max_plies))
+                count_0_curr = sum(self.B[p, i, Angle.DEG_0] for i in range(self.max_plies))
+                diff_0 = self.model.NewIntVar(-self.max_plies, self.max_plies, f'diff0_p{p}')
+                self.model.Add(diff_0 == count_0_prev - count_0_curr)
+                self.model.Add(diff_0 == 0)
+                
+                # Additionally, do not allow dropping individual 0° plies (index-wise preservation)
+                for i in range(self.max_plies):
+                    self.model.Add(self.B[p - 1, i, Angle.DEG_0] <= self.B[p, i, Angle.DEG_0])
     
     # =========================================================================
     # OBJECTIVE FUNCTION
@@ -1223,7 +1233,10 @@ class CompositeOptimizer:
         
         # ----- SOFT CONSTRAINTS (Engineering Rules with Penalties) -----
         if self.config.symmetry.enabled:
-            self._add_symmetry_constraint_soft()
+            if self.config.symmetry.is_hard:
+                self._add_strict_symmetry_constraint()
+            else:
+                self._add_symmetry_constraint_soft()
             mode = "HARD" if self.config.symmetry.is_hard else "SOFT"
             print(f"  ✓ [{mode}] Symmetry constraint (weight: {self.config.symmetry.weight})")
         
@@ -1407,9 +1420,8 @@ class CompositeOptimizer:
         # Check symmetry (SOFT)
         if self.config.symmetry.enabled:
             for p in range(self.n_panels):
-                thickness = self.panel_thicknesses[p]
-                for i in range(thickness // 2):
-                    mirror = thickness - 1 - i
+                for i in range(self.max_plies // 2):
+                    mirror = self.max_plies - 1 - i
                     if self.solution_matrix[p, i] != self.solution_matrix[p, mirror]:
                         self.violations.append(
                             f"[SOFT] Symmetry violation: Panel {p}, Ply {i} ({ANGLE_DISPLAY[self.solution_matrix[p,i]]}) "

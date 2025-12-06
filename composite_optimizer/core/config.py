@@ -188,6 +188,9 @@ class SolverConfig:
     center_drop_enabled: bool = True
     center_drop_weight: int = PenaltyWeights.DROP_SURFACE_PENALTY
     center_drop_surface_zone: int = 2  # Number of plies from each surface to penalize
+
+    # Strategy-specific toggles
+    preserve_zero_drops: bool = True    # DISTRIBUTED: keep 0° counts identical across panels
     
     # Solver parameters
     time_limit_seconds: float = 60.0
