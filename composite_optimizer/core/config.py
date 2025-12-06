@@ -180,6 +180,10 @@ class SolverConfig:
     ))
     disorientation_max: int = 45    # Maximum angle change between adjacent plies
     
+    damtol: RuleConfig = field(default_factory=lambda: RuleConfig(
+        enabled=True, is_hard=True, weight=PenaltyWeights.SURFACE_PROTECTION
+    ))
+    
     staggering: RuleConfig = field(default_factory=lambda: RuleConfig(
         enabled=True, is_hard=False, weight=PenaltyWeights.DROP_STAGGER_PENALTY
     ))

@@ -159,6 +159,7 @@ class CompositeOptimizer:
         self.balance_penalties: List[Any] = []
         self.symmetry_penalties: List[Any] = []
         self.ten_percent_penalties: List[Any] = []
+        self.damtol_penalties: List[Any] = []
         self.center_drop_penalties: List[Any] = []  # Boeing/Airbus: Prefer center drops
         self.stagger_penalties: List[Any] = []      # Boeing/Airbus: Stagger drop locations
         self.strategy_penalties: List[Any] = []     # Drop strategy specific penalties
@@ -401,6 +402,7 @@ class CompositeOptimizer:
                   ten_percent_rule: Optional[Any] = None,
                   contiguity: Optional[Any] = None,
                   disorientation: Optional[Any] = None,
+                  damtol: Optional[Any] = None,
                   staggering: Optional[Any] = None,
                   center_drop: bool = True) -> 'CompositeOptimizer':
         """
@@ -415,6 +417,7 @@ class CompositeOptimizer:
             ten_percent_rule: RuleConfig or bool. Minimum 10% of each angle.
             contiguity: RuleConfig or bool. Limit consecutive identical angles.
             disorientation: RuleConfig or bool. Limit angle changes between plies.
+            damtol: RuleConfig or bool. Damage tolerance: forbid 0° on outer surfaces.
             staggering: RuleConfig or bool. Stagger drop locations (1-in-4 preference).
             center_drop: (SOFT) Boeing/Airbus - Prefer drops near mid-plane
         
@@ -426,6 +429,7 @@ class CompositeOptimizer:
         self.config.ten_percent_rule = self._coerce_rule_config(ten_percent_rule, self.config.ten_percent_rule, PenaltyWeights.TEN_PERCENT_SHORTFALL)
         self.config.contiguity = self._coerce_rule_config(contiguity, self.config.contiguity, PenaltyWeights.CONTIGUITY)
         self.config.disorientation = self._coerce_rule_config(disorientation, self.config.disorientation, PenaltyWeights.DISORIENTATION)
+        self.config.damtol = self._coerce_rule_config(damtol, self.config.damtol, PenaltyWeights.SURFACE_PROTECTION)
         self.config.staggering = self._coerce_rule_config(staggering, self.config.staggering, PenaltyWeights.DROP_STAGGER_PENALTY)
         
         self.config.covering = covering
@@ -454,6 +458,33 @@ class CompositeOptimizer:
             bottom_idx = max(0, self.panel_thicknesses[p] - 1)
             # Bottom surface (panel-local) must always exist
             self.model.Add(self.X[p, bottom_idx] != Angle.DROP)
+    
+    def _add_damtol_constraint(self) -> None:
+        """
+        Damage tolerance: forbid 0° plies on outer surfaces.
+        """
+        cfg = self.config.damtol
+        if not cfg.enabled:
+            return
+        
+        for p in range(self.n_panels):
+            bottom_idx = max(0, self.panel_thicknesses[p] - 1)
+            surface_indices = {0, bottom_idx}
+            
+            for idx in surface_indices:
+                if cfg.is_hard:
+                    self.model.Add(self.X[p, idx] != Angle.DEG_0)
+                else:
+                    is_violated = self.model.NewBoolVar(f'damtol_violation_p{p}_i{idx}')
+                    self.model.Add(self.X[p, idx] == Angle.DEG_0).OnlyEnforceIf(is_violated)
+                    self.model.Add(self.X[p, idx] != Angle.DEG_0).OnlyEnforceIf(is_violated.Not())
+                    
+                    penalty = self.model.NewIntVar(0, cfg.weight, f'damtol_pen_p{p}_i{idx}')
+                    self.model.Add(penalty == cfg.weight).OnlyEnforceIf(is_violated)
+                    self.model.Add(penalty == 0).OnlyEnforceIf(is_violated.Not())
+                    
+                    self.damtol_penalties.append(penalty)
+                    self.total_penalty_terms.append(penalty)
     
     def _add_continuity_constraint(self) -> None:
         """
@@ -609,12 +640,68 @@ class CompositeOptimizer:
                     self.ten_percent_penalties.append(penalty)
                     self.total_penalty_terms.append(penalty)
     
+    def _add_contiguity_constraint_hard(self) -> None:
+        """
+        HARD contiguity using a linear automaton for O(N) propagation.
+        """
+        cfg = self.config.contiguity
+        if not cfg.enabled or not cfg.is_hard:
+            return
+        
+        max_consecutive = self.config.contiguity_max
+        if max_consecutive <= 0:
+            return
+        
+        angle_list = list(VALID_ANGLES)
+        angle_index = {angle: idx for idx, angle in enumerate(angle_list)}
+        start_state = 0
+        
+        def state_id(angle: int, count: int) -> int:
+            return 1 + angle_index[angle] * max_consecutive + (count - 1)
+        
+        final_states = [start_state]
+        transitions = []
+        
+        # Transitions from the start state
+        transitions.append((start_state, Angle.DROP, start_state))
+        for angle in angle_list:
+            first_state = state_id(angle, 1)
+            transitions.append((start_state, angle, first_state))
+            final_states.append(first_state)
+        
+        # Transitions for each tracked state (angle, count)
+        for angle in angle_list:
+            for count in range(1, max_consecutive + 1):
+                current_state = state_id(angle, count)
+                if current_state not in final_states:
+                    final_states.append(current_state)
+                
+                # Drop resets the counter
+                transitions.append((current_state, Angle.DROP, start_state))
+                
+                # Same angle: increment until max; no transition beyond max enforces limit
+                if count < max_consecutive:
+                    transitions.append((current_state, angle, state_id(angle, count + 1)))
+                
+                # Angle change: reset count for new angle
+                for other in angle_list:
+                    if other == angle:
+                        continue
+                    transitions.append((current_state, other, state_id(other, 1)))
+        
+        for p in range(self.n_panels):
+            thickness = self.panel_thicknesses[p]
+            if thickness <= 1:
+                continue
+            sequence = [self.X[p, i] for i in range(thickness)]
+            self.model.AddAutomaton(sequence, start_state, final_states, transitions)
+    
     def _add_contiguity_constraint_soft(self) -> None:
         """
         Sliding window contiguity constraint with RuleConfig control.
         """
         cfg = self.config.contiguity
-        if not cfg.enabled:
+        if not cfg.enabled or cfg.is_hard:
             return
         
         max_consecutive = self.config.contiguity_max
@@ -630,27 +717,59 @@ class CompositeOptimizer:
                 for angle in VALID_ANGLES:
                     window_sum = sum(self.B[p, i + j, angle] for j in range(window_size))
                     
-                    if cfg.is_hard:
-                        self.model.Add(window_sum <= max_consecutive)
-                    else:
-                        is_violated = self.model.NewBoolVar(f'contig_violation_p{p}_i{i}_a{angle}')
-                        self.model.Add(window_sum <= max_consecutive).OnlyEnforceIf(is_violated.Not())
-                        self.model.Add(window_sum >= max_consecutive + 1).OnlyEnforceIf(is_violated)
-                        
-                        penalty = self.model.NewIntVar(0, cfg.weight, 
-                                                       f'contig_pen_p{p}_i{i}_a{angle}')
-                        self.model.Add(penalty == cfg.weight).OnlyEnforceIf(is_violated)
-                        self.model.Add(penalty == 0).OnlyEnforceIf(is_violated.Not())
-                        
-                        self.contiguity_penalties.append(penalty)
-                        self.total_penalty_terms.append(penalty)
+                    is_violated = self.model.NewBoolVar(f'contig_violation_p{p}_i{i}_a{angle}')
+                    self.model.Add(window_sum <= max_consecutive).OnlyEnforceIf(is_violated.Not())
+                    self.model.Add(window_sum >= max_consecutive + 1).OnlyEnforceIf(is_violated)
+                    
+                    penalty = self.model.NewIntVar(0, cfg.weight, 
+                                                   f'contig_pen_p{p}_i{i}_a{angle}')
+                    self.model.Add(penalty == cfg.weight).OnlyEnforceIf(is_violated)
+                    self.model.Add(penalty == 0).OnlyEnforceIf(is_violated.Not())
+                    
+                    self.contiguity_penalties.append(penalty)
+                    self.total_penalty_terms.append(penalty)
+    
+    def _add_contiguity_constraint(self) -> None:
+        """Select contiguity engine based on hardness."""
+        if self.config.contiguity.is_hard:
+            self._add_contiguity_constraint_hard()
+        else:
+            self._add_contiguity_constraint_soft()
+    
+    def _add_disorientation_constraint_hard(self) -> None:
+        """
+        HARD disorientation using an allowed-pairs table for domain pruning.
+        """
+        cfg = self.config.disorientation
+        if not cfg.enabled or not cfg.is_hard:
+            return
+        
+        allowed_pairs: List[Tuple[int, int]] = []
+        for a1 in ALL_ANGLES:
+            for a2 in ALL_ANGLES:
+                if a1 == Angle.DROP or a2 == Angle.DROP:
+                    allowed_pairs.append((a1, a2))
+                    continue
+                v1, v2 = ANGLE_VALUES[a1], ANGLE_VALUES[a2]
+                if abs(v1 - v2) <= self.config.disorientation_max:
+                    allowed_pairs.append((a1, a2))
+        
+        for p in range(self.n_panels):
+            thickness = self.panel_thicknesses[p]
+            if thickness < 2:
+                continue
+            for i in range(thickness - 1):
+                self.model.AddAllowedAssignments(
+                    [self.X[p, i], self.X[p, i + 1]],
+                    allowed_pairs,
+                )
     
     def _add_disorientation_constraint_soft(self) -> None:
         """
         Disorientation constraint for bad angle transitions with RuleConfig control.
         """
         cfg = self.config.disorientation
-        if not cfg.enabled:
+        if not cfg.enabled or cfg.is_hard:
             return
         
         bad_transitions: Set[Tuple[int, int]] = set()
@@ -667,30 +786,31 @@ class CompositeOptimizer:
             
             for i in range(thickness - 1):
                 for (a1, a2) in bad_transitions:
-                    if cfg.is_hard:
-                        self.model.AddBoolOr([
-                            self.B[p, i, a1].Not(),
-                            self.B[p, i + 1, a2].Not()
-                        ])
-                    else:
-                        is_bad = self.model.NewBoolVar(f'disor_p{p}_i{i}_{a1}_{a2}')
-                        
-                        self.model.AddBoolOr([
-                            self.B[p, i, a1].Not(),
-                            self.B[p, i + 1, a2].Not()
-                        ]).OnlyEnforceIf(is_bad.Not())
-                        self.model.AddBoolAnd([
-                            self.B[p, i, a1],
-                            self.B[p, i + 1, a2]
-                        ]).OnlyEnforceIf(is_bad)
-                        
-                        penalty = self.model.NewIntVar(0, cfg.weight,
-                                                       f'disor_pen_p{p}_i{i}_{a1}_{a2}')
-                        self.model.Add(penalty == cfg.weight).OnlyEnforceIf(is_bad)
-                        self.model.Add(penalty == 0).OnlyEnforceIf(is_bad.Not())
-                        
-                        self.disorientation_penalties.append(penalty)
-                        self.total_penalty_terms.append(penalty)
+                    is_bad = self.model.NewBoolVar(f'disor_p{p}_i{i}_{a1}_{a2}')
+                    
+                    self.model.AddBoolOr([
+                        self.B[p, i, a1].Not(),
+                        self.B[p, i + 1, a2].Not()
+                    ]).OnlyEnforceIf(is_bad.Not())
+                    self.model.AddBoolAnd([
+                        self.B[p, i, a1],
+                        self.B[p, i + 1, a2]
+                    ]).OnlyEnforceIf(is_bad)
+                    
+                    penalty = self.model.NewIntVar(0, cfg.weight,
+                                                   f'disor_pen_p{p}_i{i}_{a1}_{a2}')
+                    self.model.Add(penalty == cfg.weight).OnlyEnforceIf(is_bad)
+                    self.model.Add(penalty == 0).OnlyEnforceIf(is_bad.Not())
+                    
+                    self.disorientation_penalties.append(penalty)
+                    self.total_penalty_terms.append(penalty)
+    
+    def _add_disorientation_constraint(self) -> None:
+        """Select disorientation engine based on hardness."""
+        if self.config.disorientation.is_hard:
+            self._add_disorientation_constraint_hard()
+        else:
+            self._add_disorientation_constraint_soft()
     
     def _add_center_biased_drop_constraint(self) -> None:
         """
@@ -929,6 +1049,7 @@ class CompositeOptimizer:
         spacing_penalty = PenaltyWeights.STRATEGY_DISTRIBUTED_SPACING
         surface_penalty = PenaltyWeights.STRATEGY_DISTRIBUTED_SURFACE
         gradient_penalty_weight = PenaltyWeights.STRATEGY_DISTRIBUTED_SURFACE_GRADIENT
+        spacing_hard = self.config.staggering.is_hard
         
         # v4.1: Physics-aware material costs
         material_costs = {
@@ -1035,28 +1156,28 @@ class CompositeOptimizer:
                 
                 if len(window_vars) >= 3:  # Only add constraint if we have enough plies
                     # =========================================================
-                    # SOFT CONSTRAINT: Penalize when more than 1 drop in window
-                    # at THIS interface
+                    # CONSTRAINT: Limit to one drop in the window; hard or soft mode
                     # =========================================================
-                    # Count drops in window (at this interface only)
                     window_sum = self.model.NewIntVar(0, len(window_vars), f'dist_wsum_p{p}_c{center_i}')
                     self.model.Add(window_sum == sum(window_vars))
                     
-                    # Check if more than 1 drop (violation of 1-in-4 rule)
-                    # excess_drops = max(0, window_sum - 1)
-                    excess = self.model.NewIntVar(0, len(window_vars) - 1, f'dist_excess_p{p}_c{center_i}')
-                    diff_var = self.model.NewIntVar(-1, len(window_vars), f'dist_diff_p{p}_c{center_i}')
-                    self.model.Add(diff_var == window_sum - 1)
-                    self.model.AddMaxEquality(excess, [diff_var, 0])
-                    
-                    # Apply penalty for each excess drop
-                    # Use a scaled penalty to make 1-in-4 violations very expensive
-                    pen = self.model.NewIntVar(0, spacing_penalty * (len(window_vars) - 1), 
-                                               f'dist_spacing_p{p}_c{center_i}')
-                    self.model.Add(pen == excess * spacing_penalty)
-                    
-                    self.strategy_penalties.append(pen)
-                    self.total_penalty_terms.append(pen)
+                    if spacing_hard:
+                        self.model.Add(window_sum <= 1)
+                    else:
+                        # Check if more than 1 drop (violation of 1-in-4 rule)
+                        excess = self.model.NewIntVar(0, len(window_vars) - 1, f'dist_excess_p{p}_c{center_i}')
+                        diff_var = self.model.NewIntVar(-1, len(window_vars), f'dist_diff_p{p}_c{center_i}')
+                        self.model.Add(diff_var == window_sum - 1)
+                        self.model.AddMaxEquality(excess, [diff_var, 0])
+                        
+                        # Apply penalty for each excess drop
+                        # Use a scaled penalty to make 1-in-4 violations very expensive
+                        pen = self.model.NewIntVar(0, spacing_penalty * (len(window_vars) - 1), 
+                                                   f'dist_spacing_p{p}_c{center_i}')
+                        self.model.Add(pen == excess * spacing_penalty)
+                        
+                        self.strategy_penalties.append(pen)
+                        self.total_penalty_terms.append(pen)
             
             # Additional adjacency penalty: discourage back-to-back drops (spacing >= 2)
             for i in range(self.max_plies - 1):
@@ -1223,6 +1344,11 @@ class CompositeOptimizer:
             self._add_covering_constraint()
             print("  ✓ [HARD] Covering constraint (no surface drops)")
         
+        if self.config.damtol.enabled:
+            self._add_damtol_constraint()
+            mode = "HARD" if self.config.damtol.is_hard else "SOFT"
+            print(f"  ✓ [{mode}] Damtol constraint (no 0° on surfaces, weight: {self.config.damtol.weight})")
+        
         if self.config.continuity:
             self._add_continuity_constraint()
             print("  ✓ [HARD] Global continuity constraint (no re-birth + angle identity)")
@@ -1251,13 +1377,13 @@ class CompositeOptimizer:
             print(f"  ✓ [{mode}] 10% rule constraint (weight: {self.config.ten_percent_rule.weight})")
         
         if self.config.contiguity.enabled:
-            self._add_contiguity_constraint_soft()
+            self._add_contiguity_constraint()
             mode = "HARD" if self.config.contiguity.is_hard else "SOFT"
             print(f"  ✓ [{mode}] Contiguity constraint (max {self.config.contiguity_max}, "
                   f"weight: {self.config.contiguity.weight})")
         
         if self.config.disorientation.enabled:
-            self._add_disorientation_constraint_soft()
+            self._add_disorientation_constraint()
             mode = "HARD" if self.config.disorientation.is_hard else "SOFT"
             print(f"  ✓ [{mode}] Disorientation constraint (max {self.config.disorientation_max}°, "
                   f"weight: {self.config.disorientation.weight})")
@@ -1401,6 +1527,7 @@ class CompositeOptimizer:
         self.penalty_breakdown['Balance'] = sum(solver.Value(p) for p in self.balance_penalties)
         self.penalty_breakdown['Symmetry'] = sum(solver.Value(p) for p in self.symmetry_penalties)
         self.penalty_breakdown['TenPercent'] = sum(solver.Value(p) for p in self.ten_percent_penalties)
+        self.penalty_breakdown['Damtol'] = sum(solver.Value(p) for p in self.damtol_penalties)
         self.penalty_breakdown['CenterDrop'] = sum(solver.Value(p) for p in self.center_drop_penalties)
         self.penalty_breakdown['Stagger'] = sum(solver.Value(p) for p in self.stagger_penalties)
         self.penalty_breakdown['DropStrategy'] = sum(solver.Value(p) for p in self.strategy_penalties)
@@ -1448,6 +1575,18 @@ class CompositeOptimizer:
                     self.violations.append(f"[HARD] Covering violation: Panel {p}, Ply 0 is DROP")
                 if self.solution_matrix[p, thickness - 1] == Angle.DROP:
                     self.violations.append(f"[HARD] Covering violation: Panel {p}, Ply {thickness-1} is DROP")
+        
+        # Check damtol (0° on surfaces)
+        if self.config.damtol.enabled:
+            for p in range(self.n_panels):
+                thickness = self.panel_thicknesses[p]
+                bottom_idx = max(0, thickness - 1)
+                for idx in {0, bottom_idx}:
+                    if self.solution_matrix[p, idx] == Angle.DEG_0:
+                        label = "HARD" if self.config.damtol.is_hard else "SOFT"
+                        self.violations.append(
+                            f"[{label}] Damtol violation: Panel {p}, Ply {idx} is 0° on surface"
+                        )
         
         # Check contiguity (SOFT)
         if self.config.contiguity.enabled:
