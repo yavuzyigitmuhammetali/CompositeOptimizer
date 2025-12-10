@@ -199,17 +199,59 @@ class SSTModelBuilder:
         grouping_limit = rc.get("grouping_limit", 3)
         grouping_hard = rc.get("grouping_is_hard", True)
         grouping_weight = rc.get("grouping_weight")
-        window = grouping_limit + 1
+        window = grouping_limit + 1 if grouping_limit is not None else None
 
-        if window <= master_len:
+        if grouping_hard and grouping_limit is not None and grouping_limit > 0:
+            # Automaton that counts consecutive angles, skipping drops (DROP_VAL self-loop).
+            num_angles = len(ANGLE_VALUES)
+            start_state = 0
+
+            def state(angle_idx: int, count: int) -> int:
+                return 1 + angle_idx * grouping_limit + (count - 1)
+
+            accept_states = [start_state]
+            transitions: List[Tuple[int, int, int]] = []
+
+            # Start state transitions.
+            transitions.append((start_state, DROP_VAL, start_state))
+            for a in range(num_angles):
+                s1 = state(a, 1)
+                accept_states.append(s1)
+                transitions.append((start_state, a, s1))
+
+            # Build transitions for each angle/count.
+            for a in range(num_angles):
+                for c in range(1, grouping_limit + 1):
+                    s_curr = state(a, c)
+                    if s_curr not in accept_states:
+                        accept_states.append(s_curr)
+                    # Drop keeps the same state (drop is invisible physically).
+                    transitions.append((s_curr, DROP_VAL, s_curr))
+                    # Same angle increments count until limit.
+                    if c < grouping_limit:
+                        transitions.append((s_curr, a, state(a, c + 1)))
+                    # Different angle resets count for new angle.
+                    for b in range(num_angles):
+                        if b == a:
+                            continue
+                        transitions.append((s_curr, b, state(b, 1)))
+
+            for p_idx in range(self.data.num_panels):
+                self.model.AddAutomaton(
+                    self.ply_angle_in_panel[p_idx],
+                    start_state,
+                    accept_states,
+                    transitions,
+                )
+
+        elif window and window <= master_len:
+            # Soft mode approximation: sliding windows.
             for p_idx in range(self.data.num_panels):
                 for start in range(0, master_len - window + 1):
                     indices = range(start, start + window)
                     for angle_idx in range(len(ANGLE_VALUES)):
                         count = sum(self._angle_is(p_idx, k, angle_idx) for k in indices)
-                        if grouping_hard:
-                            self.model.Add(count <= grouping_limit)
-                        elif grouping_weight is not None:
+                        if grouping_weight is not None:
                             exceed = self.model.NewIntVar(0, window, f"group_exceed_p{p_idx}_s{start}_a{angle_idx}")
                             self.model.Add(count - grouping_limit <= exceed)
                             self.model.Add(exceed >= 0)
@@ -294,7 +336,7 @@ class SSTModelBuilder:
                     continue
                 self.model.Add(self.drop_flags[p][k] + self.drop_flags[p][k + 1] <= 1)
 
-    def solve(self) -> Tuple[cp_model.CpSolver, List[List[str]]]:
+    def solve(self, time_limit: float = 60.0, num_workers: int = 8) -> Tuple[cp_model.CpSolver, List[List[str]]]:
         """Solve the CP-SAT model, validate, and print a summary."""
         if self.cost_components:
             total_expr = cp_model.LinearExpr.Sum(
@@ -304,6 +346,8 @@ class SSTModelBuilder:
             self.model.Minimize(total_expr)
 
         solver = cp_model.CpSolver()
+        solver.parameters.max_time_in_seconds = float(time_limit)
+        solver.parameters.num_search_workers = int(num_workers)
         status = solver.Solve(self.model)
         self.last_status = status
         status_name = solver.StatusName(status)
