@@ -27,15 +27,14 @@ class DropStrategy(Enum):
     GOAL: Distribute drops throughout thickness to preserve Bending Stiffness (D*)
           ratios and prevent warpage.
     
-    KEY CONSTRAINT - "1-in-4 Rule":
-      If Ply i is dropped at a panel interface, then Plies i-2, i-1, i+1, i+2
-      MUST NOT be dropped at the same interface.
-      Implementation: Sum(Drops[i-2 : i+3]) <= 1 (max 1 drop per 5-ply window)
-    
-    v4.2 SYMMETRIC PAIR DROPPING (HARD CONSTRAINT):
-      If config.symmetry=True, enforces: E[p, i] == E[p, max_plies - 1 - i]
-      This ensures if ply i is dropped, its mirror ply MUST also be dropped.
-      The solver will find valid drop locations that satisfy both spacing AND symmetry.
+    KEY CONSTRAINTS:
+      - HARD GEOMETRIC SYMMETRY (non-negotiable):
+        E[p, i] == E[p, max_plies - 1 - i]
+        X[p, i] == X[p, max_plies - 1 - i]
+        Ensures drop and angle symmetry even when spacing penalties apply.
+      - "1-in-4 Rule" (SOFT penalty):
+        Sum(Drops[i-2 : i+3]) penalized when > 1 (max 1 drop per 5-ply window).
+        Spacing no longer overrides symmetry; penalties apply instead of hard blocks.
     
     SURFACE PROTECTION:
       Always protects the outermost 2 plies on each surface.

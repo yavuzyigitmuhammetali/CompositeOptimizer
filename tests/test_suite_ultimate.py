@@ -22,6 +22,7 @@ try:
         CompositeStackingGenerator,
         DropStrategy,
         Angle,
+        RuleConfig,
         SSTValidator,
     )
     ORTOOLS_AVAILABLE = True
@@ -33,6 +34,7 @@ except Exception as exc:  # pragma: no cover - advisory guard
     CompositeStackingGenerator = None
     DropStrategy = None
     Angle = None
+    RuleConfig = None
     SSTValidator = None
 
 
@@ -156,12 +158,57 @@ if ORTOOLS_AVAILABLE:
                 "+45/-45 balance should hold for all panels",
             )
 
-        def test_invalid_overlay_lock_rejected(self):
-            bad_optimizer = CompositeOptimizer(self.thicknesses)
-            # Row 31 is OK
-            bad_optimizer.add_user_constraints(locks={(4, 31): Angle.DEG_0})
-            with self.assertRaises(ValueError):
-                bad_optimizer.add_user_constraints(locks={(4, 39): Angle.DEG_0})
+    def test_invalid_overlay_lock_rejected(self):
+        bad_optimizer = CompositeOptimizer(self.thicknesses)
+        # Row 31 is OK
+        bad_optimizer.add_user_constraints(locks={(4, 31): Angle.DEG_0})
+        with self.assertRaises(ValueError):
+            bad_optimizer.add_user_constraints(locks={(4, 39): Angle.DEG_0})
+
+
+    class TestHardSymmetry(unittest.TestCase):
+        """Regression: DISTRIBUTED must honor hard geometric symmetry."""
+
+        @classmethod
+        def setUpClass(cls):
+            hard = RuleConfig(enabled=True, is_hard=True)
+            cls.optimizer = CompositeOptimizer(
+                [40, 32, 24], strategy=DropStrategy.DISTRIBUTED
+            )
+            cls.optimizer.add_rules(
+                symmetry=hard,
+                balance=hard,
+                covering=True,
+                continuity=True,
+                blending=False,
+                ten_percent_rule=False,
+                contiguity=False,
+                disorientation=False,
+                staggering=False,
+                center_drop=False,
+                damtol=False,
+            )
+            cls.solve_success = cls.optimizer.solve(time_limit=30.0)
+            cls.matrix = cls.optimizer.solution_matrix
+            cls.validator = cls.optimizer.validate(
+                verbose=False, enforce_disorientation=False
+            )
+
+        def test_solver_status(self):
+            self.assertTrue(self.solve_success, "Solver should find a symmetric solution")
+            self.assertIn(
+                self.optimizer.solve_status, ["OPTIMAL", "FEASIBLE"], "Status must be valid"
+            )
+
+        def test_validator_symmetry(self):
+            result = self.validator.results["CHECK_SYMMETRY_ROBUST"]
+            self.assertTrue(result.passed, "Validator symmetry check must pass")
+
+        def test_geometric_palindrome(self):
+            width = self.optimizer.max_plies
+            for panel_idx in range(self.optimizer.n_panels):
+                row = list(self.matrix[panel_idx, :width])
+                self.assertEqual(row, list(reversed(row)), f"Panel {panel_idx} must be palindromic")
 
 
     class TestUserIsGodDisorientation(unittest.TestCase):

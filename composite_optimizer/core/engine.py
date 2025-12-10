@@ -1049,7 +1049,6 @@ class CompositeOptimizer:
         spacing_penalty = PenaltyWeights.STRATEGY_DISTRIBUTED_SPACING
         surface_penalty = PenaltyWeights.STRATEGY_DISTRIBUTED_SURFACE
         gradient_penalty_weight = PenaltyWeights.STRATEGY_DISTRIBUTED_SURFACE_GRADIENT
-        spacing_hard = self.config.staggering.is_hard
         
         # v4.1: Physics-aware material costs
         material_costs = {
@@ -1065,6 +1064,18 @@ class CompositeOptimizer:
         mid_index = self.max_plies // 2
         
         for p in range(1, self.n_panels):  # Skip Panel 0 (Guide Laminate - all plies exist)
+            # =================================================================
+            # STEP 0: HARD GEOMETRIC SYMMETRY (Drop + Angle parity)
+            # =================================================================
+            # Enforce symmetry on both existence (E) and angle assignment (X)
+            # regardless of spacing penalties.
+            for i in range(self.max_plies // 2):
+                mirror_i = self.max_plies - 1 - i
+                if i == mirror_i:
+                    continue
+                self.model.Add(self.E[p, i] == self.E[p, mirror_i])
+                self.model.Add(self.X[p, i] == self.X[p, mirror_i])
+
             # =================================================================
             # STEP 1: Create "dropped_at_this_interface" variable for each ply
             # =================================================================
@@ -1161,23 +1172,19 @@ class CompositeOptimizer:
                     window_sum = self.model.NewIntVar(0, len(window_vars), f'dist_wsum_p{p}_c{center_i}')
                     self.model.Add(window_sum == sum(window_vars))
                     
-                    if spacing_hard:
-                        self.model.Add(window_sum <= 1)
-                    else:
-                        # Check if more than 1 drop (violation of 1-in-4 rule)
-                        excess = self.model.NewIntVar(0, len(window_vars) - 1, f'dist_excess_p{p}_c{center_i}')
-                        diff_var = self.model.NewIntVar(-1, len(window_vars), f'dist_diff_p{p}_c{center_i}')
-                        self.model.Add(diff_var == window_sum - 1)
-                        self.model.AddMaxEquality(excess, [diff_var, 0])
-                        
-                        # Apply penalty for each excess drop
-                        # Use a scaled penalty to make 1-in-4 violations very expensive
-                        pen = self.model.NewIntVar(0, spacing_penalty * (len(window_vars) - 1), 
-                                                   f'dist_spacing_p{p}_c{center_i}')
-                        self.model.Add(pen == excess * spacing_penalty)
-                        
-                        self.strategy_penalties.append(pen)
-                        self.total_penalty_terms.append(pen)
+                    # Check if more than 1 drop (violation of 1-in-4 rule)
+                    excess = self.model.NewIntVar(0, len(window_vars) - 1, f'dist_excess_p{p}_c{center_i}')
+                    diff_var = self.model.NewIntVar(-1, len(window_vars), f'dist_diff_p{p}_c{center_i}')
+                    self.model.Add(diff_var == window_sum - 1)
+                    self.model.AddMaxEquality(excess, [diff_var, 0])
+                    
+                    # Apply penalty for each excess drop (soft spacing)
+                    pen = self.model.NewIntVar(0, spacing_penalty * (len(window_vars) - 1), 
+                                               f'dist_spacing_p{p}_c{center_i}')
+                    self.model.Add(pen == excess * spacing_penalty)
+                    
+                    self.strategy_penalties.append(pen)
+                    self.total_penalty_terms.append(pen)
             
             # Additional adjacency penalty: discourage back-to-back drops (spacing >= 2)
             for i in range(self.max_plies - 1):
@@ -1264,38 +1271,8 @@ class CompositeOptimizer:
                     self.total_penalty_terms.append(pos_pen)
             
             # =================================================================
-            # STEP 6: SYMMETRIC PAIR DROPPING (v4.2 - HARD CONSTRAINT)
             # =================================================================
-            # v4.2 FIX: Changed from SOFT penalty to HARD constraint.
-            # 
-            # ROOT CAUSE OF PREVIOUS BUG:
-            # Soft penalties allowed solver to violate symmetry if penalty was
-            # acceptable relative to other costs. This caused CHECK_SYMMETRY_ROBUST
-            # to fail because the active laminate was not symmetric.
-            #
-            # NEW LOGIC (HARD CONSTRAINT):
-            # If config.symmetry is True, ENFORCE:
-            #   E[p, i] == E[p, max_plies - 1 - i]
-            # 
-            # This means: If ply i exists, its mirror must also exist.
-            #             If ply i is dropped, its mirror must also be dropped.
-            #
-            # TRUST THE SOLVER: If the 1-in-4 spacing rule makes it impossible
-            # to drop symmetric pairs (e.g., they are too close), the solver
-            # will find a different set of drops that satisfies both constraints.
-            # CP-SAT is excellent at this kind of constraint satisfaction.
-            
-            if self.config.symmetry.enabled and self.config.symmetry.is_hard:
-                for i in range(self.max_plies // 2):
-                    mirror_i = self.max_plies - 1 - i
-                    
-                    if i == mirror_i:
-                        continue
-                    
-                    self.model.Add(self.E[p, i] == self.E[p, mirror_i])
-            
-            # =================================================================
-            # STEP 7: PRESERVE 0° COUNTS ACROSS TRANSITIONS (Physics bias)
+            # STEP 6: PRESERVE 0° COUNTS ACROSS TRANSITIONS (Physics bias)
             # =================================================================
             # Optional: can be disabled via config.preserve_zero_drops to allow
             # 0° drops in stress-test scenarios.
