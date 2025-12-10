@@ -30,21 +30,23 @@ def build_targets() -> Dict[int, Dict[int, int]]:
 def try_solve(attempt: int, targets: Dict[int, Dict[int, int]], soften_targets: bool, soften_rules: bool) -> Tuple[int, cp_model.CpSolver, SSTModelBuilder, list[list[str]]]:
     rc = {
         "symmetry_is_hard": True,
-        "balance_is_hard": not soften_rules,
-        "balance_weight": 200 if soften_rules else None,
+        "balance_is_hard": True,
+        "balance_weight": 10000 if soften_rules else None,
         "orientation_is_hard": not soften_rules,
-        "orientation_weight": 200 if soften_rules else None,
+        "orientation_weight": 5000 if soften_rules else None,
         "grouping_is_hard": True,
         "grouping_limit": 3,
         "external_is_hard": True,
         "distribution_is_hard": False,
         "drop_staggering_is_hard": True,
+        "drop_min_spacing": 3,
         "buckling_priority": 2.0,
         "lateral_bending_priority": 0.5,
         "disorientation_is_hard": True,
         "coupling_is_hard": True,
         "targets_are_hard": not soften_targets,
         "targets_weight": 1000 if soften_targets else None,
+        "covering_is_hard": True,
     }
     data = SSTInputData(
         panel_thicknesses=[72, 64, 56, 48, 40, 32, 24, 16],
@@ -58,6 +60,8 @@ def try_solve(attempt: int, targets: Dict[int, Dict[int, int]], soften_targets: 
     builder.add_user_constraints()
     builder.add_design_rules()
     builder.add_advanced_rules()
+    builder.add_covering_ply_rule()
+    builder.add_performance_rules()
     builder.add_drop_rules()
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = 120.0
@@ -133,11 +137,16 @@ def main() -> None:
             "Symmetry": validator.check_symmetry()[0],
             "Continuity": validator.check_continuity()[0],
             "Drop": validator.check_drop_staggering(symmetry=True)[0],
+            "Disorientation": validator.check_disorientation()[0],
             "Buckling": validator.check_buckling_score()[1],
         }
         out_path = ROOT / "sst_iterative_result.xlsx"
         generate_excel_report(final_grid, final_builder.data, report, filename=str(out_path))
         print(f"Excel report written to {out_path}")
+        dis_ok, _ = validator.check_disorientation()
+        print(f"Disorientation check: {'OK' if dis_ok else 'FAIL'}")
+        covering_ok = final_grid[-1][0] != "-"
+        print(f"Covering Ply Integrity: {'PASS' if covering_ok else 'FAIL'}")
 
 
 if __name__ == "__main__":

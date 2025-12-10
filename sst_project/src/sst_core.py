@@ -39,6 +39,8 @@ class SSTInputData:
             buckling_priority: float, lateral_bending_priority: float
             disorientation_is_hard: bool, disorientation_weight: int
             coupling_is_hard: bool, coupling_weight: int
+            covering_is_hard: bool, covering_weight: int
+            drop_min_spacing: int
     """
 
     panel_thicknesses: List[int]
@@ -464,6 +466,9 @@ class SSTModelBuilder:
         if num_panels < 2 or master_len < 2:
             return
 
+        min_spacing = int(self.data.rules_config.get("drop_min_spacing", 1))
+        window = min_spacing + 1
+
         self.drop_flags = []
         for p in range(num_panels - 1):
             row = []
@@ -476,14 +481,30 @@ class SSTModelBuilder:
             self.drop_flags.append(row)
 
         for p in range(num_panels - 1):
-            for k in range(master_len - 1):
-                mirror = master_len - 1 - k
-                if self.symmetry_hard and k + 1 == mirror:
-                    continue
-                self.model.Add(self.drop_flags[p][k] + self.drop_flags[p][k + 1] <= 1)
+            for start in range(0, master_len - window + 1):
+                window_vars = [self.drop_flags[p][idx] for idx in range(start, start + window)]
+                self.model.Add(sum(window_vars) <= 1)
+
+    def add_covering_ply_rule(self) -> None:
+        """Ensure outermost ply exists in all panels (Rule 9: Covering Ply)."""
+        rc = self.data.rules_config
+        hard = rc.get("covering_is_hard", True)
+        weight = rc.get("covering_weight")
+        if self.data.master_length == 0:
+            return
+
+        for p in range(self.data.num_panels):
+            if hard:
+                self.model.Add(self.is_active[p][0] == 1)
+            elif weight is not None:
+                viol = self.model.NewBoolVar(f"covering_violation_p{p}")
+                self.model.Add(self.is_active[p][0] + viol == 1)
+                self._add_cost("covering", viol, int(weight), f"panel {p} covering ply")
 
     def solve(self, time_limit: float = 60.0, num_workers: int = 8) -> Tuple[cp_model.CpSolver, List[List[str]]]:
         """Solve the CP-SAT model, validate, and print a summary."""
+        # Critical physics-based rules that must always be present.
+        self.add_covering_ply_rule()
         # Performance rules are appended here to make sure they are considered in the objective.
         self.add_performance_rules()
 
