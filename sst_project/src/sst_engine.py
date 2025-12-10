@@ -23,6 +23,7 @@ class SSTInputData:
 
     panel_thicknesses: List[int]
     fixed_cells: Dict[Tuple[int, int], int] = field(default_factory=dict)
+    target_counts: Dict[int, Dict[int, int]] = field(default_factory=dict)
     rules_config: Dict[str, bool] = field(default_factory=dict)
 
     @property
@@ -207,6 +208,28 @@ class SSTModelBuilder:
                             self.model.Add(count - grouping_limit <= exceed)
                             self.model.Add(exceed >= 0)
                             self.cost_terms.append(grouping_weight * exceed)
+
+        # Target counts per panel (exact targets).
+        targets_are_hard = rc.get("targets_are_hard", True)
+        targets_weight = rc.get("targets_weight")
+        for p_idx, angle_targets in self.data.target_counts.items():
+            if p_idx >= self.data.num_panels:
+                raise ValueError(f"Target counts specify panel {p_idx} beyond available panels.")
+            for angle_deg, target in angle_targets.items():
+                if angle_deg not in ANGLE_TO_INDEX:
+                    raise ValueError(f"Angle {angle_deg} is not supported in target counts.")
+                angle_idx = ANGLE_TO_INDEX[angle_deg]
+                count = sum(self._angle_is(p_idx, k, angle_idx) for k in range(master_len))
+                if targets_are_hard:
+                    self.model.Add(count == target)
+                elif targets_weight is not None:
+                    delta = self.model.NewIntVar(
+                        -master_len, master_len, f"target_delta_p{p_idx}_a{angle_idx}"
+                    )
+                    abs_delta = self.model.NewIntVar(0, master_len, f"target_abs_p{p_idx}_a{angle_idx}")
+                    self.model.Add(delta == count - target)
+                    self.model.AddAbsEquality(abs_delta, delta)
+                    self.cost_terms.append(targets_weight * abs_delta)
 
     def add_advanced_rules(self) -> None:
         """Add External plies (Rule 4) and Distribution (Rule 5)."""
