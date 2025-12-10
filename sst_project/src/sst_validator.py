@@ -60,6 +60,48 @@ class SSTValidator:
             diffs.append((p_idx, count_45 - count_m45))
         return diffs
 
+    def count_angle(self, angle_deg: int, panel_idx: int | None = None) -> int:
+        """Count occurrences of angle_deg (as string) optionally limited to a panel."""
+        target = str(angle_deg)
+        rows = [self.grid[panel_idx]] if panel_idx is not None else self.grid
+        return sum(1 for row in rows for v in row if v == target)
+
+    def check_disorientation(self) -> Tuple[bool, List[Tuple[int, int, str, str]]]:
+        """Ensure no 0/90 adjacency after drops are removed."""
+        violations: List[Tuple[int, int, str, str]] = []
+        for p_idx, row in enumerate(self.grid):
+            effective = [v for v in row if v != "-"]
+            for idx in range(len(effective) - 1):
+                a, b = effective[idx], effective[idx + 1]
+                if (a == "0" and b == "90") or (a == "90" and b == "0"):
+                    violations.append((p_idx, idx, a, b))
+        return len(violations) == 0, violations
+
+    def check_buckling_score(self) -> Tuple[int, float]:
+        """Return raw cubic-weighted buckling score and normalized fraction 0..1."""
+        if not self.grid or self.master_len == 0:
+            return 0, 0.0
+
+        def cubic_weight(idx: int) -> int:
+            mid = self.master_len / 2.0
+            if mid == 0:
+                return 0
+            dist = abs(idx - mid + 0.5) / mid
+            return int(1000 * (dist**3))
+
+        ref_row = max(self.grid, key=lambda r: sum(1 for v in r if v != "-"))
+        score = 0
+        for k in range(self.master_len):
+            if k >= len(ref_row):
+                continue
+            if ref_row[k] not in {"45", "-45"}:
+                continue
+            score += cubic_weight(k)
+
+        max_score = sum(cubic_weight(k) for k in range(self.master_len))
+        normalized = score / max_score if max_score > 0 else 0.0
+        return score, normalized
+
     def check_drop_staggering(self, symmetry: bool = True) -> Tuple[bool, List[Tuple[int, int]]]:
         violations: List[Tuple[int, int]] = []
         if self.num_panels < 2:

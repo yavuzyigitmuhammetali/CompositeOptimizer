@@ -36,6 +36,9 @@ class SSTInputData:
             distribution_is_hard: bool, distribution_d_max: int
             targets_are_hard: bool, targets_weight: int
             drop_staggering_is_hard: bool
+            buckling_priority: float, lateral_bending_priority: float
+            disorientation_is_hard: bool, disorientation_weight: int
+            coupling_is_hard: bool, coupling_weight: int
     """
 
     panel_thicknesses: List[int]
@@ -66,6 +69,7 @@ class SSTModelBuilder:
         self.last_status: Optional[int] = None
         self.symmetry_hard: bool = False
         self.total_cost_expr: Optional[cp_model.LinearExpr] = None
+        self.performance_rules_added: bool = False
 
     def _add_cost(self, category: str, var: cp_model.IntVar, weight: int, info: str) -> None:
         self.cost_components.append({"category": category, "var": var, "weight": weight, "info": info})
@@ -308,6 +312,148 @@ class SSTModelBuilder:
                     count = sum(self._master_angle_is(k, angle_idx) for k in indices)
                     self.model.Add(count >= 1)
 
+    def add_performance_rules(self) -> None:
+        """Add buckling, lateral bending, disorientation, and coupling rules."""
+        if self.performance_rules_added:
+            return
+
+        rc = self.data.rules_config
+        master_len = self.data.master_length
+        if master_len == 0:
+            self.performance_rules_added = True
+            return
+
+        mid = master_len / 2.0
+
+        def cubic_weight(idx: int) -> int:
+            if mid == 0:
+                return 0
+            dist = abs(idx - mid + 0.5) / mid
+            return int(1000 * (dist**3))
+
+        # Rule 7: Buckling performance (reward +/-45 near surfaces).
+        buckling_priority = rc.get("buckling_priority", 0.0)
+        if buckling_priority and buckling_priority > 0:
+            for k in range(master_len):
+                base_w = cubic_weight(k)
+                scaled = int(round(buckling_priority * base_w))
+                if scaled == 0:
+                    continue
+                is_45 = self._master_angle_is(k, ANGLE_TO_INDEX[45])
+                is_m45 = self._master_angle_is(k, ANGLE_TO_INDEX[-45])
+                self._add_cost("buckling", is_45, -scaled, f"ply {k} +45")
+                self._add_cost("buckling", is_m45, -scaled, f"ply {k} -45")
+
+        # Rule 8: Lateral bending performance (reward 90 near surfaces).
+        lateral_priority = rc.get("lateral_bending_priority", 0.0)
+        if lateral_priority and lateral_priority > 0:
+            for k in range(master_len):
+                base_w = cubic_weight(k)
+                scaled = int(round(lateral_priority * base_w))
+                if scaled == 0:
+                    continue
+                is_90 = self._master_angle_is(k, ANGLE_TO_INDEX[90])
+                self._add_cost("lateral_bending", is_90, -scaled, f"ply {k} 90deg")
+
+        # Rule 4 (Disorientation): forbid 0/90 adjacency.
+        disorientation_hard = rc.get("disorientation_is_hard", False)
+        disorientation_weight = rc.get("disorientation_weight")
+        if disorientation_hard:
+            neutral, last_0, last_90 = 0, 1, 2
+            start_state = neutral
+            accept_states = [neutral, last_0, last_90]
+            transitions: List[Tuple[int, int, int]] = [
+                (neutral, DROP_VAL, neutral),
+                (neutral, ANGLE_TO_INDEX[0], last_0),
+                (neutral, ANGLE_TO_INDEX[90], last_90),
+                (neutral, ANGLE_TO_INDEX[45], neutral),
+                (neutral, ANGLE_TO_INDEX[-45], neutral),
+                (last_0, DROP_VAL, last_0),
+                (last_0, ANGLE_TO_INDEX[0], last_0),
+                (last_0, ANGLE_TO_INDEX[45], neutral),
+                (last_0, ANGLE_TO_INDEX[-45], neutral),
+                (last_90, DROP_VAL, last_90),
+                (last_90, ANGLE_TO_INDEX[90], last_90),
+                (last_90, ANGLE_TO_INDEX[45], neutral),
+                (last_90, ANGLE_TO_INDEX[-45], neutral),
+            ]
+            for p_idx in range(self.data.num_panels):
+                self.model.AddAutomaton(
+                    self.ply_angle_in_panel[p_idx],
+                    start_state,
+                    accept_states,
+                    transitions,
+                )
+        elif disorientation_weight is not None:
+            idx_0 = ANGLE_TO_INDEX[0]
+            idx_90 = ANGLE_TO_INDEX[90]
+            for k in range(master_len - 1):
+                is_0 = self._master_angle_is(k, idx_0)
+                is_90_next = self._master_angle_is(k + 1, idx_90)
+                is_90 = self._master_angle_is(k, idx_90)
+                is_0_next = self._master_angle_is(k + 1, idx_0)
+
+                trans_0_90 = self.model.NewBoolVar(f"disor_0_90_k{k}")
+                self.model.Add(trans_0_90 <= is_0)
+                self.model.Add(trans_0_90 <= is_90_next)
+                self.model.Add(trans_0_90 >= is_0 + is_90_next - 1)
+
+                trans_90_0 = self.model.NewBoolVar(f"disor_90_0_k{k}")
+                self.model.Add(trans_90_0 <= is_90)
+                self.model.Add(trans_90_0 <= is_0_next)
+                self.model.Add(trans_90_0 >= is_90 + is_0_next - 1)
+
+                violation = self.model.NewBoolVar(f"disor_violation_k{k}")
+                self.model.Add(violation >= trans_0_90)
+                self.model.Add(violation >= trans_90_0)
+                self.model.Add(violation <= trans_0_90 + trans_90_0)
+                self._add_cost("disorientation", violation, int(disorientation_weight), f"master {k}-{k + 1}")
+
+        # Rule 3 (Coupling adjacency): ensure +45 paired with -45.
+        coupling_hard = rc.get("coupling_is_hard", False)
+        coupling_weight = rc.get("coupling_weight")
+        if coupling_hard:
+            neutral, pending = 0, 1
+            start_state = neutral
+            accept_states = [neutral]
+            transitions: List[Tuple[int, int, int]] = [
+                (neutral, DROP_VAL, neutral),
+                (neutral, ANGLE_TO_INDEX[45], pending),
+                (neutral, ANGLE_TO_INDEX[-45], neutral),
+                (neutral, ANGLE_TO_INDEX[0], neutral),
+                (neutral, ANGLE_TO_INDEX[90], neutral),
+                (pending, DROP_VAL, pending),
+                (pending, ANGLE_TO_INDEX[45], pending),
+                (pending, ANGLE_TO_INDEX[-45], neutral),
+            ]
+            for p_idx in range(self.data.num_panels):
+                self.model.AddAutomaton(
+                    self.ply_angle_in_panel[p_idx],
+                    start_state,
+                    accept_states,
+                    transitions,
+                )
+        elif coupling_weight is not None:
+            idx_45 = ANGLE_TO_INDEX[45]
+            idx_m45 = ANGLE_TO_INDEX[-45]
+            for k in range(master_len):
+                is_45 = self._master_angle_is(k, idx_45)
+                next_is_m45 = self._master_angle_is(k + 1, idx_m45) if k + 1 < master_len else self.model.NewConstant(0)
+
+                pair_ok = self.model.NewBoolVar(f"coupling_pair_k{k}")
+                self.model.Add(pair_ok <= is_45)
+                self.model.Add(pair_ok <= next_is_m45)
+                self.model.Add(pair_ok >= is_45 + next_is_m45 - 1)
+
+                widow = self.model.NewBoolVar(f"coupling_widow_k{k}")
+                self.model.Add(widow <= is_45)
+                self.model.Add(widow + pair_ok <= 1)
+                self.model.Add(widow >= is_45 - pair_ok)
+
+                self._add_cost("coupling", widow, int(coupling_weight), f"ply {k}")
+
+        self.performance_rules_added = True
+
     def add_drop_rules(self) -> None:
         """Enforce drop-off staggering: no adjacent drops at same panel step."""
         if not self.data.rules_config.get("drop_staggering_is_hard", True):
@@ -338,6 +484,9 @@ class SSTModelBuilder:
 
     def solve(self, time_limit: float = 60.0, num_workers: int = 8) -> Tuple[cp_model.CpSolver, List[List[str]]]:
         """Solve the CP-SAT model, validate, and print a summary."""
+        # Performance rules are appended here to make sure they are considered in the objective.
+        self.add_performance_rules()
+
         if self.cost_components:
             total_expr = cp_model.LinearExpr.Sum(
                 [int(comp["weight"]) * comp["var"] for comp in self.cost_components]  # type: ignore[index]
@@ -369,11 +518,14 @@ class SSTModelBuilder:
         balance_diffs = validator.check_balance()
         drop_ok, drop_viol = validator.check_drop_staggering(symmetry=self.symmetry_hard)
         tgt_ok, tgt_viol = validator.check_target_counts(self.data.target_counts)
+        dis_ok, dis_viol = validator.check_disorientation()
+        buckling_score_raw, buckling_norm = validator.check_buckling_score()
 
         # Determine which checks are mandatory.
         sym_required = bool(self.data.rules_config.get("symmetry_is_hard", False))
         grouping_required = bool(self.data.rules_config.get("grouping_is_hard", True))
         drop_required = bool(self.data.rules_config.get("drop_staggering_is_hard", True))
+        dis_required = bool(self.data.rules_config.get("disorientation_is_hard", False))
 
         # Cost breakdown
         bucket_totals: Dict[str, int] = {}
@@ -413,6 +565,14 @@ class SSTModelBuilder:
             f"  - Drop staggering: {'OK' if drop_ok else 'FAIL'} ({len(drop_viol)} issues)"
         )
         print(f"  - Balance deltas: {balance_diffs}")
+        if dis_required:
+            print(f"  - Disorientation: {'OK' if dis_ok else 'FAIL'} ({len(dis_viol)} issues)")
+        else:
+            print(f"  - Disorientation: {'(not enforced)'} result={'OK' if dis_ok else 'FAIL'}")
+        print(
+            f"  - Buckling score (higher is better): {buckling_score_raw} "
+            f"(norm={buckling_norm:.3f})"
+        )
 
         warnings: List[str] = []
         if sym_required and not sym_ok:
@@ -425,6 +585,8 @@ class SSTModelBuilder:
             warnings.append("Drop staggering violated")
         if not tgt_ok:
             warnings.append("Target counts violated")
+        if dis_required and not dis_ok:
+            warnings.append("Disorientation violated")
 
         if warnings:
             print("WARNING: Validator found issues in a solved model.")
@@ -498,6 +660,42 @@ class SSTValidator:
             count_m45 = sum(1 for v in row if v == "-45")
             diffs.append((p_idx, count_45 - count_m45))
         return diffs
+
+    def check_disorientation(self) -> Tuple[bool, List[Tuple[int, int, str, str]]]:
+        """Return False if any 0/90 or 90/0 adjacency exists in physical stacks (drops removed)."""
+        violations: List[Tuple[int, int, str, str]] = []
+        for p_idx, row in enumerate(self.grid):
+            effective = [v for v in row if v != "-"]
+            for idx in range(len(effective) - 1):
+                a, b = effective[idx], effective[idx + 1]
+                if (a == "0" and b == "90") or (a == "90" and b == "0"):
+                    violations.append((p_idx, idx, a, b))
+        return len(violations) == 0, violations
+
+    def check_buckling_score(self) -> Tuple[int, float]:
+        """Compute cubic-weighted buckling score and normalized fraction 0..1."""
+        if not self.grid or self.master_len == 0:
+            return 0, 0.0
+
+        def cubic_weight(idx: int) -> int:
+            mid = self.master_len / 2.0
+            if mid == 0:
+                return 0
+            dist = abs(idx - mid + 0.5) / mid
+            return int(1000 * (dist**3))
+
+        ref_row = max(self.grid, key=lambda r: sum(1 for v in r if v != "-"))
+        score = 0
+        for k in range(self.master_len):
+            if k >= len(ref_row):
+                continue
+            if ref_row[k] not in {"45", "-45"}:
+                continue
+            score += cubic_weight(k)
+
+        max_score = sum(cubic_weight(k) for k in range(self.master_len))
+        normalized = score / max_score if max_score > 0 else 0.0
+        return score, normalized
 
     def check_drop_staggering(self, symmetry: bool = True) -> Tuple[bool, List[Tuple[int, int]]]:
         violations: List[Tuple[int, int]] = []
