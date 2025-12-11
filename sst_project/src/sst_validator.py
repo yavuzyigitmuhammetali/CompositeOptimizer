@@ -1,6 +1,7 @@
 """Post-solve validator for SST solutions."""
 from __future__ import annotations
 
+from math import radians, sin
 from typing import Dict, List, Tuple
 
 from sst_engine import ANGLE_VALUES
@@ -116,6 +117,40 @@ class SSTValidator:
                     violations.append((p, k))
         return len(violations) == 0, violations
 
+    def check_widows(self, window_size: int = 3) -> Tuple[bool, List[Tuple[int, int]]]:
+        """Find +45 plies that do not encounter a -45 within the look-ahead window."""
+        widows: List[Tuple[int, int]] = []
+        for p_idx, row in enumerate(self.grid):
+            for k, val in enumerate(row):
+                if val != "45":
+                    continue
+                found = False
+                for offset in range(1, window_size + 1):
+                    idx = k + offset
+                    if idx < self.master_len and row[idx] == "-45":
+                        found = True
+                        break
+                if not found:
+                    widows.append((p_idx, k))
+        return len(widows) == 0, widows
+
+    def check_weighted_asymmetry(self) -> Tuple[int, List[Tuple[int, int, int, int]]]:
+        """Compute moment-weighted asymmetry score using distance^2 weighting."""
+        total = 0
+        details: List[Tuple[int, int, int, int]] = []
+        if self.master_len == 0:
+            return total, details
+        center = (self.master_len - 1) / 2.0
+        for p_idx, row in enumerate(self.grid):
+            for k in range(self.master_len // 2):
+                mirror = self.master_len - 1 - k
+                if row[k] == row[mirror]:
+                    continue
+                weight = int(round((abs(k - center)) ** 2))
+                total += weight
+                details.append((p_idx, k, mirror, weight))
+        return total, details
+
     def check_target_counts(self, targets: Dict[int, Dict[int, int]]) -> Tuple[bool, List[Tuple[int, int, int, int, int]]]:
         """Return mismatches as tuples (panel, angle, target, actual, diff)."""
         mismatches: List[Tuple[int, int, int, int, int]] = []
@@ -135,3 +170,60 @@ class SSTValidator:
                 if actual != target:
                     mismatches.append((p_idx, angle_deg, target, actual, actual - target))
         return len(mismatches) == 0, mismatches
+
+    def check_surface_block(self, size: int) -> Tuple[bool, List[Tuple[int, int]]]:
+        """Ensure the top/bottom surface block plies are never dropped."""
+        if size <= 0 or self.master_len == 0:
+            return True, []
+        size = min(size, self.master_len)
+        indices = list(range(size)) + list(range(max(0, self.master_len - size), self.master_len))
+        seen: set[int] = set()
+        ordered_indices: List[int] = []
+        for idx in indices:
+            if idx in seen:
+                continue
+            seen.add(idx)
+            ordered_indices.append(idx)
+
+        violations: List[Tuple[int, int]] = []
+        for p_idx, row in enumerate(self.grid):
+            for idx in ordered_indices:
+                if row[idx] == "-":
+                    violations.append((p_idx, idx))
+        return len(violations) == 0, violations
+
+    def check_drop_balance(
+        self, tolerance: float = 1e-6
+    ) -> Tuple[bool, List[float], List[List[Tuple[int, int, int, float]]]]:
+        """Compute dipole imbalance moments for drops across each panel transition."""
+        if self.num_panels < 2 or self.master_len == 0:
+            return True, [], []
+
+        moments: List[float] = []
+        details: List[List[Tuple[int, int, int, float]]] = []
+
+        for t_idx in range(self.num_panels - 1):
+            moment = 0.0
+            t_details: List[Tuple[int, int, int, float]] = []
+            for k in range(self.master_len):
+                top_val = self.grid[t_idx][k]
+                bottom_val = self.grid[t_idx + 1][k]
+                if top_val == "-" or bottom_val != "-":
+                    continue
+                try:
+                    angle = int(top_val)
+                except ValueError:
+                    continue
+                if angle not in (45, -45, 0, 90):
+                    continue
+                dist2 = 2 * k - (self.master_len - 1)
+                contribution = sin(radians(angle)) * dist2
+                # Only +/-45 contribute; others add zero.
+                if abs(angle) == 45:
+                    moment += contribution
+                    t_details.append((t_idx, k, angle, contribution))
+            moments.append(moment)
+            details.append(t_details)
+
+        ok = all(abs(m) <= tolerance for m in moments) if moments else True
+        return ok, moments, details

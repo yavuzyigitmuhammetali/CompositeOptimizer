@@ -8,7 +8,7 @@ Usage highlights:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from math import ceil
+from math import ceil, radians, sin
 from typing import Dict, List, Optional, Tuple
 
 from ortools.sat.python import cp_model
@@ -29,18 +29,23 @@ class SSTInputData:
         target_counts: {panel_idx: {angle_deg: count}} exact counts per panel (hard/soft configurable).
         rules_config: dict of rule toggles/weights, e.g.:
             symmetry_is_hard: bool
+            symmetry_weight: int
             balance_is_hard: bool, balance_weight: int
             grouping_is_hard: bool, grouping_limit: int, grouping_weight: int
             orientation_is_hard: bool, orientation_weight: int
             external_is_hard: bool, external_weight: int
-            distribution_is_hard: bool, distribution_d_max: int
+            distribution_is_hard: bool, distribution_d_max: int, distribution_weight: int
             targets_are_hard: bool, targets_weight: int
             drop_staggering_is_hard: bool
             buckling_priority: float, lateral_bending_priority: float
             disorientation_is_hard: bool, disorientation_weight: int
             coupling_is_hard: bool, coupling_weight: int
             covering_is_hard: bool, covering_weight: int
+            surface_block_size: int, surface_block_pair_weight: int
             drop_min_spacing: int
+            coupling_window_size: int
+            dynamic_weighting: bool
+            drop_balance_weight: int
     """
 
     panel_thicknesses: List[int]
@@ -72,24 +77,65 @@ class SSTModelBuilder:
         self.symmetry_hard: bool = False
         self.total_cost_expr: Optional[cp_model.LinearExpr] = None
         self.performance_rules_added: bool = False
+        self.assumption_vars: List[cp_model.BoolVar] = []
+        self.assumption_labels: Dict[int, str] = {}
+        self.symmetry_assumption: Optional[cp_model.BoolVar] = None
+        self.balance_assumptions: List[cp_model.BoolVar] = []
+        self.target_assumptions: List[cp_model.BoolVar] = []
+        self.user_assumptions: List[cp_model.BoolVar] = []
 
-    def _add_cost(self, category: str, var: cp_model.IntVar, weight: int, info: str) -> None:
-        self.cost_components.append({"category": category, "var": var, "weight": weight, "info": info})
+    def _register_assumption(self, name: str, label: Optional[str] = None) -> cp_model.BoolVar:
+        """Create and track an assumption literal that is enforced by default."""
+        var = self.model.NewBoolVar(name)
+        self.model.AddAssumption(var)
+        self.assumption_vars.append(var)
+        self.assumption_labels[var.Index()] = label or name
+        return var
+
+    def _apply_dynamic_weight(self, weight: int | float, panel_idx: Optional[int]) -> int:
+        if panel_idx is None or not self.data.rules_config.get("dynamic_weighting", False):
+            return int(weight)
+        max_t = max(self.data.panel_thicknesses) if self.data.panel_thicknesses else 1
+        panel_t = self.data.panel_thicknesses[panel_idx]
+        if panel_t <= 0:
+            return int(weight)
+        scale = (max_t / panel_t) ** 3
+        scaled = int(round(float(weight) * scale))
+        return max(scaled, 0) if weight >= 0 else min(scaled, 0)
+
+    def _add_cost(
+        self,
+        category: str,
+        var: cp_model.IntVar | cp_model.BoolVar,
+        weight: int | float,
+        info: str,
+        panel_idx: Optional[int] = None,
+    ) -> None:
+        scaled_weight = self._apply_dynamic_weight(weight, panel_idx)
+        self.cost_components.append(
+            {"category": category, "var": var, "weight": scaled_weight, "info": info, "panel": panel_idx}
+        )
 
     def create_variables(self) -> None:
         """Create master sequence, activation grid, and mapped ply angles."""
         master_len = self.data.master_length
         self.symmetry_hard = bool(self.data.rules_config.get("symmetry_is_hard", False))
+        self.symmetry_assumption = (
+            self._register_assumption("rule_symmetry", "Symmetry Rule") if self.symmetry_hard else None
+        )
 
         # Master sequence with optional hard symmetry aliasing.
         self.master_angles = [None] * master_len  # type: ignore[list-item]
         for k in range(master_len):
-            mirror = master_len - 1 - k
-            if self.symmetry_hard and k > mirror:
-                self.master_angles[k] = self.master_angles[mirror]
-                continue
             var = self.model.NewIntVar(0, len(ANGLE_VALUES) - 1, f"master_angle_{k}")
             self.master_angles[k] = var
+
+        if self.symmetry_assumption is not None:
+            for k in range(master_len // 2):
+                mirror = master_len - 1 - k
+                self.model.Add(self.master_angles[k] == self.master_angles[mirror]).OnlyEnforceIf(
+                    self.symmetry_assumption
+                )
 
         # Activation grid and per-panel ply angles.
         self.is_active = []
@@ -121,11 +167,13 @@ class SSTModelBuilder:
         num_panels = self.data.num_panels
 
         # Symmetric drop rule: activation must mirror about the mid-plane.
-        if self.symmetry_hard:
+        if self.symmetry_assumption is not None:
             for p in range(num_panels):
                 for k in range(master_len // 2):
                     mirror = master_len - 1 - k
-                    self.model.Add(self.is_active[p][k] == self.is_active[p][mirror])
+                    self.model.Add(self.is_active[p][k] == self.is_active[p][mirror]).OnlyEnforceIf(
+                        self.symmetry_assumption
+                    )
 
         for k in range(master_len):
             for p in range(num_panels - 1):
@@ -140,8 +188,12 @@ class SSTModelBuilder:
                 raise ValueError(f"Angle {angle_deg} is not supported.")
 
             angle_idx = ANGLE_TO_INDEX[angle_deg]
-            self.model.Add(self.is_active[panel_idx][ply_idx] == 1)
-            self.model.Add(self.ply_angle_in_panel[panel_idx][ply_idx] == angle_idx)
+            lock_assumption = self._register_assumption(
+                f"user_lock_p{panel_idx}_k{ply_idx}", f"User Lock @ ({panel_idx},{ply_idx})"
+            )
+            self.user_assumptions.append(lock_assumption)
+            self.model.Add(self.is_active[panel_idx][ply_idx] == 1).OnlyEnforceIf(lock_assumption)
+            self.model.Add(self.ply_angle_in_panel[panel_idx][ply_idx] == angle_idx).OnlyEnforceIf(lock_assumption)
 
     def _angle_is(self, panel: int, ply: int, angle_idx: int) -> cp_model.BoolVar:
         key = (panel, ply, angle_idx)
@@ -184,22 +236,73 @@ class SSTModelBuilder:
                 elif orientation_weight is not None:
                     deficit = self.model.NewIntVar(0, master_len, f"orient_deficit_p{p_idx}_a{angle_idx}")
                     self.model.Add(count + deficit >= min_target)
-                    self._add_cost("orientation", deficit, int(orientation_weight), f"panel {p_idx} angle {angle_idx}")
+                    self._add_cost(
+                        "orientation",
+                        deficit,
+                        int(orientation_weight),
+                        f"panel {p_idx} angle {angle_idx}",
+                        panel_idx=p_idx,
+                    )
 
         # Rule 2: Balance (45 vs -45).
         balance_hard = rc.get("balance_is_hard", False)
         balance_weight = rc.get("balance_weight")
+        pos_flags: List[cp_model.BoolVar] = []
+        neg_flags: List[cp_model.BoolVar] = []
+        unbalanced_flags: List[cp_model.BoolVar] = []
+        balance_assumptions: List[cp_model.BoolVar] = []
         for p_idx in range(self.data.num_panels):
+            bal_lit = self._register_assumption(f"rule_balance_p{p_idx}", f"Balance Rule (panel {p_idx})")
+            self.balance_assumptions.append(bal_lit)
+            balance_assumptions.append(bal_lit)
+
             count_45 = sum(self._angle_is(p_idx, k, ANGLE_TO_INDEX[45]) for k in range(master_len))
             count_m45 = sum(self._angle_is(p_idx, k, ANGLE_TO_INDEX[-45]) for k in range(master_len))
+            delta = self.model.NewIntVar(-master_len, master_len, f"balance_delta_p{p_idx}")
+            abs_delta = self.model.NewIntVar(0, master_len, f"balance_abs_p{p_idx}")
+            self.model.Add(delta == count_45 - count_m45)
+            self.model.AddAbsEquality(abs_delta, delta)
+
+            pos = self.model.NewBoolVar(f"balance_pos_p{p_idx}")
+            neg = self.model.NewBoolVar(f"balance_neg_p{p_idx}")
+            self.model.Add(delta >= 1).OnlyEnforceIf(pos)
+            self.model.Add(delta <= 0).OnlyEnforceIf(pos.Not())
+            self.model.Add(delta <= -1).OnlyEnforceIf(neg)
+            self.model.Add(delta >= 0).OnlyEnforceIf(neg.Not())
+            self.model.Add(pos + neg <= 1)
+            pos_flags.append(pos)
+            neg_flags.append(neg)
+
+            unbalanced = self.model.NewBoolVar(f"is_unbalanced_p{p_idx}")
+            self.model.Add(abs_delta >= 1).OnlyEnforceIf(unbalanced)
+            self.model.Add(abs_delta <= 0).OnlyEnforceIf(unbalanced.Not())
+            unbalanced_flags.append(unbalanced)
+
             if balance_hard:
-                self.model.Add(count_45 == count_m45)
-            elif balance_weight is not None:
-                delta = self.model.NewIntVar(-master_len, master_len, f"balance_delta_p{p_idx}")
-                abs_delta = self.model.NewIntVar(0, master_len, f"balance_abs_p{p_idx}")
-                self.model.Add(delta == count_45 - count_m45)
-                self.model.AddAbsEquality(abs_delta, delta)
-                self._add_cost("balance", abs_delta, int(balance_weight), f"panel {p_idx}")
+                cons = self.model.Add(delta == 0)
+                cons.OnlyEnforceIf(bal_lit)
+            else:
+                cons = self.model.Add(abs_delta <= 2)
+                cons.OnlyEnforceIf(bal_lit)
+                if balance_weight is not None:
+                    self._add_cost(
+                        "balance",
+                        abs_delta,
+                        int(balance_weight),
+                        f"panel {p_idx}",
+                        panel_idx=p_idx,
+                    )
+
+        if not balance_hard and self.data.num_panels > 1:
+            for p_idx in range(self.data.num_panels - 1):
+                # Immediate rectification: balance next panel or flip sign.
+                lit = balance_assumptions[p_idx]
+                self.model.AddBoolOr(
+                    [neg_flags[p_idx + 1], unbalanced_flags[p_idx + 1].Not()]
+                ).OnlyEnforceIf([pos_flags[p_idx], lit])
+                self.model.AddBoolOr(
+                    [pos_flags[p_idx + 1], unbalanced_flags[p_idx + 1].Not()]
+                ).OnlyEnforceIf([neg_flags[p_idx], lit])
 
         # Rule 6: Grouping (contiguity).
         grouping_limit = rc.get("grouping_limit", 3)
@@ -261,7 +364,13 @@ class SSTModelBuilder:
                             exceed = self.model.NewIntVar(0, window, f"group_exceed_p{p_idx}_s{start}_a{angle_idx}")
                             self.model.Add(count - grouping_limit <= exceed)
                             self.model.Add(exceed >= 0)
-                            self._add_cost("grouping", exceed, int(grouping_weight), f"panel {p_idx} window {start} angle {angle_idx}")
+                            self._add_cost(
+                                "grouping",
+                                exceed,
+                                int(grouping_weight),
+                                f"panel {p_idx} window {start} angle {angle_idx}",
+                                panel_idx=p_idx,
+                            )
 
         # Target counts per panel (exact targets).
         targets_are_hard = rc.get("targets_are_hard", True)
@@ -274,14 +383,28 @@ class SSTModelBuilder:
                     raise ValueError(f"Angle {angle_deg} is not supported in target counts.")
                 angle_idx = ANGLE_TO_INDEX[angle_deg]
                 count = sum(self._angle_is(p_idx, k, angle_idx) for k in range(master_len))
+                target_assumption: Optional[cp_model.BoolVar] = None
                 if targets_are_hard:
-                    self.model.Add(count == target)
+                    target_assumption = self._register_assumption(
+                        f"rule_target_p{p_idx}_a{angle_deg}", f"Target Rule (panel {p_idx}, angle {angle_deg})"
+                    )
+                    self.target_assumptions.append(target_assumption)
+                if targets_are_hard:
+                    cons = self.model.Add(count == target)
+                    if target_assumption is not None:
+                        cons.OnlyEnforceIf(target_assumption)
                 elif targets_weight is not None:
                     delta = self.model.NewIntVar(-master_len, master_len, f"target_delta_p{p_idx}_a{angle_idx}")
                     abs_delta = self.model.NewIntVar(0, master_len, f"target_abs_p{p_idx}_a{angle_idx}")
                     self.model.Add(delta == count - target)
                     self.model.AddAbsEquality(abs_delta, delta)
-                    self._add_cost("targets", abs_delta, int(targets_weight), f"panel {p_idx} angle {angle_deg}")
+                    self._add_cost(
+                        "targets",
+                        abs_delta,
+                        int(targets_weight),
+                        f"panel {p_idx} angle {angle_deg}",
+                        panel_idx=p_idx,
+                    )
 
     def add_advanced_rules(self) -> None:
         """Add External plies (Rule 4) and Distribution (Rule 5)."""
@@ -305,14 +428,42 @@ class SSTModelBuilder:
 
         # Rule 5: Distribution (homogeneity) on master sequence.
         distribution_hard = rc.get("distribution_is_hard", False)
+        distribution_weight = rc.get("distribution_weight")
         d_max = rc.get("distribution_d_max")
         if distribution_hard and d_max and d_max > 0 and d_max <= master_len:
             window = int(d_max)
-            for angle_idx in range(len(ANGLE_VALUES)):
+            for start in range(0, master_len - window + 1):
+                indices = range(start, start + window)
+                for angle_idx in range(len(ANGLE_VALUES)):
+                    count = sum(self._master_angle_is(k, angle_idx) for k in indices)
+                    # Prevent a window from being fully occupied by a single angle.
+                    self.model.Add(count <= window - 1)
+        elif (
+            not distribution_hard
+            and distribution_weight is not None
+            and d_max
+            and d_max > 1
+            and d_max <= master_len
+        ):
+            window = int(d_max)
+            weight = int(distribution_weight)
+            if weight != 0:
+                # Scale by thinnest panel when dynamic weighting is enabled.
+                panel_for_scale = self.data.num_panels - 1 if self.data.num_panels > 0 else None
                 for start in range(0, master_len - window + 1):
                     indices = range(start, start + window)
-                    count = sum(self._master_angle_is(k, angle_idx) for k in indices)
-                    self.model.Add(count >= 1)
+                    for angle_idx, angle_deg in enumerate(ANGLE_VALUES):
+                        count = self.model.NewIntVar(0, window, f"dist_count_s{start}_a{angle_idx}")
+                        self.model.Add(count == sum(self._master_angle_is(k, angle_idx) for k in indices))
+                        quad = self.model.NewIntVar(0, window * window, f"dist_quad_s{start}_a{angle_idx}")
+                        self.model.AddMultiplicationEquality(quad, [count, count])
+                        self._add_cost(
+                            "distribution",
+                            quad,
+                            weight,
+                            f"window {start}-{start + window - 1} angle {angle_deg}",
+                            panel_idx=panel_for_scale,
+                        )
 
     def add_performance_rules(self) -> None:
         """Add buckling, lateral bending, disorientation, and coupling rules."""
@@ -325,6 +476,7 @@ class SSTModelBuilder:
             self.performance_rules_added = True
             return
 
+        thin_panel_idx: Optional[int] = self.data.num_panels - 1 if self.data.num_panels > 0 else None
         mid = master_len / 2.0
 
         def cubic_weight(idx: int) -> int:
@@ -332,6 +484,20 @@ class SSTModelBuilder:
                 return 0
             dist = abs(idx - mid + 0.5) / mid
             return int(1000 * (dist**3))
+
+        # Soft symmetry (moment-weighted asymmetry penalty).
+        symmetry_weight = rc.get("symmetry_weight")
+        if not self.symmetry_hard and symmetry_weight:
+            center = (master_len - 1) / 2.0
+            for k in range(master_len // 2):
+                mirror = master_len - 1 - k
+                diff = self.model.NewBoolVar(f"asym_diff_k{k}")
+                self.model.Add(self.master_angles[k] != self.master_angles[mirror]).OnlyEnforceIf(diff)
+                self.model.Add(self.master_angles[k] == self.master_angles[mirror]).OnlyEnforceIf(diff.Not())
+                dist_sq = (abs(k - center)) ** 2
+                weight = int(round(float(symmetry_weight) * dist_sq))
+                if weight != 0:
+                    self._add_cost("soft_symmetry", diff, weight, f"ply {k} vs {mirror}")
 
         # Rule 7: Buckling performance (reward +/-45 near surfaces).
         buckling_priority = rc.get("buckling_priority", 0.0)
@@ -343,8 +509,8 @@ class SSTModelBuilder:
                     continue
                 is_45 = self._master_angle_is(k, ANGLE_TO_INDEX[45])
                 is_m45 = self._master_angle_is(k, ANGLE_TO_INDEX[-45])
-                self._add_cost("buckling", is_45, -scaled, f"ply {k} +45")
-                self._add_cost("buckling", is_m45, -scaled, f"ply {k} -45")
+                self._add_cost("buckling", is_45, -scaled, f"ply {k} +45", panel_idx=thin_panel_idx)
+                self._add_cost("buckling", is_m45, -scaled, f"ply {k} -45", panel_idx=thin_panel_idx)
 
         # Rule 8: Lateral bending performance (reward 90 near surfaces).
         lateral_priority = rc.get("lateral_bending_priority", 0.0)
@@ -355,30 +521,41 @@ class SSTModelBuilder:
                 if scaled == 0:
                     continue
                 is_90 = self._master_angle_is(k, ANGLE_TO_INDEX[90])
-                self._add_cost("lateral_bending", is_90, -scaled, f"ply {k} 90deg")
+                self._add_cost("lateral_bending", is_90, -scaled, f"ply {k} 90deg", panel_idx=thin_panel_idx)
 
         # Rule 4 (Disorientation): forbid 0/90 adjacency.
         disorientation_hard = rc.get("disorientation_is_hard", False)
         disorientation_weight = rc.get("disorientation_weight")
         if disorientation_hard:
-            neutral, last_0, last_90 = 0, 1, 2
+            neutral, last_0, last_90, error_state = 0, 1, 2, 3
             start_state = neutral
             accept_states = [neutral, last_0, last_90]
-            transitions: List[Tuple[int, int, int]] = [
-                (neutral, DROP_VAL, neutral),
-                (neutral, ANGLE_TO_INDEX[0], last_0),
-                (neutral, ANGLE_TO_INDEX[90], last_90),
-                (neutral, ANGLE_TO_INDEX[45], neutral),
-                (neutral, ANGLE_TO_INDEX[-45], neutral),
-                (last_0, DROP_VAL, last_0),
-                (last_0, ANGLE_TO_INDEX[0], last_0),
-                (last_0, ANGLE_TO_INDEX[45], neutral),
-                (last_0, ANGLE_TO_INDEX[-45], neutral),
-                (last_90, DROP_VAL, last_90),
-                (last_90, ANGLE_TO_INDEX[90], last_90),
-                (last_90, ANGLE_TO_INDEX[45], neutral),
-                (last_90, ANGLE_TO_INDEX[-45], neutral),
-            ]
+            transitions: List[Tuple[int, int, int]] = []
+
+            def add_all(symbols: List[int], src: int, dst: int) -> None:
+                for s in symbols:
+                    transitions.append((src, s, dst))
+
+            symbols_all = [DROP_VAL, ANGLE_TO_INDEX[0], ANGLE_TO_INDEX[90], ANGLE_TO_INDEX[45], ANGLE_TO_INDEX[-45]]
+
+            # Neutral transitions: track last 0/90, ignore others.
+            add_all([DROP_VAL, ANGLE_TO_INDEX[45], ANGLE_TO_INDEX[-45]], neutral, neutral)
+            transitions.append((neutral, ANGLE_TO_INDEX[0], last_0))
+            transitions.append((neutral, ANGLE_TO_INDEX[90], last_90))
+
+            # From last_0: 90 is forbidden -> error. Others reset/track.
+            transitions.append((last_0, ANGLE_TO_INDEX[90], error_state))
+            add_all([DROP_VAL, ANGLE_TO_INDEX[0]], last_0, last_0)
+            add_all([ANGLE_TO_INDEX[45], ANGLE_TO_INDEX[-45]], last_0, neutral)
+
+            # From last_90: 0 is forbidden -> error. Others reset/track.
+            transitions.append((last_90, ANGLE_TO_INDEX[0], error_state))
+            add_all([DROP_VAL, ANGLE_TO_INDEX[90]], last_90, last_90)
+            add_all([ANGLE_TO_INDEX[45], ANGLE_TO_INDEX[-45]], last_90, neutral)
+
+            # Error state self-loop on everything.
+            add_all(symbols_all, error_state, error_state)
+
             for p_idx in range(self.data.num_panels):
                 self.model.AddAutomaton(
                     self.ply_angle_in_panel[p_idx],
@@ -411,23 +588,57 @@ class SSTModelBuilder:
                 self.model.Add(violation <= trans_0_90 + trans_90_0)
                 self._add_cost("disorientation", violation, int(disorientation_weight), f"master {k}-{k + 1}")
 
-        # Rule 3 (Coupling adjacency): ensure +45 paired with -45.
+        self.add_coupling_rules()
+
+        self.performance_rules_added = True
+
+    def add_coupling_rules(self) -> None:
+        """Enforce widow prevention with hard automaton + soft proximity cost."""
+        rc = self.data.rules_config
+        master_len = self.data.master_length
+        if master_len == 0:
+            return
+
         coupling_hard = rc.get("coupling_is_hard", False)
         coupling_weight = rc.get("coupling_weight")
+        window = int(rc.get("coupling_window_size", 3) or 3)
+        window = max(1, window)
+
+        idx_45 = ANGLE_TO_INDEX[45]
+        idx_m45 = ANGLE_TO_INDEX[-45]
+
         if coupling_hard:
-            neutral, pending = 0, 1
+            # Automaton: after a +45, any non -45 consumes budget; exceed window => reject.
+            neutral = 0
+            pending_start = 1
+            pending_end = pending_start + window - 1
+            error_state = pending_end + 1
             start_state = neutral
             accept_states = [neutral]
-            transitions: List[Tuple[int, int, int]] = [
-                (neutral, DROP_VAL, neutral),
-                (neutral, ANGLE_TO_INDEX[45], pending),
-                (neutral, ANGLE_TO_INDEX[-45], neutral),
-                (neutral, ANGLE_TO_INDEX[0], neutral),
-                (neutral, ANGLE_TO_INDEX[90], neutral),
-                (pending, DROP_VAL, pending),
-                (pending, ANGLE_TO_INDEX[45], pending),
-                (pending, ANGLE_TO_INDEX[-45], neutral),
-            ]
+            transitions: List[Tuple[int, int, int]] = []
+
+            symbols = [DROP_VAL, idx_45, idx_m45, ANGLE_TO_INDEX[0], ANGLE_TO_INDEX[90]]
+
+            # Neutral transitions.
+            for sym in symbols:
+                if sym == idx_45:
+                    transitions.append((neutral, sym, pending_start))
+                else:
+                    transitions.append((neutral, sym, neutral))
+
+            # Pending states pending_start..pending_end: -45 resolves, others advance.
+            for pending in range(pending_start, pending_end + 1):
+                next_state = pending + 1 if pending < pending_end else error_state
+                for sym in symbols:
+                    if sym == idx_m45:
+                        transitions.append((pending, sym, neutral))
+                    else:
+                        transitions.append((pending, sym, next_state))
+
+            # Error self-loops.
+            for sym in symbols:
+                transitions.append((error_state, sym, error_state))
+
             for p_idx in range(self.data.num_panels):
                 self.model.AddAutomaton(
                     self.ply_angle_in_panel[p_idx],
@@ -435,43 +646,58 @@ class SSTModelBuilder:
                     accept_states,
                     transitions,
                 )
-        elif coupling_weight is not None:
-            idx_45 = ANGLE_TO_INDEX[45]
-            idx_m45 = ANGLE_TO_INDEX[-45]
+
+        if coupling_weight is not None:
             for k in range(master_len):
-                is_45 = self._master_angle_is(k, idx_45)
-                next_is_m45 = self._master_angle_is(k + 1, idx_m45) if k + 1 < master_len else self.model.NewConstant(0)
+                is_plus = self._master_angle_is(k, idx_45)
+                distance_choices: List[Tuple[int, cp_model.BoolVar]] = []
 
-                pair_ok = self.model.NewBoolVar(f"coupling_pair_k{k}")
-                self.model.Add(pair_ok <= is_45)
-                self.model.Add(pair_ok <= next_is_m45)
-                self.model.Add(pair_ok >= is_45 + next_is_m45 - 1)
+                for d in range(1, master_len):
+                    neighbors: List[cp_model.BoolVar] = []
+                    if k + d < master_len:
+                        neighbors.append(self._master_angle_is(k + d, idx_m45))
+                    if k - d >= 0:
+                        neighbors.append(self._master_angle_is(k - d, idx_m45))
+                    if not neighbors:
+                        continue
 
-                widow = self.model.NewBoolVar(f"coupling_widow_k{k}")
-                self.model.Add(widow <= is_45)
-                self.model.Add(widow + pair_ok <= 1)
-                self.model.Add(widow >= is_45 - pair_ok)
+                    has_neighbor = self.model.NewBoolVar(f"master_has_m45_k{k}_d{d}")
+                    for cand in neighbors:
+                        self.model.Add(has_neighbor >= cand)
+                    self.model.Add(has_neighbor <= sum(neighbors))
 
-                self._add_cost("coupling", widow, int(coupling_weight), f"ply {k}")
+                    choice = self.model.NewBoolVar(f"master_pair_choice_k{k}_d{d}")
+                    self.model.Add(choice <= is_plus)
+                    self.model.Add(choice <= has_neighbor)
+                    self.model.Add(choice >= is_plus + has_neighbor - 1)
+                    distance_choices.append((d, choice))
 
-        self.performance_rules_added = True
+                widow = self.model.NewBoolVar(f"master_widow_k{k}")
+                if distance_choices:
+                    self.model.Add(sum(choice for _, choice in distance_choices) + widow == is_plus)
+                else:
+                    self.model.Add(widow == is_plus)
 
-    def add_drop_rules(self) -> None:
-        """Enforce drop-off staggering: no adjacent drops at same panel step."""
-        if not self.data.rules_config.get("drop_staggering_is_hard", True):
+                for d, choice in distance_choices:
+                    weight = int(coupling_weight) * (d**2)
+                    if weight != 0:
+                        self._add_cost("coupling", choice, weight, f"master ply {k} dist {d}")
+
+                widow_penalty = int(coupling_weight) * (master_len**2)
+                if widow_penalty != 0:
+                    self._add_cost("coupling", widow, widow_penalty, f"master ply {k} widow")
+
+    def _ensure_drop_flags(self) -> None:
+        """Create drop flag grid capturing drops between successive panels."""
+        if self.drop_flags:
             return
-
         master_len = self.data.master_length
         num_panels = self.data.num_panels
-        if num_panels < 2 or master_len < 2:
+        if num_panels < 2 or master_len == 0:
             return
 
-        min_spacing = int(self.data.rules_config.get("drop_min_spacing", 1))
-        window = min_spacing + 1
-
-        self.drop_flags = []
         for p in range(num_panels - 1):
-            row = []
+            row: List[cp_model.BoolVar] = []
             for k in range(master_len):
                 drop = self.model.NewBoolVar(f"drop_p{p}_k{k}")
                 self.model.Add(drop <= self.is_active[p][k])
@@ -480,26 +706,147 @@ class SSTModelBuilder:
                 row.append(drop)
             self.drop_flags.append(row)
 
+    def add_drop_rules(self) -> None:
+        """Enforce drop-off staggering: no adjacent drops at same panel step."""
+        master_len = self.data.master_length
+        num_panels = self.data.num_panels
+        if num_panels < 2 or master_len < 2:
+            return
+
+        self._ensure_drop_flags()
+
+        if not self.data.rules_config.get("drop_staggering_is_hard", True):
+            self.add_drop_balance_rules()
+            return
+
+        min_spacing = int(self.data.rules_config.get("drop_min_spacing", 1))
+        window = min_spacing + 1
+        if master_len % 2 == 0:
+            central_indices = {master_len // 2 - 1, master_len // 2}
+        else:
+            central_indices = {master_len // 2}
+
         for p in range(num_panels - 1):
             for start in range(0, master_len - window + 1):
-                window_vars = [self.drop_flags[p][idx] for idx in range(start, start + window)]
-                self.model.Add(sum(window_vars) <= 1)
+                indices = list(range(start, start + window))
+                window_vars = [self.drop_flags[p][idx] for idx in indices]
+                # Slide rule: central ply/pair drops do not count toward staggering.
+                effective_vars = [var for idx, var in zip(indices, window_vars) if idx not in central_indices]
+                if effective_vars:
+                    self.model.Add(sum(effective_vars) <= 1)
+
+        self.add_drop_balance_rules()
+
+    def add_drop_balance_rules(self) -> None:
+        """Minimize dipole moment of imbalance created by dropped plies."""
+        master_len = self.data.master_length
+        if master_len == 0:
+            return
+        if not self.drop_flags:
+            self._ensure_drop_flags()
+        if not self.drop_flags:
+            return
+
+        weight = self.data.rules_config.get("drop_balance_weight", 0)
+        sin_scale = 1000
+        sin_45 = sin(radians(45.0))
+        coeff = int(round(sin_45 * sin_scale))
+        max_dist = master_len - 1
+        max_per_ply = coeff * max_dist
+        max_moment = max_per_ply * master_len if max_per_ply > 0 else master_len
+
+        for t_idx, drops in enumerate(self.drop_flags):
+            terms: List[cp_model.LinearExpr] = []
+            for k in range(master_len):
+                drop = drops[k]
+                dist2 = 2 * k - (master_len - 1)  # signed distance *2 keeps integers
+                if dist2 == 0:
+                    continue
+
+                is_plus = self._master_angle_is(k, ANGLE_TO_INDEX[45])
+                is_minus = self._master_angle_is(k, ANGLE_TO_INDEX[-45])
+
+                drop_plus = self.model.NewBoolVar(f"drop_plus45_t{t_idx}_k{k}")
+                self.model.Add(drop_plus <= drop)
+                self.model.Add(drop_plus <= is_plus)
+                self.model.Add(drop_plus >= drop + is_plus - 1)
+
+                drop_minus = self.model.NewBoolVar(f"drop_minus45_t{t_idx}_k{k}")
+                self.model.Add(drop_minus <= drop)
+                self.model.Add(drop_minus <= is_minus)
+                self.model.Add(drop_minus >= drop + is_minus - 1)
+
+                terms.append(drop_plus * (coeff * dist2))
+                terms.append(drop_minus * (-coeff * dist2))
+
+            if not terms:
+                continue
+
+            moment = self.model.NewIntVar(-max_moment, max_moment, f"drop_moment_t{t_idx}")
+            self.model.Add(moment == sum(terms))
+            abs_moment = self.model.NewIntVar(0, max_moment, f"drop_moment_abs_t{t_idx}")
+            self.model.AddAbsEquality(abs_moment, moment)
+            if weight:
+                panel_for_scale = min(t_idx + 1, self.data.num_panels - 1)
+                self._add_cost(
+                    "drop_balance",
+                    abs_moment,
+                    int(weight),
+                    f"transition {t_idx}",
+                    panel_idx=panel_for_scale,
+                )
 
     def add_covering_ply_rule(self) -> None:
         """Ensure outermost ply exists in all panels (Rule 9: Covering Ply)."""
         rc = self.data.rules_config
         hard = rc.get("covering_is_hard", True)
         weight = rc.get("covering_weight")
+        block_size = int(rc.get("surface_block_size", 1) or 1)
         if self.data.master_length == 0:
             return
+        master_len = self.data.master_length
+
+        if block_size < 0:
+            block_size = 0
+        block_size = min(block_size, master_len)
+        block_indices = list(range(block_size)) + list(range(max(0, master_len - block_size), master_len))
+        # Remove duplicates while preserving order.
+        unique_indices: List[int] = []
+        seen: set[int] = set()
+        for idx in block_indices:
+            if idx in seen:
+                continue
+            seen.add(idx)
+            unique_indices.append(idx)
+        block_indices = unique_indices
 
         for p in range(self.data.num_panels):
-            if hard:
-                self.model.Add(self.is_active[p][0] == 1)
-            elif weight is not None:
-                viol = self.model.NewBoolVar(f"covering_violation_p{p}")
-                self.model.Add(self.is_active[p][0] + viol == 1)
-                self._add_cost("covering", viol, int(weight), f"panel {p} covering ply")
+            for idx in block_indices:
+                if hard:
+                    self.model.Add(self.is_active[p][idx] == 1)
+                elif weight is not None:
+                    viol = self.model.NewBoolVar(f"covering_violation_p{p}_k{idx}")
+                    self.model.Add(self.is_active[p][idx] + viol == 1)
+                    self._add_cost("covering", viol, int(weight), f"panel {p} surface block ply {idx}", panel_idx=p)
+
+        # Internal pairing for the surface block under hard symmetry.
+        if self.symmetry_assumption is not None and block_size > 1:
+            plus_count = sum(self._master_angle_is(k, ANGLE_TO_INDEX[45]) for k in range(block_size))
+            minus_count = sum(self._master_angle_is(k, ANGLE_TO_INDEX[-45]) for k in range(block_size))
+            delta = self.model.NewIntVar(-block_size, block_size, "surface_block_balance_delta")
+            abs_delta = self.model.NewIntVar(0, block_size, "surface_block_balance_abs")
+            self.model.Add(delta == plus_count - minus_count)
+            self.model.AddAbsEquality(abs_delta, delta)
+            self.model.Add(delta == 0).OnlyEnforceIf(self.symmetry_assumption)
+            pair_weight = rc.get("surface_block_pair_weight", rc.get("balance_weight", 0))
+            if pair_weight:
+                self._add_cost(
+                    "surface_block_pairing",
+                    abs_delta,
+                    int(pair_weight),
+                    "surface block pairing",
+                    panel_idx=0,
+                )
 
     def solve(self, time_limit: float = 60.0, num_workers: int = 8) -> Tuple[cp_model.CpSolver, List[List[str]]]:
         """Solve the CP-SAT model, validate, and print a summary."""
@@ -521,6 +868,19 @@ class SSTModelBuilder:
         status = solver.Solve(self.model)
         self.last_status = status
         status_name = solver.StatusName(status)
+        if status == cp_model.INFEASIBLE and self.assumption_vars:
+            core = solver.SufficientAssumptionsForInfeasibility()
+            if core:
+                labels: List[str] = []
+                for lit in core:
+                    idx = lit.Index() if hasattr(lit, "Index") else int(lit)
+                    name = lit.Name() if hasattr(lit, "Name") else str(lit)
+                    labels.append(self.assumption_labels.get(idx, name))
+                print(f"Conflict detected between: {', '.join(labels)}")
+            else:
+                print("Conflict detected but no minimal explanation was found.")
+            return solver, []
+
         print(f"SST solve status: {status_name}")
 
         grid: List[List[str]] = []
@@ -541,12 +901,17 @@ class SSTModelBuilder:
         tgt_ok, tgt_viol = validator.check_target_counts(self.data.target_counts)
         dis_ok, dis_viol = validator.check_disorientation()
         buckling_score_raw, buckling_norm = validator.check_buckling_score()
+        widow_ok, widow_viol = validator.check_widows(
+            window_size=int(self.data.rules_config.get("coupling_window_size", 3) or 3)
+        )
+        asym_score, asym_details = validator.check_weighted_asymmetry()
 
         # Determine which checks are mandatory.
         sym_required = bool(self.data.rules_config.get("symmetry_is_hard", False))
         grouping_required = bool(self.data.rules_config.get("grouping_is_hard", True))
         drop_required = bool(self.data.rules_config.get("drop_staggering_is_hard", True))
         dis_required = bool(self.data.rules_config.get("disorientation_is_hard", False))
+        coupling_required = bool(self.data.rules_config.get("coupling_is_hard", False))
 
         # Cost breakdown
         bucket_totals: Dict[str, int] = {}
@@ -591,9 +956,14 @@ class SSTModelBuilder:
         else:
             print(f"  - Disorientation: {'(not enforced)'} result={'OK' if dis_ok else 'FAIL'}")
         print(
+            f"  - Coupling widows(window={int(self.data.rules_config.get('coupling_window_size', 3) or 3)}): "
+            f"{'OK' if widow_ok else 'FAIL'} ({len(widow_viol)} issues)"
+        )
+        print(
             f"  - Buckling score (higher is better): {buckling_score_raw} "
             f"(norm={buckling_norm:.3f})"
         )
+        print(f"  - Weighted asymmetry score: {asym_score}")
 
         warnings: List[str] = []
         if sym_required and not sym_ok:
@@ -608,6 +978,8 @@ class SSTModelBuilder:
             warnings.append("Target counts violated")
         if dis_required and not dis_ok:
             warnings.append("Disorientation violated")
+        if coupling_required and not widow_ok:
+            warnings.append("Coupling widow prevention violated")
 
         if warnings:
             print("WARNING: Validator found issues in a solved model.")
@@ -731,6 +1103,96 @@ class SSTValidator:
                 if drops[k] and drops[k + 1]:
                     violations.append((p, k))
         return len(violations) == 0, violations
+
+    def check_widows(self, window_size: int = 3) -> Tuple[bool, List[Tuple[int, int]]]:
+        """Identify +45 plies not followed by a -45 within the given window."""
+        widows: List[Tuple[int, int]] = []
+        for p_idx, row in enumerate(self.grid):
+            for k, val in enumerate(row):
+                if val != "45":
+                    continue
+                found = False
+                for offset in range(1, window_size + 1):
+                    idx = k + offset
+                    if idx < self.master_len and row[idx] == "-45":
+                        found = True
+                        break
+                if not found:
+                    widows.append((p_idx, k))
+        return len(widows) == 0, widows
+
+    def check_weighted_asymmetry(self) -> Tuple[int, List[Tuple[int, int, int, int]]]:
+        """Return total moment-weighted asymmetry score and details."""
+        total = 0
+        details: List[Tuple[int, int, int, int]] = []
+        if self.master_len == 0:
+            return total, details
+        center = (self.master_len - 1) / 2.0
+        for p_idx, row in enumerate(self.grid):
+            for k in range(self.master_len // 2):
+                mirror = self.master_len - 1 - k
+                if row[k] == row[mirror]:
+                    continue
+                weight = int(round((abs(k - center)) ** 2))
+                total += weight
+                details.append((p_idx, k, mirror, weight))
+        return total, details
+
+    def check_surface_block(self, size: int) -> Tuple[bool, List[Tuple[int, int]]]:
+        """Verify that a continuous surface block of the given size never drops."""
+        if size <= 0 or self.master_len == 0:
+            return True, []
+        size = min(size, self.master_len)
+        indices = list(range(size)) + list(range(max(0, self.master_len - size), self.master_len))
+        seen: set[int] = set()
+        ordered: List[int] = []
+        for idx in indices:
+            if idx in seen:
+                continue
+            seen.add(idx)
+            ordered.append(idx)
+
+        violations: List[Tuple[int, int]] = []
+        for p_idx, row in enumerate(self.grid):
+            for idx in ordered:
+                if row[idx] == "-":
+                    violations.append((p_idx, idx))
+        return len(violations) == 0, violations
+
+    def check_drop_balance(
+        self, tolerance: float = 1e-6
+    ) -> Tuple[bool, List[float], List[List[Tuple[int, int, int, float]]]]:
+        """Compute drop imbalance moments across panel transitions."""
+        if self.num_panels < 2 or self.master_len == 0:
+            return True, [], []
+
+        moments: List[float] = []
+        details: List[List[Tuple[int, int, int, float]]] = []
+
+        for t_idx in range(self.num_panels - 1):
+            moment = 0.0
+            t_details: List[Tuple[int, int, int, float]] = []
+            for k in range(self.master_len):
+                top_val = self.grid[t_idx][k]
+                bottom_val = self.grid[t_idx + 1][k]
+                if top_val == "-" or bottom_val != "-":
+                    continue
+                try:
+                    angle = int(top_val)
+                except ValueError:
+                    continue
+                if angle not in (45, -45, 0, 90):
+                    continue
+                dist2 = 2 * k - (self.master_len - 1)
+                contribution = sin(radians(angle)) * dist2
+                if abs(angle) == 45:
+                    moment += contribution
+                    t_details.append((t_idx, k, angle, contribution))
+            moments.append(moment)
+            details.append(t_details)
+
+        ok = all(abs(m) <= tolerance for m in moments) if moments else True
+        return ok, moments, details
 
     def check_target_counts(self, targets: Dict[int, Dict[int, int]]) -> Tuple[bool, List[Tuple[int, int, int, int, int]]]:
         mismatches: List[Tuple[int, int, int, int, int]] = []
