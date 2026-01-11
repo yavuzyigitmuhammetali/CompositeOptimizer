@@ -63,12 +63,16 @@ def test_conflict_core_highlights_symmetry_and_targets(capsys) -> None:
         "drop_staggering_is_hard": False,
         "covering_is_hard": True,
     }
-    targets = {0: {0: 1, 45: 1, -45: 1, 90: 1}}
-    data = SSTInputData(panel_thicknesses=[4], target_counts=targets, rules_config=rc)
+    targets = {0: {0: 1, 45: 1, -45: 2, 90: 2}}
+    # Locking a skin ply to 0° forces its mirrored skin ply to 0° under hard (zonal) symmetry,
+    # making the 0° target count of 1 infeasible.
+    fixed_cells = {(0, 0): 0}
+    data = SSTInputData(panel_thicknesses=[6], target_counts=targets, fixed_cells=fixed_cells, rules_config=rc)
 
     builder = SSTModelBuilder(data)
     builder.create_variables()
     builder.add_continuity_constraints()
+    builder.add_user_constraints()
     builder.add_design_rules()
     solver, _ = builder.solve(time_limit=3.0, num_workers=1)
 
@@ -77,6 +81,7 @@ def test_conflict_core_highlights_symmetry_and_targets(capsys) -> None:
     assert "Conflict detected between" in captured
     assert "Symmetry Rule" in captured
     assert "Target Rule" in captured
+    assert "User Lock" in captured
     assert solver is not None
 
 
