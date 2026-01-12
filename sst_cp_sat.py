@@ -291,6 +291,8 @@ class ExternalPliesRule(Rule):
     def add_soft(self, model, vars, data):
         angle_is = vars["angle_is"]
         active = vars["active"]
+        next_is_k = vars.get("next_is_k")
+        has_below = vars.get("has_below")
         P = data["P"]
         R_full = data.get("R_full", data["R"])
         row_map = data.get("row_map_full_to_model", list(range(R_full)))
@@ -320,6 +322,50 @@ class ExternalPliesRule(Rule):
                     f"ext_ply_violation_{p}_{r}",
                 )
                 penalties.append((violation, self.config.weight))
+            if next_is_k is None or has_below is None:
+                continue
+            for r in range(R_full):
+                r_idx = row_map[r]
+                if has_below[r][p] is None:
+                    continue
+                surface_pm = _bool_and(
+                    model,
+                    [
+                        surface[r],
+                        _bool_or(
+                            model,
+                            [angle_is[r_idx][plus_idx], angle_is[r_idx][minus_idx]],
+                            f"surface_pm45_{p}_{r}",
+                        ),
+                    ],
+                    f"surface_pm_{p}_{r}",
+                )
+                good_pairs = []
+                for k in range(r + 1, R_full):
+                    adj = next_is_k[r][k][p]
+                    if adj is None:
+                        continue
+                    k_idx = row_map[k]
+                    good = _bool_and(
+                        model,
+                        [adj, angle_is[r_idx][plus_idx], angle_is[k_idx][minus_idx]],
+                        f"surface_pair_good_{p}_{r}_{k}",
+                    )
+                    good_pairs.append(good)
+                if not good_pairs:
+                    continue
+                good_any = _bool_or(
+                    model, good_pairs, f"surface_pair_good_any_{p}_{r}"
+                )
+                needs_pair = _bool_and(
+                    model, [surface_pm, has_below[r][p]], f"surface_pair_need_{p}_{r}"
+                )
+                pref_violation = _bool_and(
+                    model,
+                    [needs_pair, good_any.Not()],
+                    f"surface_pair_violation_{p}_{r}",
+                )
+                penalties.append((pref_violation, self.config.weight))
         return penalties
 
 
@@ -901,6 +947,7 @@ class SSTProblem:
         time_limits: Optional[Dict[str, float]] = None,
         adjacency_band_k: Optional[int] = None,
         collect_stage_stats: bool = False,
+        interlaminar_total_delta: int = 6,
     ) -> SSTSolution:
         stages = stages or ["feasible", "optimize_core", "polish"]
         stage_notes = {}
@@ -935,6 +982,7 @@ class SSTProblem:
                     adjacency_band_k=band_for_stage,
                     collect_stats=collect_stage_stats,
                     use_lns=use_lns_in_polish and stage == "polish",
+                    interlaminar_total_delta=interlaminar_total_delta,
                 )
             else:
                 sol = self.solve(
@@ -989,6 +1037,7 @@ class SSTProblem:
         adjacency_band_k: Optional[int],
         collect_stats: bool,
         use_lns: bool,
+        interlaminar_total_delta: int,
     ) -> SSTSolution:
         rules_stage = self._rules_for_stage("polish", self.rules)
         soft_names = []
@@ -1048,33 +1097,8 @@ class SSTProblem:
         fixed_counts["InterlaminarShear"] = v1
         notes["lexi_interlaminar"] = str(v1)
 
-        # Step 2: minimize total interlaminar adjacency (full thickness).
-        sol2 = self.solve(
-            hints={"grid": sol1.grid},
-            explain_infeasibility=False,
-            stage="polish",
-            use_lns=False,
-            time_limit_s=time_limit_s,
-            adjacency_band_k=adjacency_band_k,
-            collect_stats=False,
-            objective_rule_names=["InterlaminarShearTotal"],
-            objective_use_count={"InterlaminarShearTotal"},
-            penalty_equalities=fixed_counts,
-            include_soft_rules={"InterlaminarShear"},
-        )
-        if sol2.status not in ("OPTIMAL", "FEASIBLE"):
-            return self._evaluate_fixed_solution(
-                sol1.grid,
-                adjacency_band_k=adjacency_band_k,
-                collect_stats=collect_stats,
-                notes=notes,
-            )
-        v_total = sol2.rule_report.get("InterlaminarShearTotal", {}).get("count", 0)
-        fixed_counts["InterlaminarShearTotal"] = v_total
-        notes["lexi_interlaminar_total"] = str(v_total)
-
-        current = sol2
-        order = ["ExternalPlies", "DropOffUniform", "Coupling"]
+        current = sol1
+        order = ["ExternalPlies", "DropOffUniform"]
         for rule_name in order:
             if rule_name not in soft_names:
                 continue
@@ -1107,6 +1131,67 @@ class SSTProblem:
             notes[f"lexi_{rule_name.lower()}"] = str(count_val)
             current = sol_step
 
+        # Step 4: minimize total interlaminar adjacency (full thickness).
+        include_set = set(fixed_counts.keys())
+        include_set.add("InterlaminarShear")
+        sol_total = self.solve(
+            hints={"grid": current.grid},
+            explain_infeasibility=False,
+            stage="polish",
+            use_lns=False,
+            time_limit_s=time_limit_s,
+            adjacency_band_k=adjacency_band_k,
+            collect_stats=False,
+            objective_rule_names=["InterlaminarShearTotal"],
+            objective_use_count={"InterlaminarShearTotal"},
+            penalty_equalities=fixed_counts,
+            include_soft_rules=include_set,
+        )
+        if sol_total.status not in ("OPTIMAL", "FEASIBLE"):
+            return self._evaluate_fixed_solution(
+                current.grid,
+                adjacency_band_k=adjacency_band_k,
+                collect_stats=collect_stats,
+                notes=notes,
+            )
+        best_total = sol_total.rule_report.get("InterlaminarShearTotal", {}).get(
+            "count", 0
+        )
+        total_bound = best_total + max(0, int(interlaminar_total_delta))
+        notes["lexi_interlaminar_total"] = str(best_total)
+        current = sol_total
+
+        # Step 5: minimize coupling (in-band), with total interlaminar bounded.
+        if "Coupling" in soft_names:
+            include_set = set(fixed_counts.keys())
+            include_set.add("Coupling")
+            include_set.add("InterlaminarShear")
+            sol_coupling = self.solve(
+                hints={"grid": current.grid},
+                explain_infeasibility=False,
+                stage="polish",
+                use_lns=False,
+                time_limit_s=time_limit_s,
+                adjacency_band_k=adjacency_band_k,
+                collect_stats=False,
+                objective_rule_names=["Coupling"],
+                objective_use_count={"Coupling"},
+                penalty_equalities=fixed_counts,
+                penalty_upper_bounds={"InterlaminarShearTotal": total_bound},
+                include_soft_rules=include_set,
+            )
+            if sol_coupling.status not in ("OPTIMAL", "FEASIBLE"):
+                return self._evaluate_fixed_solution(
+                    current.grid,
+                    adjacency_band_k=adjacency_band_k,
+                    collect_stats=collect_stats,
+                    notes=notes,
+                )
+            c_val = sol_coupling.rule_report.get("Coupling", {}).get("count", 0)
+            fixed_counts["Coupling"] = c_val
+            notes["lexi_coupling"] = str(c_val)
+            current = sol_coupling
+
         # Final step: fix all prior counts, minimize regular distribution and remaining softs.
         final_objectives = [
             name
@@ -1131,6 +1216,7 @@ class SSTProblem:
             objective_rule_names=final_objectives,
             objective_use_count=set(),
             penalty_equalities=fixed_counts,
+            penalty_upper_bounds={"InterlaminarShearTotal": total_bound},
         )
         if sol_final.status not in ("OPTIMAL", "FEASIBLE"):
             return self._evaluate_fixed_solution(
@@ -1251,6 +1337,7 @@ class SSTProblem:
         objective_use_count: Optional[Set[str]] = None,
         penalty_equalities: Optional[Dict[str, int]] = None,
         include_soft_rules: Optional[Set[str]] = None,
+        penalty_upper_bounds: Optional[Dict[str, int]] = None,
     ) -> SSTSolution:
         stage_name = (stage or "polish").lower()
         rules_stage = self._rules_for_stage(stage_name, self.rules)
@@ -1301,7 +1388,14 @@ class SSTProblem:
         )
         data["adjacency_band_k"] = adjacency_band_k
         data["adjacency_full"] = adjacency_full
-        if self._needs_adjacency(rules_to_apply):
+        needs_total = False
+        if objective_rule_names and "InterlaminarShearTotal" in objective_rule_names:
+            needs_total = True
+        if penalty_equalities and "InterlaminarShearTotal" in penalty_equalities:
+            needs_total = True
+        if penalty_upper_bounds and "InterlaminarShearTotal" in penalty_upper_bounds:
+            needs_total = True
+        if self._needs_adjacency(rules_to_apply) or needs_total:
             vars.update(self._build_adjacency(model, vars, data))
 
         assumption_labels: Dict[int, str] = {}
@@ -1374,6 +1468,7 @@ class SSTProblem:
         if (
             (objective_rule_names and "InterlaminarShearTotal" in objective_rule_names)
             or (penalty_equalities and "InterlaminarShearTotal" in penalty_equalities)
+            or (penalty_upper_bounds and "InterlaminarShearTotal" in penalty_upper_bounds)
         ):
             weight = 1
             for rule in rules_to_apply:
@@ -1391,6 +1486,13 @@ class SSTProblem:
                     continue
                 count_expr = sum(var for var, _ in penalties)
                 model.Add(count_expr == int(target))
+        if penalty_upper_bounds:
+            for name, bound in penalty_upper_bounds.items():
+                penalties = penalty_map.get(name)
+                if penalties is None:
+                    continue
+                count_expr = sum(var for var, _ in penalties)
+                model.Add(count_expr <= int(bound))
 
         objective_terms = []
         if objective_rule_names is not None and stage_name != "feasible":
@@ -2001,6 +2103,86 @@ def run_benchmarks(short: bool = False, verbose: bool = True) -> List[Dict]:
     return results
 
 
+def run_scenario_a_pareto(
+    deltas: Sequence[int] = (0, 2, 6, 10),
+    band_k: int = 10,
+) -> List[Dict[str, object]]:
+    from sst_scoring import score_sst
+
+    T = [40, 36, 34, 28, 24, 22]
+    targets = [
+        {"0": 16, "+45": 8, "-45": 8, "90": 8},
+        {"0": 12, "+45": 8, "-45": 8, "90": 8},
+        {"0": 10, "+45": 8, "-45": 8, "90": 8},
+        {"0": 8, "+45": 6, "-45": 6, "90": 8},
+        {"0": 6, "+45": 6, "-45": 6, "90": 6},
+        {"0": 6, "+45": 6, "-45": 6, "90": 4},
+    ]
+    rules = [
+        SymmetryRule(RuleConfig(enabled=True, mode="HARD")),
+        BalanceRule(RuleConfig(enabled=True, mode="HARD")),
+        OrientationPercentageRule(
+            RuleConfig(
+                enabled=True,
+                mode="HARD",
+                params={
+                    "min_pct": 0.08,
+                    "max_pct": 0.67,
+                    "special_max_pct": {"0": 0.80, "90": 0.80},
+                },
+            )
+        ),
+        MaxGroupingRule(RuleConfig(enabled=True, mode="HARD", params={"max_group": 3})),
+        InterlaminarShearRule(RuleConfig(enabled=True, mode="SOFT", weight=800)),
+        ExternalPliesRule(RuleConfig(enabled=True, mode="SOFT", weight=200)),
+        DropOffUniformRule(RuleConfig(enabled=True, mode="SOFT", weight=120)),
+        CouplingRule(RuleConfig(enabled=True, mode="SOFT", weight=60)),
+        RegularDistributionRule(RuleConfig(enabled=True, mode="SOFT", weight=8)),
+    ]
+    time_limits = {"feasible": 0.2, "optimize_core": 1.0, "polish": 1.0}
+    results = []
+    print(
+        "delta  total_0_90  external_viol  drop_pack  coupling_bad  reg_penalty  objective"
+    )
+    for delta in deltas:
+        problem = SSTProblem(T=T, targets=targets, rules=rules)
+        sol = problem.solve_staged(
+            time_limits=time_limits,
+            adjacency_band_k=band_k,
+            collect_stage_stats=False,
+            interlaminar_total_delta=int(delta),
+        )
+        metrics = score_sst(
+            sol.grid,
+            T=T,
+            band_k=band_k,
+            drop_window=3,
+            drop_k=1,
+            min_pct=0.08,
+            max_pct=0.67,
+            special_max_pct={"0": 0.80, "90": 0.80},
+        )
+        reg_penalty = sol.rule_report.get("RegularDistribution", {}).get("penalty", 0)
+        objective = sol.objective_value
+        print(
+            f"{delta:<5d} {metrics.total_0_90:<11d} {metrics.external_violations:<14d} "
+            f"{metrics.drop_event_excess:<9d} {metrics.coupling_bad:<13d} "
+            f"{reg_penalty:<12d} {objective}"
+        )
+        results.append(
+            {
+                "delta": delta,
+                "total_0_90": metrics.total_0_90,
+                "external_viol": metrics.external_violations,
+                "drop_pack": metrics.drop_event_excess,
+                "coupling_bad": metrics.coupling_bad,
+                "reg_penalty": reg_penalty,
+                "objective": objective,
+            }
+        )
+    return results
+
+
 if __name__ == "__main__":
     import argparse
     import sys
@@ -2280,13 +2462,53 @@ if __name__ == "__main__":
             count = sum(1 for r in range(len(sol.grid)) if sol.grid[r][4] != "DROP")
             self.assertEqual(count, 40)
 
+    class TestScoringEvaluator(unittest.TestCase):
+        def test_scoring_ok_no_preferred_avoid(self):
+            from sst_scoring import score_sst
+
+            ok = [["+45"], ["-45"]]
+            m_ok = score_sst(ok, T=[2], band_k=1)
+            self.assertEqual(m_ok.total_0_90, 0)
+            self.assertEqual(m_ok.coupling_good, 1)
+            self.assertEqual(m_ok.coupling_bad, 0)
+
+            not_preferred = [["+45"], ["0"]]
+            m_np = score_sst(not_preferred, T=[2], band_k=1)
+            self.assertEqual(m_np.total_0_90, 0)
+            self.assertEqual(m_np.coupling_good, 0)
+            self.assertEqual(m_np.coupling_bad, 1)
+
+            avoid = [["0"], ["90"]]
+            m_avoid = score_sst(avoid, T=[2], band_k=1)
+            self.assertEqual(m_avoid.total_0_90, 1)
+
+        def test_scoring_dropoff_excess(self):
+            from sst_scoring import score_sst
+
+            grid = [["0", "0"], ["0", "0"], ["0", "DROP"]]
+            metrics = score_sst(grid, T=[3, 2], drop_window=3, drop_k=0)
+            self.assertEqual(metrics.drop_event_excess, 1)
+
+        def test_scoring_orientation_violations(self):
+            from sst_scoring import orientation_percentage_violations
+
+            grid = [["0"], ["0"], ["0"], ["0"]]
+            violations = orientation_percentage_violations(
+                grid, [4], min_pct=0.25, max_pct=0.6, special_max_pct={"0": 0.5}
+            )
+            self.assertTrue(violations)
+
     parser = argparse.ArgumentParser(description="SST CP-SAT prototype")
     parser.add_argument("--benchmark", action="store_true", help="Run benchmarks")
     parser.add_argument("--short", action="store_true", help="Run short benchmarks")
+    parser.add_argument("--pareto", action="store_true", help="Run scenario A delta sweep")
     args, remaining = parser.parse_known_args()
 
     if args.benchmark:
         run_benchmarks(short=args.short, verbose=True)
+        sys.exit(0)
+    if args.pareto:
+        run_scenario_a_pareto()
         sys.exit(0)
 
     unittest.main(argv=[sys.argv[0]] + remaining)
