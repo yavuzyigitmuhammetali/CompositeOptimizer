@@ -23,6 +23,8 @@ class ScoreMetrics:
     max_run_lengths: List[int]
     orientation_violations: List[str]
     reg_penalty: int
+    adjacency_pairs_total: List[Tuple[int, int, int, str, str, bool]]
+    adjacency_pairs_inband: List[Tuple[int, int, int, str, str, bool]]
 
 
 def _active_rows(grid: List[List[str]], panel: int) -> List[int]:
@@ -96,6 +98,8 @@ def score_sst(
     coupling_good_inband = 0
     coupling_bad_inband = 0
     max_runs: List[int] = []
+    adjacency_pairs_total: List[Tuple[int, int, int, str, str, bool]] = []
+    adjacency_pairs_inband: List[Tuple[int, int, int, str, str, bool]] = []
 
     for p in range(P):
         pairs = _adjacent_pairs(grid, p)
@@ -120,16 +124,20 @@ def score_sst(
         for r, k in pairs:
             a = grid[r][p]
             b = grid[k][p]
+            in_band = _in_band(r, band_k, R) and _in_band(k, band_k, R)
+            adjacency_pairs_total.append((p, r, k, a, b, in_band))
+            if in_band:
+                adjacency_pairs_inband.append((p, r, k, a, b, True))
             if {a, b} == {"0", "90"}:
                 total_0_90 += 1
-                if _in_band(r, band_k, R) and _in_band(k, band_k, R):
+                if in_band:
                     inband_0_90 += 1
             is_good = {a, b} == {"+45", "-45"}
             if is_good:
                 coupling_good += 1
             else:
                 coupling_bad += 1
-            if _in_band(r, band_k, R) and _in_band(k, band_k, R):
+            if in_band:
                 if is_good:
                     coupling_good_inband += 1
                 else:
@@ -210,4 +218,6 @@ def score_sst(
         max_run_lengths=max_runs,
         orientation_violations=orientation_violations,
         reg_penalty=reg_penalty,
+        adjacency_pairs_total=adjacency_pairs_total,
+        adjacency_pairs_inband=adjacency_pairs_inband,
     )

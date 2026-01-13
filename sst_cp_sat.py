@@ -2367,10 +2367,12 @@ def run_scenario_a_interlaminar_check(
         special_max_pct={"0": 0.80, "90": 0.80},
         reg_weight=8,
     )
-    print(
-        f"Step1 status={sol_band.status} "
-        f"solver_Ib*={ib_star} score_inband={metrics_band.inband_0_90} "
-        f"score_total={metrics_band.total_0_90}"
+    _print_interlaminar_audit(
+        "Step1",
+        sol_band.status,
+        ib_star,
+        metrics_band,
+        len(T),
     )
     if sol_total is None:
         print("Step2 failed (no solution).")
@@ -2386,11 +2388,50 @@ def run_scenario_a_interlaminar_check(
         special_max_pct={"0": 0.80, "90": 0.80},
         reg_weight=8,
     )
-    print(
-        f"Step2 status={sol_total.status} "
-        f"solver_It*={it_star} score_inband={metrics_total.inband_0_90} "
-        f"score_total={metrics_total.total_0_90}"
+    _print_interlaminar_audit(
+        "Step2",
+        sol_total.status,
+        it_star,
+        metrics_total,
+        len(T),
     )
+
+
+def _print_interlaminar_audit(
+    label: str,
+    status: str,
+    solver_value: Optional[int],
+    metrics,
+    panel_count: int,
+) -> None:
+    total_pairs = [
+        pair
+        for pair in metrics.adjacency_pairs_total
+        if {pair[3], pair[4]} == {"0", "90"}
+    ]
+    inband_pairs = [
+        pair
+        for pair in metrics.adjacency_pairs_inband
+        if {pair[3], pair[4]} == {"0", "90"}
+    ]
+    total_counts = {p: 0 for p in range(panel_count)}
+    inband_counts = {p: 0 for p in range(panel_count)}
+    for p, _, _, _, _, _ in total_pairs:
+        total_counts[p] += 1
+    for p, _, _, _, _, _ in inband_pairs:
+        inband_counts[p] += 1
+    print(
+        f"{label} status={status} solver={solver_value} "
+        f"score_inband={metrics.inband_0_90} score_total={metrics.total_0_90}"
+    )
+    print(f"{label} total 0-90 pairs:")
+    for p, r, k, a, b, in_band in total_pairs:
+        print(f"  p{p} r{r}-{k} {a}-{b} in_band={in_band}")
+    print(f"{label} in-band 0-90 pairs:")
+    for p, r, k, a, b, in_band in inband_pairs:
+        print(f"  p{p} r{r}-{k} {a}-{b} in_band={in_band}")
+    print(f"{label} total counts per panel: {total_counts}")
+    print(f"{label} in-band counts per panel: {inband_counts}")
 
 
 if __name__ == "__main__":
@@ -2707,6 +2748,8 @@ if __name__ == "__main__":
             self.assertEqual(metrics.total_0_90, 2)
             self.assertEqual(metrics.inband_0_90, 1)
             self.assertNotEqual(metrics.total_0_90, metrics.inband_0_90)
+            self.assertEqual(len(metrics.adjacency_pairs_total), 8)
+            self.assertEqual(len(metrics.adjacency_pairs_inband), 3)
 
         def test_scoring_interlaminar_zero(self):
             from sst_scoring import score_sst
@@ -2722,6 +2765,8 @@ if __name__ == "__main__":
             metrics = score_sst(grid, band_k=2)
             self.assertEqual(metrics.total_0_90, 0)
             self.assertEqual(metrics.inband_0_90, 0)
+            self.assertEqual(len(metrics.adjacency_pairs_total), 5)
+            self.assertEqual(len(metrics.adjacency_pairs_inband), 2)
 
         def test_scoring_dropoff_excess(self):
             from sst_scoring import score_sst
