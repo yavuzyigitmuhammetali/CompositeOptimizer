@@ -1,0 +1,164 @@
+from __future__ import annotations
+
+import math
+import time
+import unittest
+from typing import Dict, List, Optional, Sequence, Set, Tuple
+
+from ortools.sat.python import cp_model
+
+from sst.model.types import ANGLE_INDEX, ANGLE_STRINGS, RuleConfig, SSTSolution
+from sst.model.adjacency import build_adjacency
+from sst.model.constraints import add_core_constraints
+from sst.model.helpers import scale_lexicographic_tiers
+from sst.model.variables import build_variables
+from sst.rules.base import (
+    Rule,
+    _bool_and,
+    _bool_eq,
+    _bool_neq,
+    _bool_or,
+    _enforce_if,
+    _normalize_angle_value,
+    _pct_to_fraction,
+)
+from sst.rules.balance import BalanceRule
+from sst.rules.coupling import CouplingRule
+from sst.rules.dropoff_uniform import DropOffUniformRule
+from sst.rules.external_plies import ExternalPliesRule
+from sst.rules.interlaminar import InterlaminarShearRule
+from sst.rules.max_grouping import MaxGroupingRule
+from sst.rules.orientation_percentage import OrientationPercentageRule
+from sst.rules.regular_distribution import RegularDistributionRule
+from sst.rules.same_angle_adjacency import SameAngleAdjacencyRule
+from sst.rules.symmetry import SymmetryRule
+from sst.solve.problem import SSTProblem
+from sst.solve.benchmark import run_benchmarks
+from sst.solve.pareto import run_scenario_a_interlaminar_check, run_scenario_a_pareto
+
+
+def _angle_to_str(index: int) -> str:
+    return ANGLE_STRINGS[index]
+
+def _normalize_targets_for_validation(
+    targets: Optional[Sequence[object]], panel_count: int
+) -> List[List[int]]:
+    if targets is None:
+        return [[0, 0, 0, 0] for _ in range(panel_count)]
+    if len(targets) != panel_count:
+        raise ValueError("targets length must match panel count")
+    normalized = []
+    for entry in targets:
+        if isinstance(entry, dict):
+            counts = [0, 0, 0, 0]
+            for key, val in entry.items():
+                idx = _normalize_angle_value(key)
+                if idx is None:
+                    raise ValueError("DROP not allowed in targets")
+                counts[idx] = int(val)
+            normalized.append(counts)
+        else:
+            if len(entry) != 4:
+                raise ValueError("targets entries must have 4 values")
+            normalized.append([int(v) for v in entry])
+    return normalized
+
+
+def validate_solution(
+    T: Sequence[int],
+    grid: List[List[str]],
+    locks: Optional[Dict[Tuple[int, int], object]] = None,
+    targets: Optional[Sequence[object]] = None,
+    expected_rule_counts: Optional[Dict[str, int]] = None,
+) -> List[str]:
+    errors = []
+    locks = locks or {}
+    P = len(T)
+    R = max(T) if T else 0
+
+    if len(grid) != R:
+        errors.append(f"Grid row count {len(grid)} does not match R={R}.")
+        return errors
+    for row in grid:
+        if len(row) != P:
+            errors.append("Grid column count does not match panel count.")
+            return errors
+
+    allowed = set(ANGLE_STRINGS + ["DROP"])
+    for r in range(R):
+        for p in range(P):
+            val = grid[r][p]
+            if val not in allowed:
+                errors.append(f"Illegal value at ({r},{p}): {val}.")
+
+    for p in range(P):
+        count = sum(1 for r in range(R) if grid[r][p] != "DROP")
+        if count != T[p]:
+            errors.append(f"Ply count mismatch in panel {p}: {count} != {T[p]}.")
+
+    for r in range(R):
+        for p in range(P - 1):
+            left_active = grid[r][p] != "DROP"
+            right_active = grid[r][p + 1] != "DROP"
+            if left_active < right_active:
+                errors.append(f"Monotonicity violated at ({r},{p}).")
+
+    norm_targets = _normalize_targets_for_validation(targets, P)
+    for p in range(P):
+        counts = {angle: 0 for angle in ANGLE_STRINGS}
+        for r in range(R):
+            val = grid[r][p]
+            if val != "DROP":
+                counts[val] += 1
+        for a, angle in enumerate(ANGLE_STRINGS):
+            target = norm_targets[p][a]
+            if target > 0 and counts[angle] != target:
+                errors.append(
+                    f"Target mismatch panel {p} angle {angle}: {counts[angle]} != {target}."
+                )
+
+    for (r, p), value in locks.items():
+        if r < 0 or r >= R or p < 0 or p >= P:
+            errors.append(f"Lock index out of bounds ({r},{p}).")
+            continue
+        idx = _normalize_angle_value(value)
+        expected = "DROP" if idx is None else _angle_to_str(idx)
+        if grid[r][p] != expected:
+            errors.append(
+                f"Lock mismatch at ({r},{p}): {grid[r][p]} != {expected}."
+            )
+
+    shear_bad = 0
+    coupling_bad = 0
+    for p in range(P):
+        active_rows = [r for r in range(R) if grid[r][p] != "DROP"]
+        for i in range(len(active_rows) - 1):
+            r = active_rows[i]
+            k = active_rows[i + 1]
+            angle_r = grid[r][p]
+            angle_k = grid[k][p]
+            if {angle_r, angle_k} == {"0", "90"}:
+                shear_bad += 1
+            if {angle_r, angle_k} != {"+45", "-45"}:
+                coupling_bad += 1
+
+    if expected_rule_counts:
+        expected_shear = expected_rule_counts.get("InterlaminarShear")
+        if expected_shear is not None and expected_shear != shear_bad:
+            errors.append(
+                f"InterlaminarShear count mismatch: {shear_bad} != {expected_shear}."
+            )
+        expected_coupling = expected_rule_counts.get("Coupling")
+        if expected_coupling is not None and expected_coupling != coupling_bad:
+            errors.append(
+                f"Coupling count mismatch: {coupling_bad} != {expected_coupling}."
+            )
+
+    return errors
+
+
+if __name__ == "__main__":
+    import sys
+    from sst.cli import main as cli_main
+
+    cli_main(test_module="__main__", solver_module=sys.modules["__main__"])

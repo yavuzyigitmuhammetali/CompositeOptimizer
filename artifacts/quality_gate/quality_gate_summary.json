@@ -1,0 +1,183 @@
+{
+  "user_scenario": {
+    "status": "FEASIBLE",
+    "objective": 315984,
+    "stage_reports": [
+      {
+        "stage": "feasible",
+        "status": "UNKNOWN",
+        "runtime_s": 0.23175241699209437,
+        "objective": null
+      },
+      {
+        "stage": "optimize_core",
+        "status": "FEASIBLE",
+        "runtime_s": 1.0741321249806788,
+        "objective": 1680
+      },
+      {
+        "stage": "polish",
+        "status": "FEASIBLE",
+        "runtime_s": 17.261009458015906,
+        "objective": 315984
+      }
+    ],
+    "metrics": {
+      "total_0_90": 0,
+      "inband_0_90": 0,
+      "coupling_bad": 172,
+      "coupling_bad_inband": 72,
+      "external_violations": 6,
+      "drop_event_excess": 4,
+      "reg_penalty": 309984
+    },
+    "audit_pairs_total": [],
+    "audit_pairs_inband": [],
+    "validation_errors": [],
+    "num_search_workers": 1,
+    "random_seed": 1,
+    "csv_path": "artifacts/quality_gate/scenario_a_grid.csv",
+    "heatmap_path": "artifacts/quality_gate/scenario_a_heatmap.png",
+    "grid_text_path": "artifacts/quality_gate/scenario_a_grid.txt"
+  },
+  "reproducibility": {
+    "same_grid": true,
+    "same_metrics": {
+      "total_0_90": true,
+      "inband_0_90": true,
+      "coupling_bad": true,
+      "external_violations": true,
+      "drop_event_excess": true,
+      "reg_penalty": true
+    }
+  },
+  "parallel_check": {
+    "same_grid_as_single": false,
+    "same_metrics_as_single": {
+      "total_0_90": false,
+      "inband_0_90": true,
+      "coupling_bad": false,
+      "external_violations": true,
+      "drop_event_excess": false,
+      "reg_penalty": false
+    }
+  },
+  "pareto_scenario": {
+    "status": "FEASIBLE",
+    "objective": 315984,
+    "metrics": {
+      "total_0_90": 0,
+      "inband_0_90": 0,
+      "coupling_bad": 172,
+      "coupling_bad_inband": 72,
+      "external_violations": 6,
+      "drop_event_excess": 4,
+      "reg_penalty": 309984
+    },
+    "ib_star": 0,
+    "it_star": 0
+  },
+  "small_scenario": {
+    "status": "OPTIMAL",
+    "objective": 2268,
+    "metrics": {
+      "total_0_90": 0,
+      "inband_0_90": 0,
+      "coupling_bad": 11,
+      "coupling_bad_inband": 11,
+      "external_violations": 1,
+      "drop_event_excess": 0,
+      "reg_penalty": 1408
+    }
+  },
+  "consistency_audit": {
+    "user_scenario": {
+      "InterlaminarShear": {
+        "solver_count": 0,
+        "score_expected": 0
+      },
+      "InterlaminarShearTotal": {
+        "solver_count": 0,
+        "score_expected": 0
+      },
+      "Coupling": {
+        "solver_count": 72,
+        "score_expected": 72
+      },
+      "ExternalPlies": {
+        "solver_count": 6,
+        "score_expected": 6
+      },
+      "DropOffUniform": {
+        "solver_count": 4,
+        "score_expected": 4
+      },
+      "RegularDistribution": {
+        "solver_penalty": 309984,
+        "score_expected": 309984
+      }
+    },
+    "pareto_scenario": {
+      "InterlaminarShear": {
+        "solver_count": 0,
+        "score_expected": 0
+      },
+      "InterlaminarShearTotal": {
+        "solver_count": 0,
+        "score_expected": 0
+      },
+      "Coupling": {
+        "solver_count": 72,
+        "score_expected": 72
+      },
+      "ExternalPlies": {
+        "solver_count": 6,
+        "score_expected": 6
+      },
+      "DropOffUniform": {
+        "solver_count": 4,
+        "score_expected": 4
+      },
+      "RegularDistribution": {
+        "solver_penalty": 309984,
+        "score_expected": 309984
+      }
+    },
+    "small_scenario": {
+      "InterlaminarShear": {
+        "solver_count": 0,
+        "score_expected": 0
+      },
+      "InterlaminarShearTotal": {
+        "solver_count": 0,
+        "score_expected": 0
+      },
+      "Coupling": {
+        "solver_count": 11,
+        "score_expected": 11
+      },
+      "ExternalPlies": {
+        "solver_count": 1,
+        "score_expected": 1
+      },
+      "DropOffUniform": {
+        "solver_count": 0,
+        "score_expected": 0
+      },
+      "RegularDistribution": {
+        "solver_penalty": 1408,
+        "score_expected": 1408
+      }
+    }
+  },
+  "heavy_benchmark": {
+    "status": "UNKNOWN",
+    "objective": null,
+    "runtime_s": 4.316353292000713,
+    "vars": {
+      "vars_total": 25620,
+      "vars_bool": 22319,
+      "vars_int": 3301
+    }
+  }
+}

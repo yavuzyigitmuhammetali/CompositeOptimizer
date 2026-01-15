@@ -1,0 +1,3 @@
+version,status,objective,total_0_90,inband_0_90,same_angle_total,same_angle_inband,coupling_bad_total,coupling_bad_inband,reg_penalty,external_viol,drop_pack
+baseline,FEASIBLE,N/A,0,0,50,6,172,72,309984,6,4
+lexi,FEASIBLE,296136,0,0,40,0,162,54,292896,4,0
