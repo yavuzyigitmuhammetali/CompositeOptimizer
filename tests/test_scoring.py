@@ -71,3 +71,54 @@ class TestScoringEvaluator(unittest.TestCase):
             grid, [4], min_pct=0.25, max_pct=0.6, special_max_pct={"0": 0.5}
         )
         self.assertTrue(violations)
+
+    def test_solver_scoring_consistency_fixed_grid(self):
+        from sst_scoring import score_sst
+        from sst_cp_sat import (
+            CouplingRule,
+            DropOffUniformRule,
+            ExternalPliesRule,
+            InterlaminarShearRule,
+            RegularDistributionRule,
+            RuleConfig,
+            SSTProblem,
+        )
+
+        grid = [
+            ["+45", "+45"],
+            ["-45", "-45"],
+            ["0", "DROP"],
+            ["90", "DROP"],
+        ]
+        T = [4, 2]
+        rules = [
+            ExternalPliesRule(RuleConfig(mode="SOFT", weight=1)),
+            DropOffUniformRule(
+                RuleConfig(mode="SOFT", weight=1, params={"window": 3, "k": 0})
+            ),
+            CouplingRule(RuleConfig(mode="SOFT", weight=1)),
+            InterlaminarShearRule(RuleConfig(mode="SOFT", weight=1)),
+            RegularDistributionRule(RuleConfig(mode="SOFT", weight=1)),
+        ]
+        problem = SSTProblem(T=T, rules=rules)
+        sol = problem.solve(
+            stage="polish",
+            fixed_grid=grid,
+            adjacency_band_k=None,
+            explain_infeasibility=False,
+        )
+        self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
+        metrics = score_sst(
+            grid,
+            T=T,
+            band_k=None,
+            drop_window=3,
+            drop_k=0,
+            reg_weight=1,
+        )
+        report = sol.rule_report
+        self.assertEqual(report["InterlaminarShear"]["count"], metrics.total_0_90)
+        self.assertEqual(report["Coupling"]["count"], metrics.coupling_bad)
+        self.assertEqual(report["ExternalPlies"]["count"], metrics.external_violations)
+        self.assertEqual(report["DropOffUniform"]["count"], metrics.drop_event_excess)
+        self.assertEqual(report["RegularDistribution"]["penalty"], metrics.reg_penalty)
