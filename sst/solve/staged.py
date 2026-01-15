@@ -7,6 +7,42 @@ from sst.model.types import SSTSolution
 from sst.rules.interlaminar import InterlaminarShearRule
 
 
+def _rule_count(sol: SSTSolution, name: str) -> Optional[int]:
+    report = sol.rule_report.get(name)
+    if report is None:
+        return None
+    return report.get("count")
+
+
+def _solve_rule_min(
+    problem,
+    *,
+    solve_with_retry,
+    rule_name: str,
+    hints: Optional[Dict],
+    explain_infeasibility: bool,
+    time_limit_s: Optional[float],
+    adjacency_band_k: Optional[int],
+    collect_stats: bool,
+    use_lns: bool,
+    penalty_equalities: Dict[str, int],
+    include_soft_rules: Set[str],
+) -> SSTSolution:
+    return solve_with_retry(
+        require_optimal=False,
+        hints=hints,
+        explain_infeasibility=explain_infeasibility,
+        stage="polish",
+        use_lns=use_lns,
+        time_limit_s=time_limit_s,
+        adjacency_band_k=adjacency_band_k,
+        collect_stats=collect_stats,
+        objective_rule_names=[rule_name],
+        objective_use_count={rule_name},
+        penalty_equalities=penalty_equalities,
+        include_soft_rules=include_soft_rules,
+    )
+
 def solve_staged(
     problem,
     stages: Optional[List[str]] = None,
@@ -171,20 +207,138 @@ def solve_polish_lexi_multi(
     total_bound = it_star + max(0, int(interlaminar_total_delta))
     notes["eps_total_bound"] = str(total_bound)
 
-    sol_final = solve_polish_epsilon_delta(
+    if "SameAngleAdjacency" not in soft_names:
+        sol_final = solve_polish_epsilon_delta(
+            problem,
+            solve_with_retry=solve_with_retry,
+            hints={"grid": sol_total.grid} if sol_total.grid else hints,
+            explain_infeasibility=False,
+            time_limit_s=time_limit_s,
+            adjacency_band_k=adjacency_band_k,
+            collect_stats=collect_stats,
+            use_lns=use_lns,
+            soft_names=soft_names,
+            ib_star=ib_star,
+            total_bound=total_bound,
+        )
+        if sol_final is None or sol_final.status not in ("OPTIMAL", "FEASIBLE"):
+            return evaluate_fixed_solution(
+                problem,
+                sol_total.grid,
+                adjacency_band_k=adjacency_band_k,
+                collect_stats=collect_stats,
+                notes=notes,
+            )
+        sol_final.notes.update(notes)
+        return sol_final
+
+    base_equalities = {
+        "InterlaminarShear": ib_star,
+        "InterlaminarShearTotal": it_star,
+    }
+    current_hint = {"grid": sol_total.grid} if sol_total.grid else hints
+    include_base = {"InterlaminarShear"}
+
+    external_best = None
+    if "ExternalPlies" in soft_names:
+        sol_external = _solve_rule_min(
+            problem,
+            solve_with_retry=solve_with_retry,
+            rule_name="ExternalPlies",
+            hints=current_hint,
+            explain_infeasibility=False,
+            time_limit_s=time_limit_s,
+            adjacency_band_k=adjacency_band_k,
+            collect_stats=collect_stats,
+            use_lns=False,
+            penalty_equalities=base_equalities,
+            include_soft_rules=include_base | {"ExternalPlies"},
+        )
+        if sol_external.status in ("OPTIMAL", "FEASIBLE"):
+            external_best = _rule_count(sol_external, "ExternalPlies")
+            current_hint = {"grid": sol_external.grid}
+        else:
+            external_best = _rule_count(sol_total, "ExternalPlies")
+    if external_best is not None:
+        base_equalities["ExternalPlies"] = external_best
+        notes["lexi_external"] = str(external_best)
+
+    drop_best = None
+    if "DropOffUniform" in soft_names:
+        sol_drop = _solve_rule_min(
+            problem,
+            solve_with_retry=solve_with_retry,
+            rule_name="DropOffUniform",
+            hints=current_hint,
+            explain_infeasibility=False,
+            time_limit_s=time_limit_s,
+            adjacency_band_k=adjacency_band_k,
+            collect_stats=collect_stats,
+            use_lns=False,
+            penalty_equalities=base_equalities,
+            include_soft_rules=include_base | {"ExternalPlies", "DropOffUniform"},
+        )
+        if sol_drop.status in ("OPTIMAL", "FEASIBLE"):
+            drop_best = _rule_count(sol_drop, "DropOffUniform")
+            current_hint = {"grid": sol_drop.grid}
+        else:
+            drop_best = _rule_count(sol_total, "DropOffUniform")
+    if drop_best is not None:
+        base_equalities["DropOffUniform"] = drop_best
+        notes["lexi_drop"] = str(drop_best)
+
+    same_best = None
+    sol_same = _solve_rule_min(
         problem,
         solve_with_retry=solve_with_retry,
-        hints={"grid": sol_total.grid} if sol_total.grid else hints,
+        rule_name="SameAngleAdjacency",
+        hints=current_hint,
         explain_infeasibility=False,
         time_limit_s=time_limit_s,
         adjacency_band_k=adjacency_band_k,
         collect_stats=collect_stats,
-        use_lns=use_lns,
-        soft_names=soft_names,
-        ib_star=ib_star,
-        total_bound=total_bound,
+        use_lns=False,
+        penalty_equalities=base_equalities,
+        include_soft_rules=include_base
+        | {"ExternalPlies", "DropOffUniform", "SameAngleAdjacency"},
     )
-    if sol_final is None or sol_final.status not in ("OPTIMAL", "FEASIBLE"):
+    if sol_same.status in ("OPTIMAL", "FEASIBLE"):
+        same_best = _rule_count(sol_same, "SameAngleAdjacency")
+        current_hint = {"grid": sol_same.grid}
+    else:
+        same_best = _rule_count(sol_total, "SameAngleAdjacency")
+    if same_best is not None:
+        base_equalities["SameAngleAdjacency"] = same_best
+        notes["lexi_same"] = str(same_best)
+
+    objective_order = ["Coupling", "RegularDistribution"]
+    objective_names = [name for name in objective_order if name in soft_names]
+    for name in soft_names:
+        if name in ("InterlaminarShear", "ExternalPlies", "DropOffUniform", "SameAngleAdjacency"):
+            continue
+        if name not in objective_names:
+            objective_names.append(name)
+
+    if not objective_names:
+        sol_final = sol_same if sol_same.status in ("OPTIMAL", "FEASIBLE") else sol_total
+        sol_final.notes.update(notes)
+        return sol_final
+
+    include_set = set(objective_names) | set(base_equalities.keys()) | {"InterlaminarShear"}
+    sol_final = solve_with_retry(
+        require_optimal=False,
+        hints=current_hint,
+        explain_infeasibility=False,
+        stage="polish",
+        use_lns=use_lns,
+        time_limit_s=time_limit_s,
+        adjacency_band_k=adjacency_band_k,
+        collect_stats=collect_stats,
+        objective_rule_names=objective_names,
+        penalty_equalities=base_equalities,
+        include_soft_rules=include_set,
+    )
+    if sol_final.status not in ("OPTIMAL", "FEASIBLE"):
         return evaluate_fixed_solution(
             problem,
             sol_total.grid,
@@ -281,6 +435,7 @@ def solve_polish_epsilon_delta(
     objective_order = [
         "ExternalPlies",
         "DropOffUniform",
+        "SameAngleAdjacency",
         "Coupling",
         "RegularDistribution",
     ]

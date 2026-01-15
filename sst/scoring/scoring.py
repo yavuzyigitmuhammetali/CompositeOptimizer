@@ -20,6 +20,9 @@ class ScoreMetrics:
     coupling_bad: int
     coupling_good_inband: int
     coupling_bad_inband: int
+    same_angle_adj_total: int
+    same_angle_adj_inband: int
+    same_angle_adj_penalty: int
     max_run_lengths: List[int]
     orientation_violations: List[str]
     reg_penalty: int
@@ -86,6 +89,7 @@ def score_sst(
     max_pct: Optional[float] = None,
     special_max_pct: Optional[Dict[str, float]] = None,
     reg_weight: int = 1,
+    same_angle_weight: Optional[int] = None,
 ) -> ScoreMetrics:
     if not grid:
         raise ValueError("grid is empty")
@@ -97,6 +101,8 @@ def score_sst(
     coupling_bad = 0
     coupling_good_inband = 0
     coupling_bad_inband = 0
+    same_angle_adj_total = 0
+    same_angle_adj_inband = 0
     max_runs: List[int] = []
     adjacency_pairs_total: List[Tuple[int, int, int, str, str, bool]] = []
     adjacency_pairs_inband: List[Tuple[int, int, int, str, str, bool]] = []
@@ -142,6 +148,10 @@ def score_sst(
                     coupling_good_inband += 1
                 else:
                     coupling_bad_inband += 1
+            if a == b:
+                same_angle_adj_total += 1
+                if in_band:
+                    same_angle_adj_inband += 1
 
     external_violations = 0
     external_preference_miss = 0
@@ -204,6 +214,11 @@ def score_sst(
                     reg_penalty += diff
         reg_penalty *= int(reg_weight)
 
+    same_angle_adj_penalty = 0
+    if same_angle_weight is not None:
+        count = same_angle_adj_inband if band_k is not None else same_angle_adj_total
+        same_angle_adj_penalty = int(same_angle_weight) * count
+
     return ScoreMetrics(
         inband_0_90=inband_0_90,
         total_0_90=total_0_90,
@@ -215,6 +230,9 @@ def score_sst(
         coupling_bad=coupling_bad,
         coupling_good_inband=coupling_good_inband,
         coupling_bad_inband=coupling_bad_inband,
+        same_angle_adj_total=same_angle_adj_total,
+        same_angle_adj_inband=same_angle_adj_inband,
+        same_angle_adj_penalty=same_angle_adj_penalty,
         max_run_lengths=max_runs,
         orientation_violations=orientation_violations,
         reg_penalty=reg_penalty,

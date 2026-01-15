@@ -56,6 +56,19 @@ class TestScoringEvaluator(unittest.TestCase):
         self.assertEqual(len(metrics.adjacency_pairs_total), 5)
         self.assertEqual(len(metrics.adjacency_pairs_inband), 2)
 
+    def test_scoring_same_angle_adjacency(self):
+        from sst_scoring import score_sst
+
+        grid = [
+            ["90"],
+            ["90"],
+            ["90"],
+        ]
+        metrics = score_sst(grid, band_k=None, same_angle_weight=5)
+        self.assertEqual(metrics.same_angle_adj_total, 2)
+        self.assertEqual(metrics.same_angle_adj_inband, 2)
+        self.assertEqual(metrics.same_angle_adj_penalty, 10)
+
     def test_scoring_dropoff_excess(self):
         from sst_scoring import score_sst
 
@@ -81,6 +94,7 @@ class TestScoringEvaluator(unittest.TestCase):
             InterlaminarShearRule,
             RegularDistributionRule,
             RuleConfig,
+            SameAngleAdjacencyRule,
             SSTProblem,
         )
 
@@ -88,7 +102,7 @@ class TestScoringEvaluator(unittest.TestCase):
             ["+45", "+45"],
             ["-45", "-45"],
             ["0", "DROP"],
-            ["90", "DROP"],
+            ["0", "DROP"],
         ]
         T = [4, 2]
         rules = [
@@ -99,6 +113,7 @@ class TestScoringEvaluator(unittest.TestCase):
             CouplingRule(RuleConfig(mode="SOFT", weight=1)),
             InterlaminarShearRule(RuleConfig(mode="SOFT", weight=1)),
             RegularDistributionRule(RuleConfig(mode="SOFT", weight=1)),
+            SameAngleAdjacencyRule(RuleConfig(mode="SOFT", weight=5)),
         ]
         problem = SSTProblem(T=T, rules=rules)
         sol = problem.solve(
@@ -115,6 +130,7 @@ class TestScoringEvaluator(unittest.TestCase):
             drop_window=3,
             drop_k=0,
             reg_weight=1,
+            same_angle_weight=5,
         )
         report = sol.rule_report
         self.assertEqual(report["InterlaminarShear"]["count"], metrics.total_0_90)
@@ -122,3 +138,9 @@ class TestScoringEvaluator(unittest.TestCase):
         self.assertEqual(report["ExternalPlies"]["count"], metrics.external_violations)
         self.assertEqual(report["DropOffUniform"]["count"], metrics.drop_event_excess)
         self.assertEqual(report["RegularDistribution"]["penalty"], metrics.reg_penalty)
+        self.assertEqual(
+            report["SameAngleAdjacency"]["count"], metrics.same_angle_adj_total
+        )
+        self.assertEqual(
+            report["SameAngleAdjacency"]["penalty"], metrics.same_angle_adj_penalty
+        )

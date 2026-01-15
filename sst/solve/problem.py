@@ -18,6 +18,7 @@ from sst.rules.interlaminar import InterlaminarShearRule
 from sst.rules.max_grouping import MaxGroupingRule
 from sst.rules.orientation_percentage import OrientationPercentageRule
 from sst.rules.regular_distribution import RegularDistributionRule
+from sst.rules.same_angle_adjacency import SameAngleAdjacencyRule
 from sst.rules.symmetry import SymmetryRule
 from sst.solve import staged
 from sst.solve.infeasibility import (
@@ -77,7 +78,15 @@ class SSTProblem:
         return normalized
 
     def _is_heavy_rule(self, rule: Rule) -> bool:
-        return isinstance(rule, (RegularDistributionRule, CouplingRule, InterlaminarShearRule))
+        return isinstance(
+            rule,
+            (
+                RegularDistributionRule,
+                CouplingRule,
+                InterlaminarShearRule,
+                SameAngleAdjacencyRule,
+            ),
+        )
 
     def _rules_for_stage(self, stage: str, rules: Sequence[Rule]) -> List[Rule]:
         stage = stage.lower()
@@ -617,7 +626,14 @@ class SSTProblem:
                 "assumption_friendly", False
             ):
                 return True
-            if isinstance(rule, (CouplingRule, InterlaminarShearRule)):
+            if isinstance(
+                rule,
+                (
+                    CouplingRule,
+                    InterlaminarShearRule,
+                    SameAngleAdjacencyRule,
+                ),
+            ):
                 return True
         return False
 

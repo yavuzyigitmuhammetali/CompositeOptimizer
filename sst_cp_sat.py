@@ -30,6 +30,7 @@ from sst.rules.interlaminar import InterlaminarShearRule
 from sst.rules.max_grouping import MaxGroupingRule
 from sst.rules.orientation_percentage import OrientationPercentageRule
 from sst.rules.regular_distribution import RegularDistributionRule
+from sst.rules.same_angle_adjacency import SameAngleAdjacencyRule
 from sst.rules.symmetry import SymmetryRule
 from sst.solve.problem import SSTProblem
 from sst.solve.benchmark import run_benchmarks

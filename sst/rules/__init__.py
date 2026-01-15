@@ -16,6 +16,7 @@ from .interlaminar import InterlaminarShearRule
 from .max_grouping import MaxGroupingRule
 from .orientation_percentage import OrientationPercentageRule
 from .regular_distribution import RegularDistributionRule
+from .same_angle_adjacency import SameAngleAdjacencyRule
 from .symmetry import SymmetryRule
 
 __all__ = [
@@ -35,5 +36,6 @@ __all__ = [
     "MaxGroupingRule",
     "OrientationPercentageRule",
     "RegularDistributionRule",
+    "SameAngleAdjacencyRule",
     "SymmetryRule",
 ]

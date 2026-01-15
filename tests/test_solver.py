@@ -1,5 +1,6 @@
 import time
 import unittest
+import itertools
 
 from sst_cp_sat import (
     BalanceRule,
@@ -8,6 +9,7 @@ from sst_cp_sat import (
     InterlaminarShearRule,
     RegularDistributionRule,
     RuleConfig,
+    SameAngleAdjacencyRule,
     SSTProblem,
     SymmetryRule,
     run_benchmarks,
@@ -114,6 +116,62 @@ class TestSST(unittest.TestCase):
         )
         self.assertEqual(errors, [])
         self.assertGreater(sol.rule_report["Coupling"]["count"], 0)
+
+    def test_same_angle_adjacency_improves_spread(self):
+        from sst_scoring import score_sst
+
+        rule = SameAngleAdjacencyRule(RuleConfig(mode="SOFT", weight=10))
+        targets = [{"0": 2, "90": 2}]
+        problem = SSTProblem(
+            T=[4],
+            targets=targets,
+            rules=[rule],
+            num_search_workers=1,
+            random_seed=1,
+        )
+        sol = problem.solve(stage="polish", time_limit_s=1.0)
+        self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
+        self.assertEqual(validate_solution([4], sol.grid, targets=targets), [])
+
+        worse_grid = [["0"], ["0"], ["90"], ["90"]]
+        worse = score_sst(worse_grid, band_k=None, same_angle_weight=10)
+        best = score_sst(sol.grid, band_k=None, same_angle_weight=10)
+        self.assertLess(best.same_angle_adj_total, worse.same_angle_adj_total)
+        self.assertEqual(
+            sol.rule_report["SameAngleAdjacency"]["count"],
+            best.same_angle_adj_total,
+        )
+
+    def test_lexi_same_angle_minimizes_count(self):
+        from sst_scoring import score_sst
+
+        rules = [
+            InterlaminarShearRule(RuleConfig(mode="SOFT", weight=1)),
+            SameAngleAdjacencyRule(RuleConfig(mode="SOFT", weight=1)),
+        ]
+        targets = [{"+45": 2, "-45": 2}]
+        problem = SSTProblem(
+            T=[4],
+            targets=targets,
+            rules=rules,
+            num_search_workers=1,
+            random_seed=1,
+        )
+        sol = problem.solve_staged(
+            time_limits={"feasible": 0.1, "optimize_core": 0.2, "polish": 0.5},
+            adjacency_band_k=None,
+        )
+        self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
+
+        metrics_sol = score_sst(sol.grid, band_k=None)
+        angles = ["+45", "+45", "-45", "-45"]
+        min_count = None
+        for perm in set(itertools.permutations(angles)):
+            grid = [[val] for val in perm]
+            metrics = score_sst(grid, band_k=None)
+            if min_count is None or metrics.same_angle_adj_total < min_count:
+                min_count = metrics.same_angle_adj_total
+        self.assertEqual(metrics_sol.same_angle_adj_total, min_count)
 
     def test_half_laminate_symmetry_matches_full(self):
         locks = {(0, 0): "+45", (1, 0): "0", (2, 0): "90"}
