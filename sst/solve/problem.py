@@ -1,0 +1,769 @@
+from __future__ import annotations
+
+import time
+from typing import Dict, List, Optional, Sequence, Set, Tuple
+
+from ortools.sat.python import cp_model
+
+from sst.model.adjacency import build_adjacency
+from sst.model.constraints import add_core_constraints
+from sst.model.helpers import _bool_and, _bool_or, _enforce_if, scale_lexicographic_tiers
+from sst.model.types import ANGLE_INDEX, ANGLE_STRINGS, SSTSolution
+from sst.model.variables import build_variables
+from sst.rules.base import Rule, _normalize_angle_value
+from sst.rules.coupling import CouplingRule
+from sst.rules.dropoff_uniform import DropOffUniformRule
+from sst.rules.external_plies import ExternalPliesRule
+from sst.rules.interlaminar import InterlaminarShearRule
+from sst.rules.max_grouping import MaxGroupingRule
+from sst.rules.orientation_percentage import OrientationPercentageRule
+from sst.rules.regular_distribution import RegularDistributionRule
+from sst.rules.symmetry import SymmetryRule
+from sst.solve import staged
+from sst.solve.infeasibility import (
+    assumption_context,
+    collect_infeasible_assumptions,
+)
+
+
+def _angle_to_str(index: int) -> str:
+    return ANGLE_STRINGS[index]
+
+
+class SSTProblem:
+    def __init__(
+        self,
+        T: Sequence[int],
+        locks: Optional[Dict[Tuple[int, int], object]] = None,
+        targets: Optional[Sequence[object]] = None,
+        rules: Optional[List[Rule]] = None,
+        time_limit_s: Optional[float] = None,
+        num_search_workers: int = 8,
+        lexicographic_tiers: Optional[List[List[str]]] = None,
+        use_half_laminate: bool = True,
+        random_seed: int = 1,
+    ):
+        self.T = list(T)
+        self.P = len(self.T)
+        self.R_full = max(self.T) if self.T else 0
+        self.locks = locks or {}
+        self.targets = self._normalize_targets(targets)
+        self.rules = rules or []
+        self.time_limit_s = time_limit_s
+        self.num_search_workers = num_search_workers
+        self.lexicographic_tiers = lexicographic_tiers
+        self.use_half_laminate = use_half_laminate
+        self.random_seed = random_seed
+
+    def _normalize_targets(self, targets: Optional[Sequence[object]]) -> List[List[int]]:
+        if targets is None:
+            return [[0, 0, 0, 0] for _ in range(self.P)]
+        if len(targets) != self.P:
+            raise ValueError("targets length must match panel count")
+        normalized = []
+        for entry in targets:
+            if isinstance(entry, dict):
+                counts = [0, 0, 0, 0]
+                for key, val in entry.items():
+                    idx = _normalize_angle_value(key)
+                    if idx is None:
+                        raise ValueError("DROP not allowed in targets")
+                    counts[idx] = int(val)
+                normalized.append(counts)
+            else:
+                if len(entry) != 4:
+                    raise ValueError("targets entries must have 4 values")
+                normalized.append([int(v) for v in entry])
+        return normalized
+
+    def _is_heavy_rule(self, rule: Rule) -> bool:
+        return isinstance(rule, (RegularDistributionRule, CouplingRule, InterlaminarShearRule))
+
+    def _rules_for_stage(self, stage: str, rules: Sequence[Rule]) -> List[Rule]:
+        stage = stage.lower()
+        filtered = []
+        for rule in rules:
+            if not rule.config.enabled:
+                continue
+            mode = rule.config.mode.upper()
+            if stage == "feasible":
+                if mode == "HARD":
+                    filtered.append(rule)
+            elif stage == "optimize_core":
+                if mode == "HARD":
+                    filtered.append(rule)
+                elif mode == "SOFT" and not self._is_heavy_rule(rule):
+                    filtered.append(rule)
+            elif stage == "polish":
+                filtered.append(rule)
+            else:
+                raise ValueError(f"Unknown stage: {stage}")
+        return filtered
+
+    def _symmetry_hard_enabled(self, rules: Sequence[Rule]) -> bool:
+        for rule in rules:
+            if (
+                isinstance(rule, SymmetryRule)
+                and rule.config.enabled
+                and rule.config.mode.upper() == "HARD"
+            ):
+                return True
+        return False
+
+    def _build_polish_lexicographic_tiers(
+        self, rules: Sequence[Rule]
+    ) -> List[List[str]]:
+        soft_names = []
+        for rule in rules:
+            if not rule.config.enabled:
+                continue
+            if rule.config.mode.upper() != "SOFT":
+                continue
+            if not rule.supports_soft:
+                continue
+            soft_names.append(rule.name)
+        tier1 = ["InterlaminarShear"] if "InterlaminarShear" in soft_names else []
+        tier2 = ["Coupling"] if "Coupling" in soft_names else []
+        tier3 = []
+        if "RegularDistribution" in soft_names:
+            tier3.append("RegularDistribution")
+        for name in soft_names:
+            if name in ("InterlaminarShear", "Coupling", "RegularDistribution"):
+                continue
+            tier3.append(name)
+        return [tier1, tier2, tier3]
+
+    def _row_context(self, half_laminate: bool) -> Dict:
+        if not half_laminate:
+            return {
+                "R_model": self.R_full,
+                "R_full": self.R_full,
+                "row_weights": [1] * self.R_full,
+                "row_map_full_to_model": list(range(self.R_full)),
+            }
+        R_model = (self.R_full + 1) // 2
+        row_weights = [2] * R_model
+        if self.R_full % 2 == 1:
+            row_weights[-1] = 1
+        row_map = []
+        for r in range(self.R_full):
+            if r < R_model:
+                row_map.append(r)
+            else:
+                row_map.append(self.R_full - 1 - r)
+        return {
+            "R_model": R_model,
+            "R_full": self.R_full,
+            "row_weights": row_weights,
+            "row_map_full_to_model": row_map,
+        }
+
+    def _collect_model_stats(self, model: cp_model.CpModel) -> Dict[str, int]:
+        vars_proto = model.Proto().variables
+        bool_count = 0
+        for var in vars_proto:
+            if len(var.domain) == 2 and var.domain[0] == 0 and var.domain[1] == 1:
+                bool_count += 1
+        total = len(vars_proto)
+        return {"vars_total": total, "vars_bool": bool_count, "vars_int": total - bool_count}
+
+    def solve_staged(
+        self,
+        stages: Optional[List[str]] = None,
+        hints: Optional[Dict] = None,
+        use_lns_in_polish: bool = False,
+        time_limits: Optional[Dict[str, float]] = None,
+        adjacency_band_k: Optional[int] = None,
+        collect_stage_stats: bool = False,
+        interlaminar_total_delta: int = 6,
+    ) -> SSTSolution:
+        return staged.solve_staged(
+            self,
+            stages=stages,
+            hints=hints,
+            use_lns_in_polish=use_lns_in_polish,
+            time_limits=time_limits,
+            adjacency_band_k=adjacency_band_k,
+            collect_stage_stats=collect_stage_stats,
+            interlaminar_total_delta=interlaminar_total_delta,
+        )
+
+    def _solve_polish_lexi_multi(
+        self,
+        hints: Optional[Dict],
+        explain_infeasibility: bool,
+        time_limit_s: Optional[float],
+        adjacency_band_k: Optional[int],
+        collect_stats: bool,
+        use_lns: bool,
+        interlaminar_total_delta: int,
+    ) -> SSTSolution:
+        return staged.solve_polish_lexi_multi(
+            self,
+            hints=hints,
+            explain_infeasibility=explain_infeasibility,
+            time_limit_s=time_limit_s,
+            adjacency_band_k=adjacency_band_k,
+            collect_stats=collect_stats,
+            use_lns=use_lns,
+            interlaminar_total_delta=interlaminar_total_delta,
+        )
+
+    def _compute_interlaminar_optima(
+        self,
+        *,
+        solve_with_retry,
+        explain_infeasibility: bool,
+        time_limit_s: Optional[float],
+        adjacency_band_k: Optional[int],
+    ) -> Tuple[Optional[SSTSolution], Optional[int], Optional[SSTSolution], Optional[int]]:
+        return staged.compute_interlaminar_optima(
+            self,
+            solve_with_retry=solve_with_retry,
+            explain_infeasibility=explain_infeasibility,
+            time_limit_s=time_limit_s,
+            adjacency_band_k=adjacency_band_k,
+        )
+
+    def _solve_polish_epsilon_delta(
+        self,
+        *,
+        solve_with_retry,
+        hints: Optional[Dict],
+        explain_infeasibility: bool,
+        time_limit_s: Optional[float],
+        adjacency_band_k: Optional[int],
+        collect_stats: bool,
+        use_lns: bool,
+        soft_names: List[str],
+        ib_star: int,
+        total_bound: int,
+    ) -> Optional[SSTSolution]:
+        return staged.solve_polish_epsilon_delta(
+            self,
+            solve_with_retry=solve_with_retry,
+            hints=hints,
+            explain_infeasibility=explain_infeasibility,
+            time_limit_s=time_limit_s,
+            adjacency_band_k=adjacency_band_k,
+            collect_stats=collect_stats,
+            use_lns=use_lns,
+            soft_names=soft_names,
+            ib_star=ib_star,
+            total_bound=total_bound,
+        )
+
+    def _evaluate_fixed_solution(
+        self,
+        grid: List[List[str]],
+        adjacency_band_k: Optional[int],
+        collect_stats: bool,
+        notes: Optional[Dict[str, str]] = None,
+    ) -> SSTSolution:
+        return staged.evaluate_fixed_solution(
+            self,
+            grid,
+            adjacency_band_k=adjacency_band_k,
+            collect_stats=collect_stats,
+            notes=notes,
+        )
+
+    def _build_interlaminar_total_penalties(
+        self,
+        model: cp_model.CpModel,
+        vars,
+        data,
+        weight: int,
+    ) -> List[Tuple[cp_model.IntVar, int]]:
+        angle_is = vars["angle_is"]
+        active = vars["active"]
+        next_is_k = vars.get("next_is_k")
+        R = data["R"]
+        R_full = data.get("R_full", R)
+        row_map = data.get("row_map_full_to_model")
+        P = data["P"]
+        idx0 = ANGLE_INDEX["0"]
+        idx90 = ANGLE_INDEX["90"]
+        penalties = []
+        for p in range(P):
+            if next_is_k is None:
+                for r in range(R - 1):
+                    pair_active = _bool_and(
+                        model,
+                        [active[r][p], active[r + 1][p]],
+                        f"pair_active_total_{p}_{r}",
+                    )
+                    case1 = _bool_and(
+                        model,
+                        [angle_is[r][idx0], angle_is[r + 1][idx90]],
+                        f"shear_total_case1_{p}_{r}",
+                    )
+                    case2 = _bool_and(
+                        model,
+                        [angle_is[r][idx90], angle_is[r + 1][idx0]],
+                        f"shear_total_case2_{p}_{r}",
+                    )
+                    bad = _bool_or(
+                        model, [case1, case2], f"shear_total_bad_{p}_{r}"
+                    )
+                    violation = _bool_and(
+                        model,
+                        [pair_active, bad],
+                        f"shear_total_violation_{p}_{r}",
+                    )
+                    penalties.append((violation, weight))
+            else:
+                for r in range(R_full - 1):
+                    for k in range(r + 1, R_full):
+                        adj = next_is_k[r][k][p]
+                        if adj is None:
+                            continue
+                        r_idx = row_map[r] if row_map else r
+                        k_idx = row_map[k] if row_map else k
+                        case1 = _bool_and(
+                            model,
+                            [angle_is[r_idx][idx0], angle_is[k_idx][idx90]],
+                            f"shear_total_case1_{p}_{r}_{k}",
+                        )
+                        case2 = _bool_and(
+                            model,
+                            [angle_is[r_idx][idx90], angle_is[k_idx][idx0]],
+                            f"shear_total_case2_{p}_{r}_{k}",
+                        )
+                        bad = _bool_or(
+                            model, [case1, case2], f"shear_total_bad_{p}_{r}_{k}"
+                        )
+                        violation = _bool_and(
+                            model,
+                            [adj, bad],
+                            f"shear_total_violation_{p}_{r}_{k}",
+                        )
+                        penalties.append((violation, weight))
+        return penalties
+
+    def solve(
+        self,
+        hints: Optional[Dict] = None,
+        explain_infeasibility: bool = True,
+        stage: Optional[str] = None,
+        collect_stats: bool = False,
+        use_lns: bool = False,
+        time_limit_s: Optional[float] = None,
+        adjacency_band_k: Optional[int] = None,
+        fixed_grid: Optional[List[List[str]]] = None,
+        lexicographic_tiers: Optional[List[List[str]]] = None,
+        objective_rule_names: Optional[List[str]] = None,
+        objective_use_count: Optional[Set[str]] = None,
+        penalty_equalities: Optional[Dict[str, int]] = None,
+        include_soft_rules: Optional[Set[str]] = None,
+        penalty_upper_bounds: Optional[Dict[str, int]] = None,
+    ) -> SSTSolution:
+        stage_name = (stage or "polish").lower()
+        rules_stage = self._rules_for_stage(stage_name, self.rules)
+        if include_soft_rules is not None:
+            filtered = []
+            for rule in rules_stage:
+                if (
+                    rule.config.mode.upper() == "SOFT"
+                    and rule.supports_soft
+                    and rule.name not in include_soft_rules
+                ):
+                    continue
+                filtered.append(rule)
+            rules_stage = filtered
+        symmetry_hard = self._symmetry_hard_enabled(rules_stage)
+        half_laminate = self.use_half_laminate and symmetry_hard
+        row_ctx = self._row_context(half_laminate)
+
+        rules_to_apply = []
+        symmetry_elided = False
+        for rule in rules_stage:
+            if (
+                half_laminate
+                and isinstance(rule, SymmetryRule)
+                and rule.config.mode.upper() == "HARD"
+            ):
+                symmetry_elided = True
+                continue
+            rules_to_apply.append(rule)
+
+        model = cp_model.CpModel()
+        data = {
+            "T": self.T,
+            "P": self.P,
+            "R": row_ctx["R_model"],
+            "R_full": row_ctx["R_full"],
+            "row_weights": row_ctx["row_weights"],
+            "row_map_full_to_model": row_ctx["row_map_full_to_model"],
+            "half_laminate": half_laminate,
+            "locks": self.locks,
+            "targets": self.targets,
+        }
+        vars = self._build_variables(model, data)
+        adjacency_full = any(
+            isinstance(rule, MaxGroupingRule)
+            and rule.config.params.get("assumption_friendly", False)
+            for rule in rules_to_apply
+        )
+        data["adjacency_band_k"] = adjacency_band_k
+        data["adjacency_full"] = adjacency_full
+        needs_total = False
+        if objective_rule_names and "InterlaminarShearTotal" in objective_rule_names:
+            needs_total = True
+        if penalty_equalities and "InterlaminarShearTotal" in penalty_equalities:
+            needs_total = True
+        if penalty_upper_bounds and "InterlaminarShearTotal" in penalty_upper_bounds:
+            needs_total = True
+        if self._needs_adjacency(rules_to_apply) or needs_total:
+            vars.update(self._build_adjacency(model, vars, data))
+
+        assumption_fn, assumption_labels = assumption_context(
+            model, explain_infeasibility
+        )
+
+        self._add_core_constraints(model, vars, data, assumption_fn)
+        if fixed_grid is not None:
+            self._apply_fixed_grid(model, vars, data, fixed_grid)
+        else:
+            self._apply_hints(model, vars, hints or {}, data)
+
+        penalty_map: Dict[str, List[Tuple[cp_model.IntVar, int]]] = {}
+        notes: Dict[str, str] = {}
+
+        for rule in rules_to_apply:
+            if not rule.config.enabled:
+                continue
+            mode = rule.config.mode.upper()
+            if mode == "HARD":
+                assumption = None
+                if assumption_fn is not None:
+                    if isinstance(rule, MaxGroupingRule) and not rule.config.params.get(
+                        "assumption_friendly", False
+                    ):
+                        notes.setdefault(
+                            rule.name,
+                            "Assumptions not supported for automaton constraints.",
+                        )
+                    else:
+                        assumption = assumption_fn(f"hard_rule:{rule.name}")
+                rule.apply_hard(model, vars, data, assumption)
+                penalty_map[rule.name] = []
+            elif mode == "SOFT":
+                if not rule.supports_soft:
+                    assumption = None
+                    if assumption_fn is not None:
+                        if isinstance(rule, MaxGroupingRule) and not rule.config.params.get(
+                            "assumption_friendly", False
+                        ):
+                            notes.setdefault(
+                                rule.name,
+                                "Assumptions not supported for automaton constraints.",
+                            )
+                        else:
+                            assumption = assumption_fn(f"hard_rule:{rule.name}")
+                    rule.apply_hard(model, vars, data, assumption)
+                    if rule.name in notes:
+                        notes[rule.name] = (
+                            f"{notes[rule.name]} SOFT not supported; enforced as HARD."
+                        )
+                    else:
+                        notes[rule.name] = "SOFT not supported; enforced as HARD."
+                    penalty_map[rule.name] = []
+                else:
+                    penalty_map[rule.name] = rule.add_soft(model, vars, data)
+            else:
+                raise ValueError(f"Unknown rule mode: {rule.config.mode}")
+
+        if symmetry_elided:
+            notes["Symmetry"] = "Enforced by half-laminate formulation."
+            penalty_map.setdefault("Symmetry", [])
+
+        if (
+            (objective_rule_names and "InterlaminarShearTotal" in objective_rule_names)
+            or (penalty_equalities and "InterlaminarShearTotal" in penalty_equalities)
+            or (penalty_upper_bounds and "InterlaminarShearTotal" in penalty_upper_bounds)
+        ):
+            weight = 1
+            for rule in rules_to_apply:
+                if isinstance(rule, InterlaminarShearRule):
+                    weight = rule.config.weight
+                    break
+            penalty_map["InterlaminarShearTotal"] = (
+                self._build_interlaminar_total_penalties(model, vars, data, weight)
+            )
+
+        if penalty_equalities:
+            for name, target in penalty_equalities.items():
+                penalties = penalty_map.get(name)
+                if penalties is None:
+                    continue
+                count_expr = sum(var for var, _ in penalties)
+                model.Add(count_expr == int(target))
+        if penalty_upper_bounds:
+            for name, bound in penalty_upper_bounds.items():
+                penalties = penalty_map.get(name)
+                if penalties is None:
+                    continue
+                count_expr = sum(var for var, _ in penalties)
+                model.Add(count_expr <= int(bound))
+
+        objective_terms = []
+        if objective_rule_names is not None and stage_name != "feasible":
+            use_count = objective_use_count or set()
+            for name in objective_rule_names:
+                for var, weight in penalty_map.get(name, []):
+                    obj_weight = 1 if name in use_count else weight
+                    objective_terms.append((var, obj_weight))
+        else:
+            lexicographic = lexicographic_tiers or self.lexicographic_tiers
+            if lexicographic and stage_name != "feasible":
+                tiers = []
+                for tier_rules in lexicographic:
+                    tier_terms = []
+                    for name in tier_rules:
+                        tier_terms.extend(penalty_map.get(name, []))
+                    tiers.append(tier_terms)
+                scaled = scale_lexicographic_tiers(tiers)
+                for tier in scaled:
+                    objective_terms.extend(tier)
+            else:
+                for items in penalty_map.values():
+                    objective_terms.extend(items)
+
+        if objective_terms and stage_name != "feasible":
+            model.Minimize(sum(weight * var for var, weight in objective_terms))
+
+        solver = cp_model.CpSolver()
+        solver.parameters.num_search_workers = self.num_search_workers
+        solver.parameters.random_seed = self.random_seed
+        stage_limit = time_limit_s if time_limit_s is not None else self.time_limit_s
+        if stage_limit is not None:
+            solver.parameters.max_time_in_seconds = stage_limit
+        if use_lns and stage_name == "polish":
+            solver.parameters.use_lns = True
+        if hints:
+            solver.parameters.search_branching = solver.parameters.HINT_SEARCH
+
+        stats = {}
+        if collect_stats:
+            stats = self._collect_model_stats(model)
+
+        status = solver.Solve(model)
+        status_name = solver.StatusName(status)
+        infeasible_assumptions = collect_infeasible_assumptions(
+            solver, assumption_labels, explain_infeasibility
+        )
+
+        if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            grid = self._extract_grid(solver, vars, data)
+            objective_value = (
+                int(solver.ObjectiveValue())
+                if objective_terms and stage_name != "feasible"
+                else 0
+            )
+        else:
+            grid = []
+            objective_value = None
+
+        rule_report = {}
+        for rule in rules_to_apply:
+            if not rule.config.enabled:
+                continue
+            penalties = penalty_map.get(rule.name, [])
+            penalty_sum = 0
+            count_sum = 0
+            if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+                for var, weight in penalties:
+                    val = int(solver.Value(var))
+                    penalty_sum += val * weight
+                    count_sum += val
+            rule_report[rule.name] = {"penalty": penalty_sum, "count": count_sum}
+
+        if "InterlaminarShearTotal" in penalty_map and "InterlaminarShearTotal" not in rule_report:
+            penalties = penalty_map.get("InterlaminarShearTotal", [])
+            penalty_sum = 0
+            count_sum = 0
+            if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+                for var, weight in penalties:
+                    val = int(solver.Value(var))
+                    penalty_sum += val * weight
+                    count_sum += val
+            rule_report["InterlaminarShearTotal"] = {
+                "penalty": penalty_sum,
+                "count": count_sum,
+            }
+
+        if symmetry_elided and "Symmetry" not in rule_report:
+            rule_report["Symmetry"] = {"penalty": 0, "count": 0}
+
+        return SSTSolution(
+            status=status_name,
+            objective_value=objective_value,
+            grid=grid,
+            rule_report=rule_report,
+            notes=notes,
+            infeasible_assumptions=infeasible_assumptions,
+            stats=stats,
+        )
+
+    def _build_variables(self, model: cp_model.CpModel, data):
+        return build_variables(model, data, self.P, self.T)
+
+    def _needs_adjacency(self, rules: Sequence[Rule]) -> bool:
+        for rule in rules:
+            if not rule.config.enabled:
+                continue
+            if isinstance(rule, MaxGroupingRule) and rule.config.params.get(
+                "assumption_friendly", False
+            ):
+                return True
+            if isinstance(rule, (CouplingRule, InterlaminarShearRule)):
+                return True
+        return False
+
+    def _build_adjacency(self, model: cp_model.CpModel, vars, data):
+        return build_adjacency(model, vars, data)
+
+    def _add_core_constraints(
+        self, model: cp_model.CpModel, vars, data, assumption_fn=None
+    ) -> None:
+        add_core_constraints(
+            model,
+            vars,
+            data,
+            self.P,
+            self.T,
+            self.locks,
+            _normalize_angle_value,
+            _angle_to_str,
+            _enforce_if,
+            assumption_fn=assumption_fn,
+        )
+
+    def _apply_hints(self, model: cp_model.CpModel, vars, hints: Dict, data) -> None:
+        if not hints:
+            return
+        angle = vars["angle"]
+        active = vars["active"]
+        R_full = data["R_full"]
+        R_model = data["R"]
+        row_map = data["row_map_full_to_model"]
+
+        def map_row(idx, length):
+            if length == R_model:
+                return idx
+            if length == R_full:
+                return row_map[idx]
+            return None
+
+        if "angle" in hints:
+            angle_hints = {}
+            length = len(hints["angle"])
+            for r, value in enumerate(hints["angle"]):
+                mapped = map_row(r, length)
+                if mapped is None:
+                    continue
+                idx = _normalize_angle_value(value)
+                if idx is None:
+                    continue
+                if mapped in angle_hints and angle_hints[mapped] != idx:
+                    angle_hints[mapped] = None
+                else:
+                    angle_hints[mapped] = idx
+            for r, idx in angle_hints.items():
+                if idx is not None:
+                    model.AddHint(angle[r], idx)
+        if "active" in hints:
+            active_hints = {}
+            length = len(hints["active"])
+            for r, row in enumerate(hints["active"]):
+                mapped = map_row(r, length)
+                if mapped is None:
+                    continue
+                for p, val in enumerate(row):
+                    key = (mapped, p)
+                    if key in active_hints and active_hints[key] != int(val):
+                        active_hints[key] = None
+                    else:
+                        active_hints[key] = int(val)
+            for (r, p), val in active_hints.items():
+                if val is not None:
+                    model.AddHint(active[r][p], val)
+        if "grid" in hints:
+            angle_hint = {}
+            active_hint = {}
+            length = len(hints["grid"])
+            for r, row in enumerate(hints["grid"]):
+                mapped = map_row(r, length)
+                if mapped is None:
+                    continue
+                for p, val in enumerate(row):
+                    idx = _normalize_angle_value(val)
+                    if idx is None:
+                        key = (mapped, p)
+                        if key in active_hint and active_hint[key] != 0:
+                            active_hint[key] = None
+                        else:
+                            active_hint[key] = 0
+                    else:
+                        key = (mapped, p)
+                        if key in active_hint and active_hint[key] != 1:
+                            active_hint[key] = None
+                        else:
+                            active_hint[key] = 1
+                        angle_hint.setdefault(mapped, set()).add(idx)
+            for (r, p), val in active_hint.items():
+                if val is not None:
+                    model.AddHint(active[r][p], val)
+            for r, indices in angle_hint.items():
+                if len(indices) == 1:
+                    model.AddHint(angle[r], next(iter(indices)))
+
+    def _apply_fixed_grid(
+        self, model: cp_model.CpModel, vars, data, grid: List[List[str]]
+    ) -> None:
+        angle = vars["angle"]
+        active = vars["active"]
+        R_full = data["R_full"]
+        P = data["P"]
+        row_map = data["row_map_full_to_model"]
+        if len(grid) != R_full:
+            raise ValueError("Fixed grid row count does not match R_full.")
+        for row in grid:
+            if len(row) != P:
+                raise ValueError("Fixed grid column count does not match panel count.")
+        fixed_angles = {}
+        for r_full in range(R_full):
+            r_model = row_map[r_full]
+            for p in range(P):
+                idx = _normalize_angle_value(grid[r_full][p])
+                if idx is None:
+                    model.Add(active[r_model][p] == 0)
+                else:
+                    model.Add(active[r_model][p] == 1)
+                    if r_model in fixed_angles and fixed_angles[r_model] != idx:
+                        raise ValueError("Fixed grid has inconsistent row angles.")
+                    fixed_angles[r_model] = idx
+        for r_model, idx in fixed_angles.items():
+            model.Add(angle[r_model] == idx)
+
+    def _extract_grid(self, solver: cp_model.CpSolver, vars, data) -> List[List[str]]:
+        angle = vars["angle"]
+        active = vars["active"]
+        R_full = data["R_full"]
+        row_map = data["row_map_full_to_model"]
+        grid = []
+        for r in range(R_full):
+            r_model = row_map[r]
+            row = []
+            angle_str = _angle_to_str(int(solver.Value(angle[r_model])))
+            for p in range(self.P):
+                if solver.Value(active[r_model][p]) == 0:
+                    row.append("DROP")
+                else:
+                    row.append(angle_str)
+            grid.append(row)
+        return grid
+
+
+__all__ = ["SSTProblem"]

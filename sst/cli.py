@@ -33,16 +33,29 @@ def main(
     solver = _load_solver_module(solver_module)
 
     if args.benchmark:
-        solver.run_benchmarks(short=args.short, verbose=True)
+        from sst.solve.benchmark import run_benchmarks
+
+        run_benchmarks(short=args.short, verbose=True)
         sys.exit(0)
     if args.pareto:
-        solver.run_scenario_a_pareto()
+        from sst.solve.pareto import run_scenario_a_pareto
+
+        run_scenario_a_pareto()
         sys.exit(0)
     if args.ib_it_check:
-        solver.run_scenario_a_interlaminar_check()
+        from sst.solve.pareto import run_scenario_a_interlaminar_check
+
+        run_scenario_a_interlaminar_check()
         sys.exit(0)
 
-    unittest.main(module=test_module, argv=[sys.argv[0]] + remaining)
+    verbosity = 1
+    if "-v" in remaining or "--verbose" in remaining:
+        verbosity = 2
+    if "-q" in remaining or "--quiet" in remaining:
+        verbosity = 0
+    suite = unittest.defaultTestLoader.discover("tests")
+    result = unittest.TextTestRunner(verbosity=verbosity).run(suite)
+    sys.exit(0 if result.wasSuccessful() else 1)
 
 
 if __name__ == "__main__":

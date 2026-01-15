@@ -1,0 +1,73 @@
+import unittest
+
+
+class TestScoringEvaluator(unittest.TestCase):
+    def test_scoring_ok_no_preferred_avoid(self):
+        from sst_scoring import score_sst
+
+        ok = [["+45"], ["-45"]]
+        m_ok = score_sst(ok, T=[2], band_k=1)
+        self.assertEqual(m_ok.total_0_90, 0)
+        self.assertEqual(m_ok.coupling_good, 1)
+        self.assertEqual(m_ok.coupling_bad, 0)
+
+        not_preferred = [["+45"], ["0"]]
+        m_np = score_sst(not_preferred, T=[2], band_k=1)
+        self.assertEqual(m_np.total_0_90, 0)
+        self.assertEqual(m_np.coupling_good, 0)
+        self.assertEqual(m_np.coupling_bad, 1)
+
+        avoid = [["0"], ["90"]]
+        m_avoid = score_sst(avoid, T=[2], band_k=1)
+        self.assertEqual(m_avoid.total_0_90, 1)
+
+    def test_scoring_interlaminar_sanity(self):
+        from sst_scoring import score_sst
+
+        grid = [
+            ["0", "0"],
+            ["DROP", "90"],
+            ["90", "DROP"],
+            ["+45", "+45"],
+            ["-45", "-45"],
+            ["0", "0"],
+        ]
+        metrics = score_sst(grid, band_k=2)
+        self.assertEqual(metrics.total_0_90, 2)
+        self.assertEqual(metrics.inband_0_90, 1)
+        self.assertNotEqual(metrics.total_0_90, metrics.inband_0_90)
+        self.assertEqual(len(metrics.adjacency_pairs_total), 8)
+        self.assertEqual(len(metrics.adjacency_pairs_inband), 3)
+
+    def test_scoring_interlaminar_zero(self):
+        from sst_scoring import score_sst
+
+        grid = [
+            ["0"],
+            ["+45"],
+            ["90"],
+            ["+45"],
+            ["0"],
+            ["-45"],
+        ]
+        metrics = score_sst(grid, band_k=2)
+        self.assertEqual(metrics.total_0_90, 0)
+        self.assertEqual(metrics.inband_0_90, 0)
+        self.assertEqual(len(metrics.adjacency_pairs_total), 5)
+        self.assertEqual(len(metrics.adjacency_pairs_inband), 2)
+
+    def test_scoring_dropoff_excess(self):
+        from sst_scoring import score_sst
+
+        grid = [["0", "0"], ["0", "0"], ["0", "DROP"]]
+        metrics = score_sst(grid, T=[3, 2], drop_window=3, drop_k=0)
+        self.assertEqual(metrics.drop_event_excess, 1)
+
+    def test_scoring_orientation_violations(self):
+        from sst_scoring import orientation_percentage_violations
+
+        grid = [["0"], ["0"], ["0"], ["0"]]
+        violations = orientation_percentage_violations(
+            grid, [4], min_pct=0.25, max_pct=0.6, special_max_pct={"0": 0.5}
+        )
+        self.assertTrue(violations)
