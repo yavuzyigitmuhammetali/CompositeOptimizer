@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import time
+import unittest
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 
@@ -2434,373 +2435,359 @@ def _print_interlaminar_audit(
     print(f"{label} in-band counts per panel: {inband_counts}")
 
 
-if __name__ == "__main__":
-    import argparse
-    import sys
-    import time
-    import unittest
+class TestSST(unittest.TestCase):
+    def test_conflicting_locks_infeasible(self):
+        problem = SSTProblem(T=[1], locks={(0, 0): "DROP"})
+        sol = problem.solve()
+        self.assertEqual(sol.status, "INFEASIBLE")
 
-    class TestSST(unittest.TestCase):
-        def test_conflicting_locks_infeasible(self):
-            problem = SSTProblem(T=[1], locks={(0, 0): "DROP"})
-            sol = problem.solve()
-            self.assertEqual(sol.status, "INFEASIBLE")
+    def test_targets_and_monotonicity(self):
+        targets = [
+            {"0": 1, "90": 1, "+45": 1},
+            {"0": 1, "90": 1},
+        ]
+        problem = SSTProblem(T=[3, 2], targets=targets)
+        sol = problem.solve()
+        self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
+        grid = sol.grid
+        self.assertEqual(len(grid), 3)
+        self.assertEqual(validate_solution([3, 2], grid, targets=targets), [])
 
-        def test_targets_and_monotonicity(self):
-            targets = [
-                {"0": 1, "90": 1, "+45": 1},
-                {"0": 1, "90": 1},
-            ]
-            problem = SSTProblem(T=[3, 2], targets=targets)
-            sol = problem.solve()
-            self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
-            grid = sol.grid
-            self.assertEqual(len(grid), 3)
-            self.assertEqual(validate_solution([3, 2], grid, targets=targets), [])
-
-            def counts_for_panel(panel):
-                counts = {"0": 0, "90": 0, "+45": 0, "-45": 0}
-                for r in range(len(grid)):
-                    val = grid[r][panel]
-                    if val != "DROP":
-                        counts[val] += 1
-                return counts
-
-            counts0 = counts_for_panel(0)
-            counts1 = counts_for_panel(1)
-            self.assertEqual(counts0["0"], 1)
-            self.assertEqual(counts0["90"], 1)
-            self.assertEqual(counts0["+45"], 1)
-            self.assertEqual(counts1["0"], 1)
-            self.assertEqual(counts1["90"], 1)
+        def counts_for_panel(panel):
+            counts = {"0": 0, "90": 0, "+45": 0, "-45": 0}
             for r in range(len(grid)):
-                if grid[r][1] != "DROP":
-                    self.assertNotEqual(grid[r][0], "DROP")
-
-        def test_interlaminar_penalty(self):
-            rule = InterlaminarShearRule(RuleConfig(mode="SOFT", weight=5))
-            bad = SSTProblem(
-                T=[2],
-                locks={(0, 0): "0", (1, 0): "90"},
-                rules=[rule],
-            ).solve()
-            good = SSTProblem(
-                T=[2],
-                locks={(0, 0): "0", (1, 0): "+45"},
-                rules=[rule],
-            ).solve()
-            self.assertEqual(validate_solution([2], bad.grid, locks={(0, 0): "0", (1, 0): "90"}), [])
-            self.assertEqual(validate_solution([2], good.grid, locks={(0, 0): "0", (1, 0): "+45"}), [])
-            self.assertGreater(bad.rule_report["InterlaminarShear"]["penalty"], 0)
-            self.assertEqual(good.rule_report["InterlaminarShear"]["penalty"], 0)
-
-        def test_interlaminar_across_drop_gap(self):
-            rule = InterlaminarShearRule(RuleConfig(mode="SOFT", weight=2))
-            locks = {
-                (0, 1): "0",
-                (1, 1): "DROP",
-                (2, 1): "DROP",
-                (3, 1): "90",
-            }
-            problem = SSTProblem(T=[4, 2], locks=locks, rules=[rule])
-            sol = problem.solve()
-            self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
-            errors = validate_solution(
-                [4, 2],
-                sol.grid,
-                locks=locks,
-                expected_rule_counts={
-                    "InterlaminarShear": sol.rule_report["InterlaminarShear"]["count"]
-                },
-            )
-            self.assertEqual(errors, [])
-            self.assertGreater(sol.rule_report["InterlaminarShear"]["count"], 0)
-
-        def test_coupling_across_drop_gap(self):
-            rule = CouplingRule(RuleConfig(mode="SOFT", weight=2))
-            locks = {
-                (0, 1): "+45",
-                (1, 1): "DROP",
-                (2, 1): "DROP",
-                (3, 1): "+45",
-            }
-            problem = SSTProblem(T=[4, 2], locks=locks, rules=[rule])
-            sol = problem.solve()
-            self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
-            errors = validate_solution(
-                [4, 2],
-                sol.grid,
-                locks=locks,
-                expected_rule_counts={
-                    "Coupling": sol.rule_report["Coupling"]["count"]
-                },
-            )
-            self.assertEqual(errors, [])
-            self.assertGreater(sol.rule_report["Coupling"]["count"], 0)
-
-        def test_grouping_rule_infeasible(self):
-            rule = MaxGroupingRule(RuleConfig(mode="HARD", params={"max_group": 2}))
-            problem = SSTProblem(
-                T=[3],
-                locks={(0, 0): "0", (1, 0): "0", (2, 0): "0"},
-                rules=[rule],
-            )
-            sol = problem.solve()
-            self.assertEqual(sol.status, "INFEASIBLE")
-
-        def test_half_laminate_symmetry_matches_full(self):
-            locks = {(0, 0): "+45", (1, 0): "0", (2, 0): "90"}
-            rules = [SymmetryRule(RuleConfig(mode="HARD"))]
-            half = SSTProblem(T=[6], locks=locks, rules=rules, use_half_laminate=True)
-            full = SSTProblem(T=[6], locks=locks, rules=rules, use_half_laminate=False)
-            sol_half = half.solve()
-            sol_full = full.solve()
-            self.assertIn(sol_half.status, ("OPTIMAL", "FEASIBLE"))
-            self.assertIn(sol_full.status, ("OPTIMAL", "FEASIBLE"))
-            self.assertEqual(sol_half.grid, sol_full.grid)
-            self.assertEqual(validate_solution([6], sol_half.grid, locks=locks), [])
-            for r in range(6):
-                self.assertEqual(sol_half.grid[r][0], sol_half.grid[5 - r][0])
-
-        def test_half_laminate_soft_penalties_equivalent(self):
-            locks = {
-                (0, 0): "+45",
-                (1, 0): "0",
-                (2, 0): "0",
-                (3, 0): "+45",
-                (0, 1): "+45",
-                (1, 1): "DROP",
-                (2, 1): "DROP",
-                (3, 1): "+45",
-            }
-            rules = [
-                SymmetryRule(RuleConfig(mode="HARD")),
-                RegularDistributionRule(RuleConfig(mode="SOFT", weight=1)),
-                DropOffUniformRule(
-                    RuleConfig(mode="SOFT", weight=1, params={"window": 2, "k": 0})
-                ),
-            ]
-            full = SSTProblem(T=[4, 2], locks=locks, rules=rules, use_half_laminate=False)
-            half = SSTProblem(T=[4, 2], locks=locks, rules=rules, use_half_laminate=True)
-            sol_full = full.solve(stage="polish")
-            sol_half = half.solve(stage="polish")
-            self.assertIn(sol_full.status, ("OPTIMAL", "FEASIBLE"))
-            self.assertIn(sol_half.status, ("OPTIMAL", "FEASIBLE"))
-            self.assertEqual(sol_full.grid, sol_half.grid)
-            self.assertEqual(sol_full.objective_value, sol_half.objective_value)
-            self.assertEqual(
-                sol_full.rule_report["RegularDistribution"],
-                sol_half.rule_report["RegularDistribution"],
-            )
-            self.assertEqual(
-                sol_full.rule_report["DropOffUniform"],
-                sol_half.rule_report["DropOffUniform"],
-            )
-
-        def test_staged_solve_improves_objective(self):
-            rules = [BalanceRule(RuleConfig(mode="SOFT", weight=3))]
-            problem = SSTProblem(T=[4], rules=rules)
-            sol = problem.solve_staged()
-            self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
-            core_obj = sol.notes.get("stage_optimize_core_objective")
-            polish_obj = sol.notes.get("stage_polish_objective")
-            self.assertIsNotNone(core_obj)
-            self.assertIsNotNone(polish_obj)
-            self.assertLessEqual(polish_obj, core_obj)
-
-        def test_benchmark_smoke(self):
-            start = time.perf_counter()
-            results = run_benchmarks(short=True, verbose=False)
-            elapsed = time.perf_counter() - start
-            self.assertTrue(results)
-            self.assertLess(elapsed, 5.0)
-
-        def test_grouping_infeasible_assumptions(self):
-            rule = MaxGroupingRule(
-                RuleConfig(
-                    mode="HARD", params={"max_group": 2, "assumption_friendly": True}
-                )
-            )
-            locks = {(0, 0): "0", (1, 0): "0", (2, 0): "0"}
-            problem = SSTProblem(T=[3], locks=locks, rules=[rule])
-            sol = problem.solve()
-            self.assertEqual(sol.status, "INFEASIBLE")
-            self.assertIn("hard_rule:MaxGrouping", sol.infeasible_assumptions)
-
-        def test_dropoff_uniform_events_not_panel_drops(self):
-            rule = DropOffUniformRule(
-                RuleConfig(mode="SOFT", weight=1, params={"window": 3, "k": 0})
-            )
-            locks = {
-                (0, 0): "0",
-                (1, 0): "0",
-                (2, 0): "0",
-                (0, 1): "0",
-                (1, 1): "0",
-                (2, 1): "DROP",
-                (0, 2): "0",
-                (1, 2): "DROP",
-                (2, 2): "DROP",
-            }
-            problem = SSTProblem(T=[3, 2, 1], locks=locks, rules=[rule])
-            sol = problem.solve()
-            self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
-            self.assertEqual(sol.rule_report["DropOffUniform"]["count"], 2)
-
-    class TestAcceptanceScenarios(unittest.TestCase):
-        def test_acceptance_s1_locked_and_targets(self):
-            locks = {(0, 0): "+45", (1, 0): "-45"}
-            targets = [{"+45": 8, "-45": 8, "0": 0, "90": 0}]
-            problem = SSTProblem(T=[16], locks=locks, targets=targets)
-            sol = problem.solve()
-            self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
-            self.assertEqual(validate_solution([16], sol.grid, locks=locks, targets=targets), [])
-            self.assertEqual(sol.grid[0][0], "+45")
-            self.assertEqual(sol.grid[1][0], "-45")
-            counts = {angle: 0 for angle in ANGLE_STRINGS}
-            for r in range(len(sol.grid)):
-                val = sol.grid[r][0]
+                val = grid[r][panel]
                 if val != "DROP":
                     counts[val] += 1
-            self.assertEqual(counts["+45"], 8)
-            self.assertEqual(counts["-45"], 8)
+            return counts
 
-        def test_acceptance_s2_targets_only(self):
-            targets = [{"0": 6, "90": 2, "+45": 2, "-45": 2}]
-            problem = SSTProblem(T=[12], targets=targets)
-            sol = problem.solve()
-            self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
-            self.assertEqual(validate_solution([12], sol.grid, targets=targets), [])
-            counts = {angle: 0 for angle in ANGLE_STRINGS}
-            for r in range(len(sol.grid)):
-                val = sol.grid[r][0]
-                if val != "DROP":
-                    counts[val] += 1
-            self.assertEqual(counts["0"], 6)
-            self.assertEqual(counts["90"], 2)
-            self.assertEqual(counts["+45"], 2)
-            self.assertEqual(counts["-45"], 2)
+        counts0 = counts_for_panel(0)
+        counts1 = counts_for_panel(1)
+        self.assertEqual(counts0["0"], 1)
+        self.assertEqual(counts0["90"], 1)
+        self.assertEqual(counts0["+45"], 1)
+        self.assertEqual(counts1["0"], 1)
+        self.assertEqual(counts1["90"], 1)
+        for r in range(len(grid)):
+            if grid[r][1] != "DROP":
+                self.assertNotEqual(grid[r][0], "DROP")
 
-        def test_acceptance_s3_single_lock(self):
-            locks = {(6, 0): "90"}
-            targets = [{"0": 0, "90": 0, "+45": 0, "-45": 0}]
-            problem = SSTProblem(T=[10], locks=locks, targets=targets)
-            sol = problem.solve()
-            self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
-            self.assertEqual(validate_solution([10], sol.grid, locks=locks, targets=targets), [])
-            self.assertEqual(sol.grid[6][0], "90")
+    def test_interlaminar_penalty(self):
+        rule = InterlaminarShearRule(RuleConfig(mode="SOFT", weight=5))
+        bad = SSTProblem(
+            T=[2],
+            locks={(0, 0): "0", (1, 0): "90"},
+            rules=[rule],
+        ).solve()
+        good = SSTProblem(
+            T=[2],
+            locks={(0, 0): "0", (1, 0): "+45"},
+            rules=[rule],
+        ).solve()
+        self.assertEqual(
+            validate_solution([2], bad.grid, locks={(0, 0): "0", (1, 0): "90"}), []
+        )
+        self.assertEqual(
+            validate_solution([2], good.grid, locks={(0, 0): "0", (1, 0): "+45"}), []
+        )
+        self.assertGreater(bad.rule_report["InterlaminarShear"]["penalty"], 0)
+        self.assertEqual(good.rule_report["InterlaminarShear"]["penalty"], 0)
 
-        def test_acceptance_s4_no_locks_no_targets(self):
-            rule = BalanceRule(RuleConfig(mode="SOFT", weight=3))
-            problem = SSTProblem(T=[6], rules=[rule])
-            sol = problem.solve()
-            self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
-            self.assertEqual(validate_solution([6], sol.grid), [])
-            self.assertIn("Balance", sol.rule_report)
-            self.assertIsInstance(sol.rule_report["Balance"]["penalty"], int)
+    def test_interlaminar_across_drop_gap(self):
+        rule = InterlaminarShearRule(RuleConfig(mode="SOFT", weight=2))
+        locks = {
+            (0, 1): "0",
+            (1, 1): "DROP",
+            (2, 1): "DROP",
+            (3, 1): "90",
+        }
+        problem = SSTProblem(T=[4, 2], locks=locks, rules=[rule])
+        sol = problem.solve()
+        self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
+        errors = validate_solution(
+            [4, 2],
+            sol.grid,
+            locks=locks,
+            expected_rule_counts={
+                "InterlaminarShear": sol.rule_report["InterlaminarShear"]["count"]
+            },
+        )
+        self.assertEqual(errors, [])
+        self.assertGreater(sol.rule_report["InterlaminarShear"]["count"], 0)
 
-        def test_acceptance_s5_many_locks_on_thin_panel(self):
-            T = [72, 64, 56, 48, 40]
-            locks = {}
-            for r in range(40):
-                locks[(r, 4)] = ANGLE_STRINGS[r % 4]
-            problem = SSTProblem(T=T, locks=locks)
-            sol = problem.solve()
-            self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
-            self.assertEqual(validate_solution(T, sol.grid, locks=locks), [])
-            for (r, p), value in locks.items():
-                self.assertEqual(sol.grid[r][p], value)
-            count = sum(1 for r in range(len(sol.grid)) if sol.grid[r][4] != "DROP")
-            self.assertEqual(count, 40)
+    def test_coupling_across_drop_gap(self):
+        rule = CouplingRule(RuleConfig(mode="SOFT", weight=2))
+        locks = {
+            (0, 1): "+45",
+            (1, 1): "DROP",
+            (2, 1): "DROP",
+            (3, 1): "+45",
+        }
+        problem = SSTProblem(T=[4, 2], locks=locks, rules=[rule])
+        sol = problem.solve()
+        self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
+        errors = validate_solution(
+            [4, 2],
+            sol.grid,
+            locks=locks,
+            expected_rule_counts={"Coupling": sol.rule_report["Coupling"]["count"]},
+        )
+        self.assertEqual(errors, [])
+        self.assertGreater(sol.rule_report["Coupling"]["count"], 0)
 
-    class TestScoringEvaluator(unittest.TestCase):
-        def test_scoring_ok_no_preferred_avoid(self):
-            from sst_scoring import score_sst
+    def test_grouping_rule_infeasible(self):
+        rule = MaxGroupingRule(RuleConfig(mode="HARD", params={"max_group": 2}))
+        problem = SSTProblem(
+            T=[3],
+            locks={(0, 0): "0", (1, 0): "0", (2, 0): "0"},
+            rules=[rule],
+        )
+        sol = problem.solve()
+        self.assertEqual(sol.status, "INFEASIBLE")
 
-            ok = [["+45"], ["-45"]]
-            m_ok = score_sst(ok, T=[2], band_k=1)
-            self.assertEqual(m_ok.total_0_90, 0)
-            self.assertEqual(m_ok.coupling_good, 1)
-            self.assertEqual(m_ok.coupling_bad, 0)
+    def test_half_laminate_symmetry_matches_full(self):
+        locks = {(0, 0): "+45", (1, 0): "0", (2, 0): "90"}
+        rules = [SymmetryRule(RuleConfig(mode="HARD"))]
+        half = SSTProblem(T=[6], locks=locks, rules=rules, use_half_laminate=True)
+        full = SSTProblem(T=[6], locks=locks, rules=rules, use_half_laminate=False)
+        sol_half = half.solve()
+        sol_full = full.solve()
+        self.assertIn(sol_half.status, ("OPTIMAL", "FEASIBLE"))
+        self.assertIn(sol_full.status, ("OPTIMAL", "FEASIBLE"))
+        self.assertEqual(sol_half.grid, sol_full.grid)
+        self.assertEqual(validate_solution([6], sol_half.grid, locks=locks), [])
+        for r in range(6):
+            self.assertEqual(sol_half.grid[r][0], sol_half.grid[5 - r][0])
 
-            not_preferred = [["+45"], ["0"]]
-            m_np = score_sst(not_preferred, T=[2], band_k=1)
-            self.assertEqual(m_np.total_0_90, 0)
-            self.assertEqual(m_np.coupling_good, 0)
-            self.assertEqual(m_np.coupling_bad, 1)
+    def test_half_laminate_soft_penalties_equivalent(self):
+        locks = {
+            (0, 0): "+45",
+            (1, 0): "0",
+            (2, 0): "0",
+            (3, 0): "+45",
+            (0, 1): "+45",
+            (1, 1): "DROP",
+            (2, 1): "DROP",
+            (3, 1): "+45",
+        }
+        rules = [
+            SymmetryRule(RuleConfig(mode="HARD")),
+            RegularDistributionRule(RuleConfig(mode="SOFT", weight=1)),
+            DropOffUniformRule(
+                RuleConfig(mode="SOFT", weight=1, params={"window": 2, "k": 0})
+            ),
+        ]
+        full = SSTProblem(
+            T=[4, 2], locks=locks, rules=rules, use_half_laminate=False
+        )
+        half = SSTProblem(T=[4, 2], locks=locks, rules=rules, use_half_laminate=True)
+        sol_full = full.solve(stage="polish")
+        sol_half = half.solve(stage="polish")
+        self.assertIn(sol_full.status, ("OPTIMAL", "FEASIBLE"))
+        self.assertIn(sol_half.status, ("OPTIMAL", "FEASIBLE"))
+        self.assertEqual(sol_full.grid, sol_half.grid)
+        self.assertEqual(sol_full.objective_value, sol_half.objective_value)
+        self.assertEqual(
+            sol_full.rule_report["RegularDistribution"],
+            sol_half.rule_report["RegularDistribution"],
+        )
+        self.assertEqual(
+            sol_full.rule_report["DropOffUniform"],
+            sol_half.rule_report["DropOffUniform"],
+        )
 
-            avoid = [["0"], ["90"]]
-            m_avoid = score_sst(avoid, T=[2], band_k=1)
-            self.assertEqual(m_avoid.total_0_90, 1)
+    def test_staged_solve_improves_objective(self):
+        rules = [BalanceRule(RuleConfig(mode="SOFT", weight=3))]
+        problem = SSTProblem(T=[4], rules=rules)
+        sol = problem.solve_staged()
+        self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
+        core_obj = sol.notes.get("stage_optimize_core_objective")
+        polish_obj = sol.notes.get("stage_polish_objective")
+        self.assertIsNotNone(core_obj)
+        self.assertIsNotNone(polish_obj)
+        self.assertLessEqual(polish_obj, core_obj)
 
-        def test_scoring_interlaminar_sanity(self):
-            from sst_scoring import score_sst
+    def test_benchmark_smoke(self):
+        start = time.perf_counter()
+        results = run_benchmarks(short=True, verbose=False)
+        elapsed = time.perf_counter() - start
+        self.assertTrue(results)
+        self.assertLess(elapsed, 5.0)
 
-            grid = [
-                ["0", "0"],
-                ["DROP", "90"],
-                ["90", "DROP"],
-                ["+45", "+45"],
-                ["-45", "-45"],
-                ["0", "0"],
-            ]
-            metrics = score_sst(grid, band_k=2)
-            self.assertEqual(metrics.total_0_90, 2)
-            self.assertEqual(metrics.inband_0_90, 1)
-            self.assertNotEqual(metrics.total_0_90, metrics.inband_0_90)
-            self.assertEqual(len(metrics.adjacency_pairs_total), 8)
-            self.assertEqual(len(metrics.adjacency_pairs_inband), 3)
+    def test_grouping_infeasible_assumptions(self):
+        rule = MaxGroupingRule(
+            RuleConfig(mode="HARD", params={"max_group": 2, "assumption_friendly": True})
+        )
+        locks = {(0, 0): "0", (1, 0): "0", (2, 0): "0"}
+        problem = SSTProblem(T=[3], locks=locks, rules=[rule])
+        sol = problem.solve()
+        self.assertEqual(sol.status, "INFEASIBLE")
+        self.assertIn("hard_rule:MaxGrouping", sol.infeasible_assumptions)
 
-        def test_scoring_interlaminar_zero(self):
-            from sst_scoring import score_sst
+    def test_dropoff_uniform_events_not_panel_drops(self):
+        rule = DropOffUniformRule(
+            RuleConfig(mode="SOFT", weight=1, params={"window": 3, "k": 0})
+        )
+        locks = {
+            (0, 0): "0",
+            (1, 0): "0",
+            (2, 0): "0",
+            (0, 1): "0",
+            (1, 1): "0",
+            (2, 1): "DROP",
+            (0, 2): "0",
+            (1, 2): "DROP",
+            (2, 2): "DROP",
+        }
+        problem = SSTProblem(T=[3, 2, 1], locks=locks, rules=[rule])
+        sol = problem.solve()
+        self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
+        self.assertEqual(sol.rule_report["DropOffUniform"]["count"], 2)
 
-            grid = [
-                ["0"],
-                ["+45"],
-                ["90"],
-                ["+45"],
-                ["0"],
-                ["-45"],
-            ]
-            metrics = score_sst(grid, band_k=2)
-            self.assertEqual(metrics.total_0_90, 0)
-            self.assertEqual(metrics.inband_0_90, 0)
-            self.assertEqual(len(metrics.adjacency_pairs_total), 5)
-            self.assertEqual(len(metrics.adjacency_pairs_inband), 2)
 
-        def test_scoring_dropoff_excess(self):
-            from sst_scoring import score_sst
+class TestAcceptanceScenarios(unittest.TestCase):
+    def test_acceptance_s1_locked_and_targets(self):
+        locks = {(0, 0): "+45", (1, 0): "-45"}
+        targets = [{"+45": 8, "-45": 8, "0": 0, "90": 0}]
+        problem = SSTProblem(T=[16], locks=locks, targets=targets)
+        sol = problem.solve()
+        self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
+        self.assertEqual(
+            validate_solution([16], sol.grid, locks=locks, targets=targets), []
+        )
+        self.assertEqual(sol.grid[0][0], "+45")
+        self.assertEqual(sol.grid[1][0], "-45")
+        counts = {angle: 0 for angle in ANGLE_STRINGS}
+        for r in range(len(sol.grid)):
+            val = sol.grid[r][0]
+            if val != "DROP":
+                counts[val] += 1
+        self.assertEqual(counts["+45"], 8)
+        self.assertEqual(counts["-45"], 8)
 
-            grid = [["0", "0"], ["0", "0"], ["0", "DROP"]]
-            metrics = score_sst(grid, T=[3, 2], drop_window=3, drop_k=0)
-            self.assertEqual(metrics.drop_event_excess, 1)
+    def test_acceptance_s2_targets_only(self):
+        targets = [{"0": 6, "90": 2, "+45": 2, "-45": 2}]
+        problem = SSTProblem(T=[12], targets=targets)
+        sol = problem.solve()
+        self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
+        self.assertEqual(validate_solution([12], sol.grid, targets=targets), [])
+        counts = {angle: 0 for angle in ANGLE_STRINGS}
+        for r in range(len(sol.grid)):
+            val = sol.grid[r][0]
+            if val != "DROP":
+                counts[val] += 1
+        self.assertEqual(counts["0"], 6)
+        self.assertEqual(counts["90"], 2)
+        self.assertEqual(counts["+45"], 2)
+        self.assertEqual(counts["-45"], 2)
 
-        def test_scoring_orientation_violations(self):
-            from sst_scoring import orientation_percentage_violations
+    def test_acceptance_s3_single_lock(self):
+        locks = {(6, 0): "90"}
+        targets = [{"0": 0, "90": 0, "+45": 0, "-45": 0}]
+        problem = SSTProblem(T=[10], locks=locks, targets=targets)
+        sol = problem.solve()
+        self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
+        self.assertEqual(validate_solution([10], sol.grid, locks=locks, targets=targets), [])
+        self.assertEqual(sol.grid[6][0], "90")
 
-            grid = [["0"], ["0"], ["0"], ["0"]]
-            violations = orientation_percentage_violations(
-                grid, [4], min_pct=0.25, max_pct=0.6, special_max_pct={"0": 0.5}
-            )
-            self.assertTrue(violations)
+    def test_acceptance_s4_no_locks_no_targets(self):
+        rule = BalanceRule(RuleConfig(mode="SOFT", weight=3))
+        problem = SSTProblem(T=[6], rules=[rule])
+        sol = problem.solve()
+        self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
+        self.assertEqual(validate_solution([6], sol.grid), [])
+        self.assertIn("Balance", sol.rule_report)
+        self.assertIsInstance(sol.rule_report["Balance"]["penalty"], int)
 
-    parser = argparse.ArgumentParser(description="SST CP-SAT prototype")
-    parser.add_argument("--benchmark", action="store_true", help="Run benchmarks")
-    parser.add_argument("--short", action="store_true", help="Run short benchmarks")
-    parser.add_argument("--pareto", action="store_true", help="Run scenario A delta sweep")
-    parser.add_argument(
-        "--ib-it-check", action="store_true", help="Run Scenario A interlaminar sanity check"
-    )
-    args, remaining = parser.parse_known_args()
+    def test_acceptance_s5_many_locks_on_thin_panel(self):
+        T = [72, 64, 56, 48, 40]
+        locks = {}
+        for r in range(40):
+            locks[(r, 4)] = ANGLE_STRINGS[r % 4]
+        problem = SSTProblem(T=T, locks=locks)
+        sol = problem.solve()
+        self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
+        self.assertEqual(validate_solution(T, sol.grid, locks=locks), [])
+        for (r, p), value in locks.items():
+            self.assertEqual(sol.grid[r][p], value)
+        count = sum(1 for r in range(len(sol.grid)) if sol.grid[r][4] != "DROP")
+        self.assertEqual(count, 40)
 
-    if args.benchmark:
-        run_benchmarks(short=args.short, verbose=True)
-        sys.exit(0)
-    if args.pareto:
-        run_scenario_a_pareto()
-        sys.exit(0)
-    if args.ib_it_check:
-        run_scenario_a_interlaminar_check()
-        sys.exit(0)
 
-    unittest.main(argv=[sys.argv[0]] + remaining)
+class TestScoringEvaluator(unittest.TestCase):
+    def test_scoring_ok_no_preferred_avoid(self):
+        from sst_scoring import score_sst
+
+        ok = [["+45"], ["-45"]]
+        m_ok = score_sst(ok, T=[2], band_k=1)
+        self.assertEqual(m_ok.total_0_90, 0)
+        self.assertEqual(m_ok.coupling_good, 1)
+        self.assertEqual(m_ok.coupling_bad, 0)
+
+        not_preferred = [["+45"], ["0"]]
+        m_np = score_sst(not_preferred, T=[2], band_k=1)
+        self.assertEqual(m_np.total_0_90, 0)
+        self.assertEqual(m_np.coupling_good, 0)
+        self.assertEqual(m_np.coupling_bad, 1)
+
+        avoid = [["0"], ["90"]]
+        m_avoid = score_sst(avoid, T=[2], band_k=1)
+        self.assertEqual(m_avoid.total_0_90, 1)
+
+    def test_scoring_interlaminar_sanity(self):
+        from sst_scoring import score_sst
+
+        grid = [
+            ["0", "0"],
+            ["DROP", "90"],
+            ["90", "DROP"],
+            ["+45", "+45"],
+            ["-45", "-45"],
+            ["0", "0"],
+        ]
+        metrics = score_sst(grid, band_k=2)
+        self.assertEqual(metrics.total_0_90, 2)
+        self.assertEqual(metrics.inband_0_90, 1)
+        self.assertNotEqual(metrics.total_0_90, metrics.inband_0_90)
+        self.assertEqual(len(metrics.adjacency_pairs_total), 8)
+        self.assertEqual(len(metrics.adjacency_pairs_inband), 3)
+
+    def test_scoring_interlaminar_zero(self):
+        from sst_scoring import score_sst
+
+        grid = [
+            ["0"],
+            ["+45"],
+            ["90"],
+            ["+45"],
+            ["0"],
+            ["-45"],
+        ]
+        metrics = score_sst(grid, band_k=2)
+        self.assertEqual(metrics.total_0_90, 0)
+        self.assertEqual(metrics.inband_0_90, 0)
+        self.assertEqual(len(metrics.adjacency_pairs_total), 5)
+        self.assertEqual(len(metrics.adjacency_pairs_inband), 2)
+
+    def test_scoring_dropoff_excess(self):
+        from sst_scoring import score_sst
+
+        grid = [["0", "0"], ["0", "0"], ["0", "DROP"]]
+        metrics = score_sst(grid, T=[3, 2], drop_window=3, drop_k=0)
+        self.assertEqual(metrics.drop_event_excess, 1)
+
+    def test_scoring_orientation_violations(self):
+        from sst_scoring import orientation_percentage_violations
+
+        grid = [["0"], ["0"], ["0"], ["0"]]
+        violations = orientation_percentage_violations(
+            grid, [4], min_pct=0.25, max_pct=0.6, special_max_pct={"0": 0.5}
+        )
+        self.assertTrue(violations)
+
+
+if __name__ == "__main__":
+    import sys
+    from sst.cli import main as cli_main
+
+    cli_main(test_module="__main__", solver_module=sys.modules["__main__"])

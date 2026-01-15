@@ -1,0 +1,223 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Tuple
+
+
+ANGLE_STRINGS = ["0", "90", "+45", "-45"]
+ANGLE_SET = set(ANGLE_STRINGS)
+
+
+@dataclass
+class ScoreMetrics:
+    inband_0_90: int
+    total_0_90: int
+    external_violations: int
+    external_preference_miss: int
+    drop_event_excess: int
+    drop_event_windows_exceed: int
+    coupling_good: int
+    coupling_bad: int
+    coupling_good_inband: int
+    coupling_bad_inband: int
+    max_run_lengths: List[int]
+    orientation_violations: List[str]
+    reg_penalty: int
+    adjacency_pairs_total: List[Tuple[int, int, int, str, str, bool]]
+    adjacency_pairs_inband: List[Tuple[int, int, int, str, str, bool]]
+
+
+def _active_rows(grid: List[List[str]], panel: int) -> List[int]:
+    return [r for r, row in enumerate(grid) if row[panel] != "DROP"]
+
+
+def _adjacent_pairs(grid: List[List[str]], panel: int) -> List[Tuple[int, int]]:
+    active_rows = _active_rows(grid, panel)
+    return list(zip(active_rows, active_rows[1:]))
+
+
+def _in_band(idx: int, band_k: Optional[int], R: int) -> bool:
+    if band_k is None:
+        return True
+    return idx < band_k or idx >= R - band_k
+
+
+def orientation_percentage_violations(
+    grid: List[List[str]],
+    T: List[int],
+    min_pct: Optional[float],
+    max_pct: Optional[float],
+    special_max_pct: Optional[Dict[str, float]] = None,
+) -> List[str]:
+    violations: List[str] = []
+    special_max_pct = special_max_pct or {}
+    P = len(T)
+    R = len(grid)
+    for p in range(P):
+        counts = {a: 0 for a in ANGLE_STRINGS}
+        for r in range(R):
+            val = grid[r][p]
+            if val in counts:
+                counts[val] += 1
+        for angle in ANGLE_STRINGS:
+            count = counts[angle]
+            t = T[p]
+            if min_pct is not None:
+                if count < int((min_pct * t) + 0.999999):
+                    violations.append(
+                        f"panel {p} angle {angle} below min: {count}"
+                    )
+            max_pct_angle = special_max_pct.get(angle, max_pct)
+            if max_pct_angle is not None:
+                if count > int((max_pct_angle * t) + 1e-9):
+                    violations.append(
+                        f"panel {p} angle {angle} above max: {count}"
+                    )
+    return violations
+
+
+def score_sst(
+    grid: List[List[str]],
+    T: Optional[List[int]] = None,
+    band_k: Optional[int] = None,
+    drop_window: int = 3,
+    drop_k: int = 1,
+    min_pct: Optional[float] = None,
+    max_pct: Optional[float] = None,
+    special_max_pct: Optional[Dict[str, float]] = None,
+    reg_weight: int = 1,
+) -> ScoreMetrics:
+    if not grid:
+        raise ValueError("grid is empty")
+    R = len(grid)
+    P = len(grid[0])
+    total_0_90 = 0
+    inband_0_90 = 0
+    coupling_good = 0
+    coupling_bad = 0
+    coupling_good_inband = 0
+    coupling_bad_inband = 0
+    max_runs: List[int] = []
+    adjacency_pairs_total: List[Tuple[int, int, int, str, str, bool]] = []
+    adjacency_pairs_inband: List[Tuple[int, int, int, str, str, bool]] = []
+
+    for p in range(P):
+        pairs = _adjacent_pairs(grid, p)
+        run = 1
+        best_run = 1
+        prev_angle = None
+        active_rows = _active_rows(grid, p)
+        for idx, r in enumerate(active_rows):
+            angle = grid[r][p]
+            if idx == 0:
+                prev_angle = angle
+                continue
+            if angle == prev_angle:
+                run += 1
+            else:
+                run = 1
+            prev_angle = angle
+            best_run = max(best_run, run)
+        if not active_rows:
+            best_run = 0
+        max_runs.append(best_run)
+        for r, k in pairs:
+            a = grid[r][p]
+            b = grid[k][p]
+            in_band = _in_band(r, band_k, R) and _in_band(k, band_k, R)
+            adjacency_pairs_total.append((p, r, k, a, b, in_band))
+            if in_band:
+                adjacency_pairs_inband.append((p, r, k, a, b, True))
+            if {a, b} == {"0", "90"}:
+                total_0_90 += 1
+                if in_band:
+                    inband_0_90 += 1
+            is_good = {a, b} == {"+45", "-45"}
+            if is_good:
+                coupling_good += 1
+            else:
+                coupling_bad += 1
+            if in_band:
+                if is_good:
+                    coupling_good_inband += 1
+                else:
+                    coupling_bad_inband += 1
+
+    external_violations = 0
+    external_preference_miss = 0
+    for p in range(P):
+        active_rows = _active_rows(grid, p)
+        if not active_rows:
+            external_violations += 1
+            continue
+        r = active_rows[0]
+        surface_angle = grid[r][p]
+        surface_pm = surface_angle in ("+45", "-45")
+        if not surface_pm:
+            external_violations += 1
+        if len(active_rows) > 1:
+            k = active_rows[1]
+            if surface_pm and not (surface_angle == "+45" and grid[k][p] == "-45"):
+                external_preference_miss += 1
+                external_violations += 1
+
+    drop_event_excess = 0
+    drop_event_windows_exceed = 0
+    for p in range(P - 1):
+        drop_events = [
+            1 if grid[r][p] != "DROP" and grid[r][p + 1] == "DROP" else 0
+            for r in range(R)
+        ]
+        for start in range(0, R - drop_window + 1):
+            count = sum(drop_events[start : start + drop_window])
+            excess = max(0, count - drop_k)
+            drop_event_excess += excess
+            if count > drop_k:
+                drop_event_windows_exceed += 1
+
+    orientation_violations: List[str] = []
+    if T is not None:
+        orientation_violations = orientation_percentage_violations(
+            grid,
+            T,
+            min_pct,
+            max_pct,
+            special_max_pct,
+        )
+
+    reg_penalty = 0
+    if T is not None:
+        for p in range(P):
+            t = T[p]
+            counts = {a: 0 for a in ANGLE_STRINGS}
+            for r in range(R):
+                val = grid[r][p]
+                if val in counts:
+                    counts[val] += 1
+            for angle in ANGLE_STRINGS:
+                count_theta = counts[angle]
+                cum = 0
+                for r in range(R):
+                    if grid[r][p] == angle:
+                        cum += 1
+                    diff = abs(cum * t - (r + 1) * count_theta)
+                    reg_penalty += diff
+        reg_penalty *= int(reg_weight)
+
+    return ScoreMetrics(
+        inband_0_90=inband_0_90,
+        total_0_90=total_0_90,
+        external_violations=external_violations,
+        external_preference_miss=external_preference_miss,
+        drop_event_excess=drop_event_excess,
+        drop_event_windows_exceed=drop_event_windows_exceed,
+        coupling_good=coupling_good,
+        coupling_bad=coupling_bad,
+        coupling_good_inband=coupling_good_inband,
+        coupling_bad_inband=coupling_bad_inband,
+        max_run_lengths=max_runs,
+        orientation_violations=orientation_violations,
+        reg_penalty=reg_penalty,
+        adjacency_pairs_total=adjacency_pairs_total,
+        adjacency_pairs_inband=adjacency_pairs_inband,
+    )
