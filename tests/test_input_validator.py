@@ -1,0 +1,94 @@
+import pytest
+
+from sst.model.types import RuleConfig
+from sst.rules.balance import BalanceRule
+from sst.rules.orientation_percentage import OrientationPercentageRule
+from sst.rules.symmetry import SymmetryRule
+from sst.solve.validation import InputValidator
+
+
+@pytest.mark.unit
+def test_validate_feasibility_targets_exceed_T():
+    errors = InputValidator.validate_feasibility(
+        T=[4],
+        targets=[{"0": 3, "90": 2}],
+    )
+    assert any("targets sum" in err for err in errors)
+
+
+@pytest.mark.unit
+def test_validate_feasibility_locked_active_exceeds_T():
+    errors = InputValidator.validate_feasibility(
+        T=[2],
+        locks={(0, 0): "0", (1, 0): "90", (2, 0): "+45"},
+    )
+    assert any("locked plies" in err for err in errors)
+
+
+@pytest.mark.unit
+def test_validate_feasibility_locked_drop_exceeds_capacity():
+    errors = InputValidator.validate_feasibility(
+        T=[3],
+        locks={(0, 0): "DROP", (1, 0): "DROP"},
+    )
+    assert any("available slots" in err for err in errors)
+
+
+@pytest.mark.unit
+def test_validate_feasibility_lock_target_conflict():
+    errors = InputValidator.validate_feasibility(
+        T=[4],
+        locks={(0, 0): "+45", (1, 0): "+45"},
+        targets=[{"+45": 1}],
+    )
+    assert any("below locked count" in err for err in errors)
+
+
+@pytest.mark.unit
+def test_validate_feasibility_symmetry_conflict():
+    rules = [SymmetryRule(RuleConfig(mode="HARD"))]
+    errors = InputValidator.validate_feasibility(
+        T=[4],
+        locks={(0, 0): "0", (3, 0): "90"},
+        rules=rules,
+    )
+    assert any("Symmetry conflict" in err for err in errors)
+
+
+@pytest.mark.unit
+def test_validate_feasibility_balance_conflict():
+    rules = [BalanceRule(RuleConfig(mode="HARD"))]
+    errors = InputValidator.validate_feasibility(
+        T=[4],
+        targets=[{"+45": 3, "-45": 1}],
+        rules=rules,
+    )
+    assert any("balance targets mismatch" in err for err in errors)
+
+
+@pytest.mark.unit
+def test_validate_feasibility_orientation_min_pct_impossible():
+    rules = [
+        OrientationPercentageRule(
+            RuleConfig(mode="HARD", params={"min_pct": 0.3})
+        )
+    ]
+    errors = InputValidator.validate_feasibility(
+        T=[10],
+        rules=rules,
+    )
+    assert any("min_pct requirements exceed" in err for err in errors)
+
+
+@pytest.mark.unit
+def test_validate_feasibility_ok():
+    rules = [
+        SymmetryRule(RuleConfig(mode="HARD")),
+        BalanceRule(RuleConfig(mode="HARD")),
+    ]
+    errors = InputValidator.validate_feasibility(
+        T=[4],
+        targets=[{"+45": 2, "-45": 2}],
+        rules=rules,
+    )
+    assert errors == []
