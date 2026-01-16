@@ -23,7 +23,7 @@ def _solve_case(
     T,
     *,
     rules,
-    targets=None,
+    targets,
     locks=None,
     fixed_grid=None,
 ):
@@ -48,16 +48,22 @@ def test_symmetry_hard_and_soft():
     hard = _solve_case(
         [4],
         rules=[SymmetryRule(RuleConfig(mode="HARD"))],
+        targets=[{"0": 2, "90": 2, "+45": 0, "-45": 0}],
     )
     assert hard.status in ("OPTIMAL", "FEASIBLE")
     assert is_symmetric(hard.grid)
 
     rule = SymmetryRule(RuleConfig(mode="SOFT", weight=2))
-    soft = _solve_case([4], rules=[rule])
+    soft = _solve_case(
+        [4],
+        rules=[rule],
+        targets=[{"0": 2, "90": 2, "+45": 0, "-45": 0}],
+    )
     baseline = _solve_case(
         [4],
         rules=[rule],
         fixed_grid=[["0"], ["90"], ["0"], ["+45"]],
+        targets=[{"0": 2, "90": 1, "+45": 1, "-45": 0}],
     )
     assert baseline.rule_report["Symmetry"]["penalty"] > 0
     assert soft.rule_report["Symmetry"]["penalty"] < baseline.rule_report["Symmetry"]["penalty"]
@@ -67,32 +73,33 @@ def test_balance_hard_and_soft():
     hard = _solve_case(
         [4],
         rules=[BalanceRule(RuleConfig(mode="HARD"))],
-        targets=[{"+45": 2, "-45": 2}],
+        targets=[{"0": 0, "90": 0, "+45": 2, "-45": 2}],
     )
     assert hard.status in ("OPTIMAL", "FEASIBLE")
     assert is_balanced(hard.grid)
 
     rule = BalanceRule(RuleConfig(mode="SOFT", weight=2))
-    soft = _solve_case(
+    balanced = _solve_case(
         [4],
         rules=[rule],
-        targets=[{"+45": 2}],
+        targets=[{"0": 0, "90": 0, "+45": 2, "-45": 2}],
     )
-    baseline = _solve_case(
+    unbalanced = _solve_case(
         [4],
         rules=[rule],
-        targets=[{"+45": 2}],
-        fixed_grid=[["+45"], ["+45"], ["0"], ["90"]],
+        targets=[{"0": 0, "90": 0, "+45": 3, "-45": 1}],
     )
-    assert baseline.rule_report["Balance"]["penalty"] > 0
-    assert soft.rule_report["Balance"]["penalty"] < baseline.rule_report["Balance"]["penalty"]
+    assert balanced.rule_report["Balance"]["penalty"] == 0
+    assert unbalanced.rule_report["Balance"]["penalty"] > 0
 
 
 def test_orientation_percentage_hard_and_soft():
     rule_hard = OrientationPercentageRule(
         RuleConfig(mode="HARD", params={"min_pct": 0.25, "max_pct": 0.25})
     )
-    hard = _solve_case([4], rules=[rule_hard])
+    hard = _solve_case(
+        [4], rules=[rule_hard], targets=[{"0": 1, "90": 1, "+45": 1, "-45": 1}]
+    )
     assert hard.status in ("OPTIMAL", "FEASIBLE")
     counts = {"0": 0, "90": 0, "+45": 0, "-45": 0}
     for r in range(len(hard.grid)):
@@ -102,33 +109,65 @@ def test_orientation_percentage_hard_and_soft():
     rule_soft = OrientationPercentageRule(
         RuleConfig(mode="SOFT", weight=1, params={"min_pct": 0.25, "max_pct": 0.25})
     )
-    soft = _solve_case([4], rules=[rule_soft])
-    baseline = _solve_case(
-        [4],
-        rules=[rule_soft],
-        fixed_grid=[["0"], ["0"], ["0"], ["0"]],
+    ok = _solve_case(
+        [4], rules=[rule_soft], targets=[{"0": 1, "90": 1, "+45": 1, "-45": 1}]
     )
-    assert baseline.rule_report["OrientationPercentage"]["penalty"] > 0
-    assert soft.rule_report["OrientationPercentage"]["penalty"] < baseline.rule_report["OrientationPercentage"]["penalty"]
+    bad = _solve_case(
+        [4], rules=[rule_soft], targets=[{"0": 4, "90": 0, "+45": 0, "-45": 0}]
+    )
+    assert ok.rule_report["OrientationPercentage"]["penalty"] == 0
+    assert bad.rule_report["OrientationPercentage"]["penalty"] > 0
 
 
 def test_external_plies_hard_and_soft():
     hard = _solve_case(
         [4],
         rules=[ExternalPliesRule(RuleConfig(mode="HARD"))],
+        targets=[{"0": 0, "90": 0, "+45": 2, "-45": 2}],
     )
     assert hard.status in ("OPTIMAL", "FEASIBLE")
     assert external_plies_ok(hard.grid)
 
     rule = ExternalPliesRule(RuleConfig(mode="SOFT", weight=2))
-    soft = _solve_case([4], rules=[rule])
+    soft = _solve_case(
+        [4], rules=[rule], targets=[{"0": 1, "90": 1, "+45": 1, "-45": 1}]
+    )
     baseline = _solve_case(
         [4],
         rules=[rule],
         fixed_grid=[["0"], ["+45"], ["-45"], ["90"]],
+        targets=[{"0": 1, "90": 1, "+45": 1, "-45": 1}],
     )
     assert baseline.rule_report["ExternalPlies"]["penalty"] > 0
     assert soft.rule_report["ExternalPlies"]["penalty"] < baseline.rule_report["ExternalPlies"]["penalty"]
+
+
+def test_external_plies_two_surface_layers_hard():
+    rule = ExternalPliesRule(
+        RuleConfig(mode="HARD", params={"n_surface_plies": 2})
+    )
+    sol = _solve_case(
+        [4],
+        rules=[rule],
+        targets=[{"0": 1, "90": 1, "+45": 1, "-45": 1}],
+    )
+    assert sol.status in ("OPTIMAL", "FEASIBLE")
+    assert sol.grid[0][0] in ("+45", "-45")
+    assert sol.grid[1][0] in ("+45", "-45")
+
+
+def test_external_plies_both_surfaces_hard():
+    rule = ExternalPliesRule(
+        RuleConfig(mode="HARD", params={"both_surfaces": True})
+    )
+    sol = _solve_case(
+        [4],
+        rules=[rule],
+        targets=[{"0": 1, "90": 1, "+45": 1, "-45": 1}],
+    )
+    assert sol.status in ("OPTIMAL", "FEASIBLE")
+    assert sol.grid[0][0] in ("+45", "-45")
+    assert sol.grid[3][0] in ("+45", "-45")
 
 
 def test_interlaminar_hard_and_soft():
@@ -156,6 +195,36 @@ def test_interlaminar_hard_and_soft():
     )
     assert baseline.rule_report["InterlaminarShear"]["penalty"] > 0
     assert soft.rule_report["InterlaminarShear"]["penalty"] < baseline.rule_report["InterlaminarShear"]["penalty"]
+
+
+def test_interlaminar_strict_counts_pm45_adjacency():
+    rule_strict = InterlaminarShearRule(
+        RuleConfig(mode="SOFT", weight=1, params={"variant": "DELTA_45"})
+    )
+    sol = _solve_case(
+        [2],
+        rules=[rule_strict],
+        targets=[{"0": 0, "90": 0, "+45": 1, "-45": 1}],
+        fixed_grid=[["+45"], ["-45"]],
+    )
+    assert sol.rule_report["InterlaminarShear"]["count"] == 1
+
+
+def test_disorientation_strict_conflicts_with_coupling():
+    rules = [
+        InterlaminarShearRule(
+            RuleConfig(mode="HARD", params={"variant": "DELTA_45"})
+        ),
+        CouplingRule(RuleConfig(mode="SOFT", weight=2)),
+    ]
+    sol = _solve_case(
+        [4],
+        rules=rules,
+        targets=[{"0": 1, "90": 1, "+45": 1, "-45": 1}],
+    )
+    assert sol.status in ("OPTIMAL", "FEASIBLE")
+    assert sol.rule_report["InterlaminarShear"]["count"] == 0
+    assert sol.rule_report["Coupling"]["penalty"] > 0
 
 
 def test_coupling_soft_penalty_minimized():
@@ -199,6 +268,10 @@ def test_dropoff_uniform_soft_penalty_minimized():
     soft = _solve_case(
         [4, 2],
         rules=[rule],
+        targets=[
+            {"0": 4, "90": 0, "+45": 0, "-45": 0},
+            {"0": 2, "90": 0, "+45": 0, "-45": 0},
+        ],
     )
     baseline = _solve_case(
         [4, 2],
@@ -208,6 +281,10 @@ def test_dropoff_uniform_soft_penalty_minimized():
             ["0", "0"],
             ["0", "DROP"],
             ["0", "DROP"],
+        ],
+        targets=[
+            {"0": 4, "90": 0, "+45": 0, "-45": 0},
+            {"0": 2, "90": 0, "+45": 0, "-45": 0},
         ],
     )
     assert baseline.rule_report["DropOffUniform"]["penalty"] > 0
@@ -238,6 +315,7 @@ def test_max_grouping_soft_enforced_as_hard():
     sol = _solve_case(
         [3],
         rules=[rule],
+        targets=[{"0": 3, "90": 0, "+45": 0, "-45": 0}],
         locks={(0, 0): "0", (1, 0): "0", (2, 0): "0"},
     )
     assert sol.status == "INFEASIBLE"

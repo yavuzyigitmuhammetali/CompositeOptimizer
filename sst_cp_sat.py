@@ -44,7 +44,7 @@ def _normalize_targets_for_validation(
     targets: Optional[Sequence[object]], panel_count: int
 ) -> List[List[int]]:
     if targets is None:
-        return [[0, 0, 0, 0] for _ in range(panel_count)]
+        return []
     if len(targets) != panel_count:
         raise ValueError("targets length must match panel count")
     normalized = []
@@ -103,19 +103,20 @@ def validate_solution(
             if left_active < right_active:
                 errors.append(f"Monotonicity violated at ({r},{p}).")
 
-    norm_targets = _normalize_targets_for_validation(targets, P)
-    for p in range(P):
-        counts = {angle: 0 for angle in ANGLE_STRINGS}
-        for r in range(R):
-            val = grid[r][p]
-            if val != "DROP":
-                counts[val] += 1
-        for a, angle in enumerate(ANGLE_STRINGS):
-            target = norm_targets[p][a]
-            if target > 0 and counts[angle] != target:
-                errors.append(
-                    f"Target mismatch panel {p} angle {angle}: {counts[angle]} != {target}."
-                )
+    if targets is not None:
+        norm_targets = _normalize_targets_for_validation(targets, P)
+        for p in range(P):
+            counts = {angle: 0 for angle in ANGLE_STRINGS}
+            for r in range(R):
+                val = grid[r][p]
+                if val != "DROP":
+                    counts[val] += 1
+            for a, angle in enumerate(ANGLE_STRINGS):
+                target = norm_targets[p][a]
+                if counts[angle] != target:
+                    errors.append(
+                        f"Target mismatch panel {p} angle {angle}: {counts[angle]} != {target}."
+                    )
 
     for (r, p), value in locks.items():
         if r < 0 or r >= R or p < 0 or p >= P:

@@ -8,7 +8,13 @@ from ortools.sat.python import cp_model
 from sst.model.adjacency import build_adjacency
 from sst.model.constraints import add_core_constraints
 from sst.model.helpers import _bool_and, _bool_or, _enforce_if, scale_lexicographic_tiers
-from sst.model.types import ANGLE_INDEX, ANGLE_STRINGS, SSTSolution
+from sst.model.types import (
+    ANGLE_INDEX,
+    ANGLE_STRINGS,
+    CountsSemantics,
+    SSTSolution,
+    normalize_counts_semantics,
+)
 from sst.model.variables import build_variables
 from sst.rules.base import Rule, _normalize_angle_value
 from sst.rules.coupling import CouplingRule
@@ -25,6 +31,7 @@ from sst.solve.infeasibility import (
     assumption_context,
     collect_infeasible_assumptions,
 )
+from sst.solve.validation import InputValidator
 
 
 def _angle_to_str(index: int) -> str:
@@ -38,6 +45,7 @@ class SSTProblem:
         locks: Optional[Dict[Tuple[int, int], object]] = None,
         targets: Optional[Sequence[object]] = None,
         rules: Optional[List[Rule]] = None,
+        counts_semantics: Optional[object] = None,
         time_limit_s: Optional[float] = None,
         num_search_workers: int = 8,
         lexicographic_tiers: Optional[List[List[str]]] = None,
@@ -48,6 +56,11 @@ class SSTProblem:
         self.P = len(self.T)
         self.R_full = max(self.T) if self.T else 0
         self.locks = locks or {}
+        self.counts_semantics = normalize_counts_semantics(counts_semantics)
+        if self.counts_semantics != CountsSemantics.EXACT:
+            raise NotImplementedError(
+                f"Counts semantics {self.counts_semantics.value} not supported in Basic Mode."
+            )
         self.targets = self._normalize_targets(targets)
         self.rules = rules or []
         self.time_limit_s = time_limit_s
@@ -58,7 +71,7 @@ class SSTProblem:
 
     def _normalize_targets(self, targets: Optional[Sequence[object]]) -> List[List[int]]:
         if targets is None:
-            return [[0, 0, 0, 0] for _ in range(self.P)]
+            raise ValueError("targets are required for exact-count Basic Mode.")
         if len(targets) != self.P:
             raise ValueError("targets length must match panel count")
         normalized = []
@@ -185,7 +198,25 @@ class SSTProblem:
         adjacency_band_k: Optional[int] = None,
         collect_stage_stats: bool = False,
         interlaminar_total_delta: int = 6,
+        validate_inputs: bool = True,
     ) -> SSTSolution:
+        if validate_inputs:
+            errors = InputValidator.validate_feasibility(
+                T=self.T,
+                locks=self.locks,
+                targets=self.targets,
+                rules=self.rules,
+                counts_semantics=self.counts_semantics,
+            )
+            if errors:
+                return SSTSolution(
+                    status="INFEASIBLE",
+                    objective_value=None,
+                    grid=[],
+                    rule_report={},
+                    notes={"validation_errors": "; ".join(errors)},
+                    infeasible_assumptions=errors,
+                )
         return staged.solve_staged(
             self,
             stages=stages,
@@ -366,7 +397,26 @@ class SSTProblem:
         penalty_equalities: Optional[Dict[str, int]] = None,
         include_soft_rules: Optional[Set[str]] = None,
         penalty_upper_bounds: Optional[Dict[str, int]] = None,
+        validate_inputs: bool = True,
+        solution_callback_factory=None,
     ) -> SSTSolution:
+        if validate_inputs:
+            errors = InputValidator.validate_feasibility(
+                T=self.T,
+                locks=self.locks,
+                targets=self.targets,
+                rules=self.rules,
+                counts_semantics=self.counts_semantics,
+            )
+            if errors:
+                return SSTSolution(
+                    status="INFEASIBLE",
+                    objective_value=None,
+                    grid=[],
+                    rule_report={},
+                    notes={"validation_errors": "; ".join(errors)},
+                    infeasible_assumptions=errors,
+                )
         stage_name = (stage or "polish").lower()
         rules_stage = self._rules_for_stage(stage_name, self.rules)
         if include_soft_rules is not None:
@@ -407,6 +457,7 @@ class SSTProblem:
             "half_laminate": half_laminate,
             "locks": self.locks,
             "targets": self.targets,
+            "counts_semantics": self.counts_semantics,
         }
         vars = self._build_variables(model, data)
         adjacency_full = any(
@@ -557,7 +608,11 @@ class SSTProblem:
         if collect_stats:
             stats = self._collect_model_stats(model)
 
-        status = solver.Solve(model)
+        if solution_callback_factory is not None:
+            callback = solution_callback_factory(vars, data, objective_terms, stage_name)
+            status = solver.SolveWithSolutionCallback(model, callback)
+        else:
+            status = solver.Solve(model)
         status_name = solver.StatusName(status)
         infeasible_assumptions = collect_infeasible_assumptions(
             solver, assumption_labels, explain_infeasibility

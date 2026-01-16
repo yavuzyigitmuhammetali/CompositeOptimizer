@@ -51,7 +51,7 @@ class TestAcceptanceScenarios(unittest.TestCase):
 
     def test_acceptance_s3_single_lock(self):
         locks = {(6, 0): "90"}
-        targets = [{"0": 0, "90": 0, "+45": 0, "-45": 0}]
+        targets = [{"0": 4, "90": 2, "+45": 2, "-45": 2}]
         problem = SSTProblem(T=[10], locks=locks, targets=targets)
         sol = problem.solve()
         self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
@@ -62,10 +62,11 @@ class TestAcceptanceScenarios(unittest.TestCase):
 
     def test_acceptance_s4_no_locks_no_targets(self):
         rule = BalanceRule(RuleConfig(mode="SOFT", weight=3))
-        problem = SSTProblem(T=[6], rules=[rule])
+        targets = [{"0": 2, "90": 2, "+45": 1, "-45": 1}]
+        problem = SSTProblem(T=[6], targets=targets, rules=[rule])
         sol = problem.solve()
         self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
-        self.assertEqual(validate_solution([6], sol.grid), [])
+        self.assertEqual(validate_solution([6], sol.grid, targets=targets), [])
         self.assertIn("Balance", sol.rule_report)
         self.assertIsInstance(sol.rule_report["Balance"]["penalty"], int)
 
@@ -76,10 +77,19 @@ class TestAcceptanceScenarios(unittest.TestCase):
         row_set = set(rows)
         for r in rows:
             locks[(r, 4)] = ANGLE_STRINGS[r % 4]
-        problem = SSTProblem(T=T, locks=locks)
+        base_counts = {angle: 0 for angle in ANGLE_STRINGS}
+        for r in rows:
+            base_counts[ANGLE_STRINGS[r % 4]] += 1
+        targets = []
+        for idx, t in enumerate(T):
+            extra = t - T[4]
+            counts = dict(base_counts)
+            counts["0"] += extra
+            targets.append(counts)
+        problem = SSTProblem(T=T, locks=locks, targets=targets)
         sol = problem.solve()
         self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
-        self.assertEqual(validate_solution(T, sol.grid, locks=locks), [])
+        self.assertEqual(validate_solution(T, sol.grid, locks=locks, targets=targets), [])
         for (r, p), value in locks.items():
             self.assertEqual(sol.grid[r][p], value)
         for r in range(len(sol.grid)):

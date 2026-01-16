@@ -3,7 +3,12 @@ from __future__ import annotations
 import math
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from sst.model.types import ANGLE_INDEX, ANGLE_STRINGS
+from sst.model.types import (
+    ANGLE_INDEX,
+    ANGLE_STRINGS,
+    CountsSemantics,
+    normalize_counts_semantics,
+)
 from sst.rules.balance import BalanceRule
 from sst.rules.base import _normalize_angle_value, _pct_to_fraction
 from sst.rules.orientation_percentage import OrientationPercentageRule
@@ -41,19 +46,28 @@ class InputValidator:
         locks: Optional[Dict[Tuple[int, int], object]] = None,
         targets: Optional[Sequence[object]] = None,
         rules: Optional[Sequence[object]] = None,
+        counts_semantics: Optional[object] = None,
     ) -> List[str]:
         errors: List[str] = []
         locks = locks or {}
         rules = rules or []
+        counts_semantics = normalize_counts_semantics(counts_semantics)
         T_list = [int(v) for v in T]
         P = len(T_list)
         if P == 0 and locks:
             errors.append("Locks provided but no panels defined.")
+        for p in range(P - 1):
+            if T_list[p] < T_list[p + 1]:
+                errors.append(
+                    f"Panel ordering invalid: T[{p}]={T_list[p]} < T[{p + 1}]={T_list[p + 1]}."
+                )
         for p, t in enumerate(T_list):
             if t < 0:
                 errors.append(f"Panel {p} has negative ply count {t}.")
         R_full = max(T_list) if T_list else 0
         try:
+            if targets is None and counts_semantics == CountsSemantics.EXACT:
+                raise ValueError("targets are required for exact-count Basic Mode.")
             norm_targets = InputValidator._normalize_targets(targets, P)
         except ValueError as exc:
             errors.append(str(exc))
@@ -139,17 +153,34 @@ class InputValidator:
                     f"Panel {p} has only {remaining_active_capacity} available slots but T={T_list[p]}."
                 )
             target_sum = sum(norm_targets[p])
-            if target_sum > T_list[p]:
-                errors.append(
-                    f"Panel {p} targets sum {target_sum} exceeds T={T_list[p]}."
-                )
+            if counts_semantics == CountsSemantics.EXACT:
+                if target_sum != T_list[p]:
+                    errors.append(
+                        f"Panel {p} targets sum {target_sum} must equal T={T_list[p]} under exact counts."
+                    )
+            else:
+                if target_sum > T_list[p]:
+                    errors.append(
+                        f"Panel {p} targets sum {target_sum} exceeds T={T_list[p]}."
+                    )
             for a, target in enumerate(norm_targets[p]):
                 if target < 0:
-                    errors.append(f"Panel {p} target {a} is negative ({target}).")
-                    continue
-                if target > 0 and target < locked_counts[p][a]:
                     errors.append(
-                        f"Panel {p} target {a}={target} below locked count {locked_counts[p][a]}."
+                        f"Panel {p} target {ANGLE_STRINGS[a]} is negative ({target})."
+                    )
+                    continue
+                if counts_semantics == CountsSemantics.EXACT:
+                    if target < locked_counts[p][a]:
+                        errors.append(
+                            "Panel "
+                            f"{p} target {ANGLE_STRINGS[a]}={target} below locked count "
+                            f"{locked_counts[p][a]}."
+                        )
+                elif target > 0 and target < locked_counts[p][a]:
+                    errors.append(
+                        "Panel "
+                        f"{p} target {ANGLE_STRINGS[a]}={target} below locked count "
+                        f"{locked_counts[p][a]}."
                     )
 
         for (r, p), idx in effective_locks.items():
@@ -162,20 +193,56 @@ class InputValidator:
                 )
 
         if symmetry_hard and R_full:
+            idx0 = ANGLE_INDEX["0"]
+            idx90 = ANGLE_INDEX["90"]
+            idx_plus = ANGLE_INDEX["+45"]
+            idx_minus = ANGLE_INDEX["-45"]
             if R_full % 2 == 0:
                 for p, t in enumerate(T_list):
                     if t % 2 != 0:
                         errors.append(
                             f"Panel {p} has odd T={t} but hard symmetry requires even T when R={R_full}."
                         )
-                    for a, target in enumerate(norm_targets[p]):
-                        if target > 0 and target % 2 != 0:
-                            errors.append(
-                                f"Panel {p} target {ANGLE_STRINGS[a]}={target} must be even under hard symmetry."
-                            )
+                    if counts_semantics == CountsSemantics.EXACT:
+                        for a, target in enumerate(norm_targets[p]):
+                            if target % 2 != 0:
+                                errors.append(
+                                    f"Panel {p} target {ANGLE_STRINGS[a]}={target} must be even under hard symmetry."
+                                )
             else:
                 mid = R_full // 2
+                odd_midplane = []
                 for p, t in enumerate(T_list):
+                    if counts_semantics == CountsSemantics.EXACT:
+                        target_plus = norm_targets[p][idx_plus]
+                        target_minus = norm_targets[p][idx_minus]
+                        if target_plus % 2 != 0:
+                            errors.append(
+                                f"Panel {p} target +45={target_plus} must be even under hard symmetry."
+                            )
+                        if target_minus % 2 != 0:
+                            errors.append(
+                                f"Panel {p} target -45={target_minus} must be even under hard symmetry."
+                            )
+                        zero_odd = norm_targets[p][idx0] % 2 != 0
+                        ninety_odd = norm_targets[p][idx90] % 2 != 0
+                        if zero_odd and ninety_odd:
+                            errors.append(
+                                f"Panel {p} has odd counts for both 0 and 90 under hard symmetry."
+                            )
+                        if t % 2 != 0:
+                            if zero_odd == ninety_odd:
+                                errors.append(
+                                    f"Panel {p} has odd T={t} but no unique mid-plane angle."
+                                )
+                            else:
+                                odd_midplane.append(
+                                    (p, "0" if zero_odd else "90")
+                                )
+                        elif zero_odd or ninety_odd:
+                            errors.append(
+                                f"Panel {p} has even T={t} but odd 0/90 count under hard symmetry."
+                            )
                     if (mid, p) in effective_locks:
                         idx = effective_locks[(mid, p)]
                         if idx is None and t % 2 != 0:
@@ -186,6 +253,32 @@ class InputValidator:
                             errors.append(
                                 f"Panel {p} has even T={t} but mid-plane row locked active."
                             )
+                        if (
+                            counts_semantics == CountsSemantics.EXACT
+                            and t % 2 != 0
+                            and idx is not None
+                        ):
+                            required = None
+                            if norm_targets[p][idx0] % 2 != 0:
+                                required = idx0
+                            elif norm_targets[p][idx90] % 2 != 0:
+                                required = idx90
+                            if required is not None and idx != required:
+                                errors.append(
+                                    "Panel "
+                                    f"{p} mid-plane lock {ANGLE_STRINGS[idx]} "
+                                    f"conflicts with required mid-plane {ANGLE_STRINGS[required]}."
+                                )
+                if counts_semantics == CountsSemantics.EXACT and odd_midplane:
+                    mid_angles = {angle for _, angle in odd_midplane}
+                    if len(mid_angles) > 1:
+                        detail = ", ".join(
+                            f"panel {panel}->{angle}" for panel, angle in odd_midplane
+                        )
+                        errors.append(
+                            "Hard symmetry requires consistent mid-plane angle across odd panels: "
+                            f"{detail}."
+                        )
 
         balance_hard = any(
             isinstance(rule, BalanceRule)
@@ -196,62 +289,71 @@ class InputValidator:
         if balance_hard:
             plus_idx = ANGLE_INDEX["+45"]
             minus_idx = ANGLE_INDEX["-45"]
-            for p in range(P):
-                target_plus = norm_targets[p][plus_idx]
-                target_minus = norm_targets[p][minus_idx]
-                if target_plus > 0 and target_minus > 0:
+            if counts_semantics == CountsSemantics.EXACT:
+                for p in range(P):
+                    target_plus = norm_targets[p][plus_idx]
+                    target_minus = norm_targets[p][minus_idx]
                     if target_plus != target_minus:
                         errors.append(
                             f"Panel {p} balance targets mismatch: +45={target_plus}, -45={target_minus}."
                         )
+            else:
+                for p in range(P):
+                    target_plus = norm_targets[p][plus_idx]
+                    target_minus = norm_targets[p][minus_idx]
+                    if target_plus > 0 and target_minus > 0:
+                        if target_plus != target_minus:
+                            errors.append(
+                                f"Panel {p} balance targets mismatch: +45={target_plus}, -45={target_minus}."
+                            )
+                            continue
+                    min_counts = []
+                    for a in range(4):
+                        target = norm_targets[p][a]
+                        if target > 0:
+                            min_counts.append(target)
+                        else:
+                            min_counts.append(locked_counts[p][a])
+                    fixed_min_total = sum(min_counts)
+                    if fixed_min_total > T_list[p]:
+                        errors.append(
+                            f"Panel {p} minimum counts {fixed_min_total} exceed T={T_list[p]}."
+                        )
                         continue
-                min_counts = []
-                for a in range(4):
-                    target = norm_targets[p][a]
-                    if target > 0:
-                        min_counts.append(target)
-                    else:
-                        min_counts.append(locked_counts[p][a])
-                fixed_min_total = sum(min_counts)
-                if fixed_min_total > T_list[p]:
-                    errors.append(
-                        f"Panel {p} minimum counts {fixed_min_total} exceed T={T_list[p]}."
-                    )
-                    continue
-                remaining = T_list[p] - fixed_min_total
-                locked_plus = locked_counts[p][plus_idx]
-                locked_minus = locked_counts[p][minus_idx]
-                if target_plus > 0 and target_minus == 0:
-                    min_minus = locked_minus
-                    max_minus = locked_minus + remaining
-                    if target_plus < min_minus or target_plus > max_minus:
-                        errors.append(
-                            f"Panel {p} balance impossible: -45 cannot reach +45 target {target_plus}."
-                        )
-                elif target_minus > 0 and target_plus == 0:
-                    min_plus = locked_plus
-                    max_plus = locked_plus + remaining
-                    if target_minus < min_plus or target_minus > max_plus:
-                        errors.append(
-                            f"Panel {p} balance impossible: +45 cannot reach -45 target {target_minus}."
-                        )
-                elif target_plus == 0 and target_minus == 0:
-                    if abs(locked_plus - locked_minus) > remaining:
-                        errors.append(
-                            f"Panel {p} balance impossible with locked counts +45={locked_plus}, -45={locked_minus}."
-                        )
-                    fixed_zero = norm_targets[p][ANGLE_INDEX["0"]]
-                    fixed_ninety = norm_targets[p][ANGLE_INDEX["90"]]
-                    if fixed_zero > 0 and fixed_ninety > 0:
-                        total_pm = T_list[p] - fixed_zero - fixed_ninety
-                        if total_pm % 2 != 0:
+                    remaining = T_list[p] - fixed_min_total
+                    locked_plus = locked_counts[p][plus_idx]
+                    locked_minus = locked_counts[p][minus_idx]
+                    if target_plus > 0 and target_minus == 0:
+                        min_minus = locked_minus
+                        max_minus = locked_minus + remaining
+                        if target_plus < min_minus or target_plus > max_minus:
                             errors.append(
-                                f"Panel {p} balance impossible: remaining +/-45 count {total_pm} is odd."
+                                f"Panel {p} balance impossible: -45 cannot reach +45 target {target_plus}."
                             )
-                        elif total_pm // 2 < max(locked_plus, locked_minus):
+                    elif target_minus > 0 and target_plus == 0:
+                        min_plus = locked_plus
+                        max_plus = locked_plus + remaining
+                        if target_minus < min_plus or target_minus > max_plus:
                             errors.append(
-                                f"Panel {p} balance impossible: remaining +/-45 count {total_pm} below locked counts."
+                                f"Panel {p} balance impossible: +45 cannot reach -45 target {target_minus}."
                             )
+                    elif target_plus == 0 and target_minus == 0:
+                        if abs(locked_plus - locked_minus) > remaining:
+                            errors.append(
+                                f"Panel {p} balance impossible with locked counts +45={locked_plus}, -45={locked_minus}."
+                            )
+                        fixed_zero = norm_targets[p][ANGLE_INDEX["0"]]
+                        fixed_ninety = norm_targets[p][ANGLE_INDEX["90"]]
+                        if fixed_zero > 0 and fixed_ninety > 0:
+                            total_pm = T_list[p] - fixed_zero - fixed_ninety
+                            if total_pm % 2 != 0:
+                                errors.append(
+                                    f"Panel {p} balance impossible: remaining +/-45 count {total_pm} is odd."
+                                )
+                            elif total_pm // 2 < max(locked_plus, locked_minus):
+                                errors.append(
+                                    f"Panel {p} balance impossible: remaining +/-45 count {total_pm} below locked counts."
+                                )
 
         for rule in rules:
             if not isinstance(rule, OrientationPercentageRule):
@@ -277,21 +379,37 @@ class InputValidator:
                     if min_pct is not None:
                         min_count = int(math.ceil(min_pct * t))
                         target = norm_targets[p][a]
-                        if target > 0 and target < min_count:
+                        if counts_semantics == CountsSemantics.EXACT:
+                            if target < min_count:
+                                errors.append(
+                                    "Panel "
+                                    f"{p} target {ANGLE_STRINGS[a]} below min_pct requirement."
+                                )
+                        elif target > 0 and target < min_count:
                             errors.append(
-                                f"Panel {p} target {a} below min_pct requirement."
+                                "Panel "
+                                f"{p} target {ANGLE_STRINGS[a]} below min_pct requirement."
                             )
                     max_pct_a = _pct_to_fraction(special_max.get(a, max_pct))
                     if max_pct_a is not None:
                         max_count = int(math.floor(max_pct_a * t))
                         target = norm_targets[p][a]
-                        if target > 0 and target > max_count:
+                        if counts_semantics == CountsSemantics.EXACT:
+                            if target > max_count:
+                                errors.append(
+                                    "Panel "
+                                    f"{p} target {ANGLE_STRINGS[a]} above max_pct requirement."
+                                )
+                        elif target > 0 and target > max_count:
                             errors.append(
-                                f"Panel {p} target {a} above max_pct requirement."
+                                "Panel "
+                                f"{p} target {ANGLE_STRINGS[a]} above max_pct requirement."
                             )
                         if max_count < min_count:
                             errors.append(
-                                f"Panel {p} angle {a} has min_pct {min_count} > max_pct {max_count}."
+                                "Panel "
+                                f"{p} angle {ANGLE_STRINGS[a]} has min_pct {min_count} > "
+                                f"max_pct {max_count}."
                             )
                     min_counts.append(min_count)
                 if min_pct is not None and sum(min_counts) > t:

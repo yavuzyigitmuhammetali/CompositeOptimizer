@@ -23,14 +23,15 @@ pytestmark = pytest.mark.integration
 
 class TestSST(unittest.TestCase):
     def test_conflicting_locks_infeasible(self):
-        problem = SSTProblem(T=[1], locks={(0, 0): "DROP"})
+        targets = [{"0": 1, "90": 0, "+45": 0, "-45": 0}]
+        problem = SSTProblem(T=[1], locks={(0, 0): "DROP"}, targets=targets)
         sol = problem.solve()
         self.assertEqual(sol.status, "INFEASIBLE")
 
     def test_targets_and_monotonicity(self):
         targets = [
-            {"0": 1, "90": 1, "+45": 1},
-            {"0": 1, "90": 1},
+            {"0": 1, "90": 1, "+45": 1, "-45": 0},
+            {"0": 1, "90": 1, "+45": 0, "-45": 0},
         ]
         problem = SSTProblem(T=[3, 2], targets=targets)
         sol = problem.solve()
@@ -63,18 +64,32 @@ class TestSST(unittest.TestCase):
         bad = SSTProblem(
             T=[2],
             locks={(0, 0): "0", (1, 0): "90"},
+            targets=[{"0": 1, "90": 1, "+45": 0, "-45": 0}],
             rules=[rule],
         ).solve()
         good = SSTProblem(
             T=[2],
             locks={(0, 0): "0", (1, 0): "+45"},
+            targets=[{"0": 1, "90": 0, "+45": 1, "-45": 0}],
             rules=[rule],
         ).solve()
         self.assertEqual(
-            validate_solution([2], bad.grid, locks={(0, 0): "0", (1, 0): "90"}), []
+            validate_solution(
+                [2],
+                bad.grid,
+                locks={(0, 0): "0", (1, 0): "90"},
+                targets=[{"0": 1, "90": 1, "+45": 0, "-45": 0}],
+            ),
+            [],
         )
         self.assertEqual(
-            validate_solution([2], good.grid, locks={(0, 0): "0", (1, 0): "+45"}), []
+            validate_solution(
+                [2],
+                good.grid,
+                locks={(0, 0): "0", (1, 0): "+45"},
+                targets=[{"0": 1, "90": 0, "+45": 1, "-45": 0}],
+            ),
+            [],
         )
         self.assertGreater(bad.rule_report["InterlaminarShear"]["penalty"], 0)
         self.assertEqual(good.rule_report["InterlaminarShear"]["penalty"], 0)
@@ -87,13 +102,18 @@ class TestSST(unittest.TestCase):
             (2, 1): "DROP",
             (3, 1): "90",
         }
-        problem = SSTProblem(T=[4, 2], locks=locks, rules=[rule])
+        targets = [
+            {"0": 2, "90": 2, "+45": 0, "-45": 0},
+            {"0": 1, "90": 1, "+45": 0, "-45": 0},
+        ]
+        problem = SSTProblem(T=[4, 2], locks=locks, targets=targets, rules=[rule])
         sol = problem.solve()
         self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
         errors = validate_solution(
             [4, 2],
             sol.grid,
             locks=locks,
+            targets=targets,
             expected_rule_counts={
                 "InterlaminarShear": sol.rule_report["InterlaminarShear"]["count"]
             },
@@ -109,13 +129,18 @@ class TestSST(unittest.TestCase):
             (2, 1): "DROP",
             (3, 1): "+45",
         }
-        problem = SSTProblem(T=[4, 2], locks=locks, rules=[rule])
+        targets = [
+            {"0": 0, "90": 0, "+45": 2, "-45": 2},
+            {"0": 0, "90": 0, "+45": 2, "-45": 0},
+        ]
+        problem = SSTProblem(T=[4, 2], locks=locks, targets=targets, rules=[rule])
         sol = problem.solve()
         self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
         errors = validate_solution(
             [4, 2],
             sol.grid,
             locks=locks,
+            targets=targets,
             expected_rule_counts={"Coupling": sol.rule_report["Coupling"]["count"]},
         )
         self.assertEqual(errors, [])
@@ -180,14 +205,21 @@ class TestSST(unittest.TestCase):
     def test_half_laminate_symmetry_matches_full(self):
         locks = {(0, 0): "+45", (1, 0): "0", (2, 0): "90"}
         rules = [SymmetryRule(RuleConfig(mode="HARD"))]
-        half = SSTProblem(T=[6], locks=locks, rules=rules, use_half_laminate=True)
-        full = SSTProblem(T=[6], locks=locks, rules=rules, use_half_laminate=False)
+        targets = [{"0": 2, "90": 2, "+45": 2, "-45": 0}]
+        half = SSTProblem(
+            T=[6], locks=locks, targets=targets, rules=rules, use_half_laminate=True
+        )
+        full = SSTProblem(
+            T=[6], locks=locks, targets=targets, rules=rules, use_half_laminate=False
+        )
         sol_half = half.solve()
         sol_full = full.solve()
         self.assertIn(sol_half.status, ("OPTIMAL", "FEASIBLE"))
         self.assertIn(sol_full.status, ("OPTIMAL", "FEASIBLE"))
         self.assertEqual(sol_half.grid, sol_full.grid)
-        self.assertEqual(validate_solution([6], sol_half.grid, locks=locks), [])
+        self.assertEqual(
+            validate_solution([6], sol_half.grid, locks=locks, targets=targets), []
+        )
         for r in range(6):
             self.assertEqual(sol_half.grid[r][0], sol_half.grid[5 - r][0])
 
@@ -209,8 +241,24 @@ class TestSST(unittest.TestCase):
                 RuleConfig(mode="SOFT", weight=1, params={"window": 2, "k": 0})
             ),
         ]
-        full = SSTProblem(T=[4, 2], locks=locks, rules=rules, use_half_laminate=False)
-        half = SSTProblem(T=[4, 2], locks=locks, rules=rules, use_half_laminate=True)
+        targets = [
+            {"0": 2, "90": 0, "+45": 2, "-45": 0},
+            {"0": 0, "90": 0, "+45": 2, "-45": 0},
+        ]
+        full = SSTProblem(
+            T=[4, 2],
+            locks=locks,
+            targets=targets,
+            rules=rules,
+            use_half_laminate=False,
+        )
+        half = SSTProblem(
+            T=[4, 2],
+            locks=locks,
+            targets=targets,
+            rules=rules,
+            use_half_laminate=True,
+        )
         sol_full = full.solve(stage="polish")
         sol_half = half.solve(stage="polish")
         self.assertIn(sol_full.status, ("OPTIMAL", "FEASIBLE"))
@@ -226,9 +274,28 @@ class TestSST(unittest.TestCase):
             sol_half.rule_report["DropOffUniform"],
         )
 
+    def test_hard_symmetry_odd_midplane_angle(self):
+        rules = [SymmetryRule(RuleConfig(mode="HARD"))]
+        targets = [
+            {"0": 2, "90": 3, "+45": 0, "-45": 0},
+            {"0": 2, "90": 2, "+45": 0, "-45": 0},
+        ]
+        problem = SSTProblem(
+            T=[5, 4],
+            targets=targets,
+            rules=rules,
+            num_search_workers=1,
+            random_seed=4,
+        )
+        sol = problem.solve()
+        self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
+        self.assertEqual(validate_solution([5, 4], sol.grid, targets=targets), [])
+        self.assertEqual(sol.grid[2][0], "90")
+
     def test_staged_solve_improves_objective(self):
         rules = [BalanceRule(RuleConfig(mode="SOFT", weight=3))]
-        problem = SSTProblem(T=[4], rules=rules)
+        targets = [{"0": 2, "90": 0, "+45": 1, "-45": 1}]
+        problem = SSTProblem(T=[4], targets=targets, rules=rules)
         sol = problem.solve_staged()
         self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
         core_obj = sol.notes.get("stage_optimize_core_objective")
@@ -260,7 +327,12 @@ class TestSST(unittest.TestCase):
             (1, 2): "DROP",
             (2, 2): "DROP",
         }
-        problem = SSTProblem(T=[3, 2, 1], locks=locks, rules=[rule])
+        targets = [
+            {"0": 3, "90": 0, "+45": 0, "-45": 0},
+            {"0": 2, "90": 0, "+45": 0, "-45": 0},
+            {"0": 1, "90": 0, "+45": 0, "-45": 0},
+        ]
+        problem = SSTProblem(T=[3, 2, 1], locks=locks, targets=targets, rules=[rule])
         sol = problem.solve()
         self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
         self.assertEqual(sol.rule_report["DropOffUniform"]["count"], 2)

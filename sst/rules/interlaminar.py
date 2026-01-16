@@ -7,6 +7,18 @@ from sst.rules.base import Rule, _bool_and, _bool_or, _enforce_if
 class InterlaminarShearRule(Rule):
     name = "InterlaminarShear"
 
+    def _bad_pairs(self):
+        variant = str(self.config.params.get("variant", "0_90")).strip().upper()
+        idx0 = ANGLE_INDEX["0"]
+        idx90 = ANGLE_INDEX["90"]
+        idx_plus = ANGLE_INDEX["+45"]
+        idx_minus = ANGLE_INDEX["-45"]
+        if variant in ("0_90", "BASELINE", "STANDARD"):
+            return [(idx0, idx90)]
+        if variant in ("DELTA_45", "MAX_DELTA_45", "STRICT"):
+            return [(idx0, idx90), (idx_plus, idx_minus)]
+        raise ValueError(f"Unknown disorientation variant: {variant}")
+
     def apply_hard(self, model, vars, data, assumption=None) -> None:
         angle_is = vars["angle_is"]
         active = vars["active"]
@@ -16,8 +28,7 @@ class InterlaminarShearRule(Rule):
         row_map = data.get("row_map_full_to_model")
         band_k = data.get("adjacency_band_k")
         P = data["P"]
-        idx0 = ANGLE_INDEX["0"]
-        idx90 = ANGLE_INDEX["90"]
+        bad_pairs = self._bad_pairs()
         def in_band(idx: int) -> bool:
             if band_k is None:
                 return True
@@ -30,17 +41,23 @@ class InterlaminarShearRule(Rule):
                         [active[r][p], active[r + 1][p]],
                         f"pair_active_h_{p}_{r}",
                     )
-                    case1 = _bool_and(
-                        model,
-                        [angle_is[r][idx0], angle_is[r + 1][idx90]],
-                        f"shear_case1_{p}_{r}",
-                    )
-                    case2 = _bool_and(
-                        model,
-                        [angle_is[r][idx90], angle_is[r + 1][idx0]],
-                        f"shear_case2_{p}_{r}",
-                    )
-                    bad = _bool_or(model, [case1, case2], f"shear_bad_{p}_{r}")
+                    bad_terms = []
+                    for a, b in bad_pairs:
+                        bad_terms.append(
+                            _bool_and(
+                                model,
+                                [angle_is[r][a], angle_is[r + 1][b]],
+                                f"shear_case_{p}_{r}_{a}_{b}",
+                            )
+                        )
+                        bad_terms.append(
+                            _bool_and(
+                                model,
+                                [angle_is[r][b], angle_is[r + 1][a]],
+                                f"shear_case_{p}_{r}_{b}_{a}",
+                            )
+                        )
+                    bad = _bool_or(model, bad_terms, f"shear_bad_{p}_{r}")
                     violation = _bool_and(
                         model, [pair_active, bad], f"shear_violation_{p}_{r}"
                     )
@@ -57,18 +74,24 @@ class InterlaminarShearRule(Rule):
                             continue
                         r_idx = row_map[r] if row_map else r
                         k_idx = row_map[k] if row_map else k
-                        case1 = _bool_and(
-                            model,
-                            [angle_is[r_idx][idx0], angle_is[k_idx][idx90]],
-                            f"shear_case1_{p}_{r}_{k}",
-                        )
-                        case2 = _bool_and(
-                            model,
-                            [angle_is[r_idx][idx90], angle_is[k_idx][idx0]],
-                            f"shear_case2_{p}_{r}_{k}",
-                        )
+                        bad_terms = []
+                        for a, b in bad_pairs:
+                            bad_terms.append(
+                                _bool_and(
+                                    model,
+                                    [angle_is[r_idx][a], angle_is[k_idx][b]],
+                                    f"shear_case_{p}_{r}_{k}_{a}_{b}",
+                                )
+                            )
+                            bad_terms.append(
+                                _bool_and(
+                                    model,
+                                    [angle_is[r_idx][b], angle_is[k_idx][a]],
+                                    f"shear_case_{p}_{r}_{k}_{b}_{a}",
+                                )
+                            )
                         bad = _bool_or(
-                            model, [case1, case2], f"shear_bad_{p}_{r}_{k}"
+                            model, bad_terms, f"shear_bad_{p}_{r}_{k}"
                         )
                         violation = _bool_and(
                             model, [adj, bad], f"shear_violation_{p}_{r}_{k}"
@@ -84,8 +107,7 @@ class InterlaminarShearRule(Rule):
         row_map = data.get("row_map_full_to_model")
         band_k = data.get("adjacency_band_k")
         P = data["P"]
-        idx0 = ANGLE_INDEX["0"]
-        idx90 = ANGLE_INDEX["90"]
+        bad_pairs = self._bad_pairs()
         penalties = []
         def in_band(idx: int) -> bool:
             if band_k is None:
@@ -99,18 +121,24 @@ class InterlaminarShearRule(Rule):
                         [active[r][p], active[r + 1][p]],
                         f"pair_active_s_{p}_{r}",
                     )
-                    case1 = _bool_and(
-                        model,
-                        [angle_is[r][idx0], angle_is[r + 1][idx90]],
-                        f"shear_case1s_{p}_{r}",
-                    )
-                    case2 = _bool_and(
-                        model,
-                        [angle_is[r][idx90], angle_is[r + 1][idx0]],
-                        f"shear_case2s_{p}_{r}",
-                    )
+                    bad_terms = []
+                    for a, b in bad_pairs:
+                        bad_terms.append(
+                            _bool_and(
+                                model,
+                                [angle_is[r][a], angle_is[r + 1][b]],
+                                f"shear_case_s_{p}_{r}_{a}_{b}",
+                            )
+                        )
+                        bad_terms.append(
+                            _bool_and(
+                                model,
+                                [angle_is[r][b], angle_is[r + 1][a]],
+                                f"shear_case_s_{p}_{r}_{b}_{a}",
+                            )
+                        )
                     bad = _bool_or(
-                        model, [case1, case2], f"shear_bad_s_{p}_{r}"
+                        model, bad_terms, f"shear_bad_s_{p}_{r}"
                     )
                     violation = _bool_and(
                         model, [pair_active, bad], f"shear_violation_s_{p}_{r}"
@@ -128,18 +156,24 @@ class InterlaminarShearRule(Rule):
                             continue
                         r_idx = row_map[r] if row_map else r
                         k_idx = row_map[k] if row_map else k
-                        case1 = _bool_and(
-                            model,
-                            [angle_is[r_idx][idx0], angle_is[k_idx][idx90]],
-                            f"shear_case1s_{p}_{r}_{k}",
-                        )
-                        case2 = _bool_and(
-                            model,
-                            [angle_is[r_idx][idx90], angle_is[k_idx][idx0]],
-                            f"shear_case2s_{p}_{r}_{k}",
-                        )
+                        bad_terms = []
+                        for a, b in bad_pairs:
+                            bad_terms.append(
+                                _bool_and(
+                                    model,
+                                    [angle_is[r_idx][a], angle_is[k_idx][b]],
+                                    f"shear_case_s_{p}_{r}_{k}_{a}_{b}",
+                                )
+                            )
+                            bad_terms.append(
+                                _bool_and(
+                                    model,
+                                    [angle_is[r_idx][b], angle_is[k_idx][a]],
+                                    f"shear_case_s_{p}_{r}_{k}_{b}_{a}",
+                                )
+                            )
                         bad = _bool_or(
-                            model, [case1, case2], f"shear_bad_s_{p}_{r}_{k}"
+                            model, bad_terms, f"shear_bad_s_{p}_{r}_{k}"
                         )
                         violation = _bool_and(
                             model, [adj, bad], f"shear_violation_s_{p}_{r}_{k}"

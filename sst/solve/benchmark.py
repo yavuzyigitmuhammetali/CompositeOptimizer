@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 from typing import Dict, List
 
-from sst.model.types import RuleConfig, SSTSolution
+from sst.model.types import ANGLE_STRINGS, RuleConfig, SSTSolution
 from sst.rules.balance import BalanceRule
 from sst.rules.coupling import CouplingRule
 from sst.rules.dropoff_uniform import DropOffUniformRule
@@ -91,10 +91,11 @@ def run_benchmarks(short: bool = False, verbose: bool = True) -> List[Dict]:
                 cfg["regular_on"],
                 cfg["max_group"],
             )
+            targets = _complete_targets(case["T"], case["targets"])
             problem = SSTProblem(
                 T=case["T"],
                 locks=case["locks"],
-                targets=case["targets"],
+                targets=targets,
                 rules=rules,
                 time_limit_s=0.05 if short else 0.1,
             )
@@ -122,6 +123,24 @@ def run_benchmarks(short: bool = False, verbose: bool = True) -> List[Dict]:
                         f"  {name}: penalty={report['penalty']} count={report['count']}"
                     )
     return results
+
+
+def _complete_targets(T: List[int], targets: Optional[List[Dict[str, int]]]) -> List[Dict[str, int]]:
+    if targets is None:
+        targets = [{} for _ in T]
+    if len(targets) != len(T):
+        raise ValueError("targets length must match panel count")
+    completed: List[Dict[str, int]] = []
+    for p, t in enumerate(T):
+        counts = {angle: 0 for angle in ANGLE_STRINGS}
+        for key, val in targets[p].items():
+            counts[str(key)] = int(val)
+        remaining = t - sum(counts.values())
+        if remaining < 0:
+            raise ValueError(f"Panel {p} targets exceed T={t}.")
+        counts["0"] += remaining
+        completed.append(counts)
+    return completed
 
 
 __all__ = ["run_benchmarks"]

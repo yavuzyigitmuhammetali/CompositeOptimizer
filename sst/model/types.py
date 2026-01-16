@@ -1,11 +1,29 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Dict, List, Optional
 
 
 ANGLE_STRINGS = ["0", "90", "+45", "-45"]
 ANGLE_INDEX = {"0": 0, "90": 1, "+45": 2, "-45": 3}
+
+class CountsSemantics(str, Enum):
+    EXACT = "EXACT"
+    SPARSE = "SPARSE"
+
+
+def normalize_counts_semantics(value) -> CountsSemantics:
+    if value is None:
+        return CountsSemantics.EXACT
+    if isinstance(value, CountsSemantics):
+        return value
+    text = str(value).strip().upper()
+    if text == CountsSemantics.EXACT.value:
+        return CountsSemantics.EXACT
+    if text == CountsSemantics.SPARSE.value:
+        return CountsSemantics.SPARSE
+    raise ValueError(f"Unknown counts semantics: {value}")
 
 
 @dataclass
@@ -31,6 +49,8 @@ class SSTSolution:
 __all__ = [
     "ANGLE_INDEX",
     "ANGLE_STRINGS",
+    "CountsSemantics",
     "RuleConfig",
     "SSTSolution",
+    "normalize_counts_semantics",
 ]

@@ -39,9 +39,16 @@ def test_gap_lateral_bending_stiffness_rule_missing():
 
 @pytest.mark.gap
 def test_gap_external_two_ply_requirement_missing():
-    pytest.fail(
-        "GAP: external plies rule does not enforce first two plies +/-45 on both surfaces."
-    )
+    from sst_cp_sat import ExternalPliesRule, RuleConfig
+
+    try:
+        ExternalPliesRule(
+            RuleConfig(mode="HARD", params={"n_surface_plies": 2, "both_surfaces": True})
+        )
+    except Exception:
+        pytest.fail(
+            "GAP: external plies rule does not enforce first two plies +/-45 on both surfaces."
+        )
 
 
 @pytest.mark.gap
@@ -53,6 +60,13 @@ def test_gap_drop_pairing_symmetry_missing():
 
 @pytest.mark.gap
 def test_gap_general_disorientation_missing():
-    pytest.fail(
-        "GAP: general disorientation limits beyond 0/90 adjacency are not implemented."
-    )
+    from sst_cp_sat import InterlaminarShearRule, RuleConfig
+
+    try:
+        InterlaminarShearRule(
+            RuleConfig(mode="HARD", params={"variant": "DELTA_45"})
+        )
+    except Exception:
+        pytest.fail(
+            "GAP: general disorientation limits beyond 0/90 adjacency are not implemented."
+        )

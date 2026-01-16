@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from sst.model.types import CountsSemantics
+
 
 def add_core_constraints(
     model,
@@ -17,6 +19,7 @@ def add_core_constraints(
     active = vars["active"]
     count_theta = vars["count_theta"]
     targets = data["targets"]
+    counts_semantics = data.get("counts_semantics", CountsSemantics.EXACT)
     R = data["R"]
     row_weights = data["row_weights"]
     row_map = data["row_map_full_to_model"]
@@ -45,12 +48,13 @@ def add_core_constraints(
     for p in range(P):
         for a in range(4):
             target = targets[p][a]
-            if target > 0:
-                assumption = None
-                if assumption_fn is not None:
-                    label = f"target[{p},{angle_to_str(a)}]={target}"
-                    assumption = assumption_fn(label)
-                enforce_if(model.Add(count_theta[p][a] == target), assumption)
+            if counts_semantics == CountsSemantics.SPARSE and target <= 0:
+                continue
+            assumption = None
+            if assumption_fn is not None:
+                label = f"target[{p},{angle_to_str(a)}]={target}"
+                assumption = assumption_fn(label)
+            enforce_if(model.Add(count_theta[p][a] == target), assumption)
 
 
 __all__ = ["add_core_constraints"]

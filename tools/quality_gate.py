@@ -20,6 +20,7 @@ from sst_cp_sat import (
     SymmetryRule,
     validate_solution,
 )
+from sst.solve.engine import solve_n_best, solve_single_best, solve_timed
 from sst_scoring import score_sst
 
 
@@ -113,18 +114,119 @@ def _counts_match_targets(
     if targets is None:
         return True
     P = len(targets)
-    counts = [
-        {"0": 0, "90": 0, "+45": 0, "-45": 0} for _ in range(P)
-    ]
+    counts = [{"0": 0, "90": 0, "+45": 0, "-45": 0} for _ in range(P)]
     for row in grid:
         for p, val in enumerate(row):
             if val in counts[p]:
                 counts[p][val] += 1
     for p in range(P):
+        target_counts = {"0": 0, "90": 0, "+45": 0, "-45": 0}
         for angle, target in targets[p].items():
-            if target > 0 and counts[p].get(angle, 0) != target:
+            target_counts[angle] = target
+        for angle, target in target_counts.items():
+            if counts[p].get(angle, 0) != target:
                 return False
     return True
+
+
+def _allocate_remaining_counts(
+    remaining: int,
+    flexible: List[str],
+    required_parity: Dict[str, int],
+    rng: random.Random,
+) -> Dict[str, int]:
+    if remaining < 0:
+        raise ValueError("Remaining count must be non-negative.")
+    if not flexible:
+        if remaining != 0:
+            raise ValueError("No flexible angles available to allocate remaining counts.")
+        return {}
+    min_needed = sum(required_parity[angle] for angle in flexible)
+    if min_needed > remaining:
+        raise ValueError("Remaining counts cannot satisfy parity requirements.")
+    remaining -= min_needed
+    if remaining % 2 != 0:
+        raise ValueError("Remaining counts cannot satisfy parity requirements.")
+    allocations = {angle: required_parity[angle] for angle in flexible}
+    while remaining > 0:
+        angle = rng.choice(flexible)
+        allocations[angle] += 2
+        remaining -= 2
+    return allocations
+
+
+def _normalize_targets(
+    T: List[int],
+    targets: Optional[List[Dict[str, int]]],
+    rng: random.Random,
+    *,
+    symmetry_hard: bool,
+) -> List[Dict[str, int]]:
+    if targets is not None and len(targets) != len(T):
+        raise ValueError("targets length must match panel count")
+    R_full = max(T) if T else 0
+    angles = ("0", "90", "+45", "-45")
+    if targets is None:
+        targets = [
+            _random_targets(t, rng, symmetry_hard=symmetry_hard, r_full=R_full)
+            for t in T
+        ]
+    normalized = []
+    for p, t in enumerate(T):
+        counts = {angle: 0 for angle in angles}
+        specified = set()
+        for angle, target in targets[p].items():
+            counts[angle] = int(target)
+            specified.add(angle)
+        remaining = t - sum(counts.values())
+        if remaining < 0:
+            raise ValueError(f"Panel {p} targets exceed T={t}.")
+        flexible = [angle for angle in angles if angle not in specified]
+        if symmetry_hard:
+            if R_full % 2 == 0 and t % 2 != 0:
+                raise ValueError(
+                    f"Panel {p} has odd T={t} but hard symmetry requires even T when R={R_full}."
+                )
+            required_parity = {angle: 0 for angle in angles}
+            if t % 2 != 0:
+                odd_angle = None
+                for angle in ("0", "90"):
+                    if angle in specified and counts[angle] % 2 != 0:
+                        if odd_angle is not None and odd_angle != angle:
+                            raise ValueError(
+                                f"Panel {p} has odd counts for both 0 and 90."
+                            )
+                        odd_angle = angle
+                if odd_angle is None:
+                    if "0" in flexible:
+                        odd_angle = "0"
+                    elif "90" in flexible:
+                        odd_angle = "90"
+                    else:
+                        raise ValueError(
+                            f"Panel {p} cannot assign a mid-plane angle with odd T={t}."
+                        )
+                required_parity["0"] = 1 if odd_angle == "0" else 0
+                required_parity["90"] = 1 if odd_angle == "90" else 0
+            for angle in specified:
+                if counts[angle] % 2 != required_parity[angle]:
+                    raise ValueError(
+                        f"Panel {p} target {angle}={counts[angle]} violates symmetry parity."
+                    )
+            allocations = _allocate_remaining_counts(
+                remaining, flexible, required_parity, rng
+            )
+            for angle, value in allocations.items():
+                counts[angle] += value
+        else:
+            if not flexible and remaining > 0:
+                raise ValueError(
+                    f"Panel {p} targets sum {t - remaining} must equal T={t}."
+                )
+            for _ in range(remaining):
+                counts[rng.choice(flexible)] += 1
+        normalized.append(counts)
+    return normalized
 
 
 def _run_pytest(marker_expr: str, label: str) -> Dict[str, object]:
@@ -199,9 +301,17 @@ def _solve_case(
     time_limit_polish: Optional[float],
     seed: int,
     workers: int,
+    rng: random.Random,
 ) -> Dict[str, object]:
     tracemalloc.start()
     start = time.perf_counter()
+    symmetry_hard = any(
+        isinstance(rule, SymmetryRule)
+        and rule.config.enabled
+        and rule.config.mode.upper() == "HARD"
+        for rule in rules
+    )
+    targets = _normalize_targets(T, targets, rng, symmetry_hard=symmetry_hard)
     problem = SSTProblem(
         T=T,
         targets=targets,
@@ -250,7 +360,13 @@ def _solve_case(
     }
 
 
-def _random_targets(T: int, rng: random.Random) -> Dict[str, int]:
+def _random_targets(
+    T: int,
+    rng: random.Random,
+    *,
+    symmetry_hard: bool = False,
+    r_full: Optional[int] = None,
+) -> Dict[str, int]:
     remaining = T
     plus_minus = max(2, (remaining // 4) * 2)
     plus = plus_minus // 2
@@ -258,7 +374,84 @@ def _random_targets(T: int, rng: random.Random) -> Dict[str, int]:
     remaining -= plus_minus
     zero = remaining // 2
     ninety = remaining - zero
+    if symmetry_hard:
+        if r_full is not None and r_full % 2 == 0 and T % 2 != 0:
+            raise ValueError(
+                f"Odd T={T} invalid under hard symmetry when R={r_full}."
+            )
+        if plus % 2 != 0:
+            plus -= 1
+            minus -= 1
+            zero += 1
+            ninety += 1
+        if T % 2 == 0 and zero % 2 != 0:
+            zero -= 1
+            ninety += 1
     return {"0": zero, "90": ninety, "+45": plus, "-45": minus}
+
+
+def _mode_problem(seed: int):
+    T = [12, 8]
+    targets = [
+        {"0": 4, "90": 4, "+45": 2, "-45": 2},
+        {"0": 2, "90": 2, "+45": 2, "-45": 2},
+    ]
+    rules = _build_rules(include_adjacency=False)
+    problem = SSTProblem(
+        T=T,
+        targets=targets,
+        rules=rules,
+        num_search_workers=1,
+        random_seed=seed,
+    )
+    return problem, T, targets
+
+
+def _mode_summary(label: str, result) -> Dict[str, object]:
+    return {
+        "label": label,
+        "status": result.status,
+        "elapsed_s": result.elapsed_s,
+        "best_objective": result.best_solution.objective_value
+        if result.best_solution
+        else None,
+        "attempts": [
+            {
+                "attempt": attempt.attempt,
+                "seed": attempt.seed,
+                "status": attempt.status,
+                "runtime_s": attempt.runtime_s,
+                "objective": attempt.objective_value,
+            }
+            for attempt in result.attempts
+        ],
+        "pool_objectives": [
+            rec.objective_value for rec in result.solutions_pool
+        ],
+    }
+
+
+def _run_mode_smoke(seed: int) -> Dict[str, object]:
+    problem, T, targets = _mode_problem(seed)
+    single = solve_single_best(problem, time_limit_s=0.4, deterministic=True)
+    timed = solve_timed(
+        problem,
+        total_time_budget_s=0.5,
+        per_attempt_cut_time_s=0.2,
+        deterministic=True,
+    )
+    nbest = solve_n_best(
+        problem,
+        n_best=3,
+        per_attempt_cut_time_s=0.2,
+        deterministic=True,
+    )
+    return {
+        "inputs": {"T": T, "targets": targets},
+        "single_best": _mode_summary("single_best", single),
+        "timed": _mode_summary("timed", timed),
+        "n_best": _mode_summary("n_best", nbest),
+    }
 
 
 def _run_random_pass_rate(trials: int, seed: int) -> Tuple[int, int]:
@@ -457,6 +650,7 @@ def main() -> int:
     rules = _build_rules(include_adjacency=False)
     benchmark_fail = False
     benchmark_results = []
+    rng = random.Random(args.seed)
     for name, T, targets in scenarios:
         result = _solve_case(
             name,
@@ -467,6 +661,7 @@ def main() -> int:
             args.time_limit_polish,
             args.seed,
             args.workers,
+            rng,
         )
         benchmark_results.append(result)
         status = result["status"]
@@ -496,6 +691,16 @@ def main() -> int:
     pass_rate = passes / total if total else 0.0
     print(f"Random pass rate: {passes}/{total} ({pass_rate:.2%})")
 
+    print("Solve Modes")
+    mode_summary = _run_mode_smoke(args.seed)
+    for label in ("single_best", "timed", "n_best"):
+        entry = mode_summary[label]
+        pool_len = len(entry["pool_objectives"])
+        print(
+            f"- {label}: status={entry['status']} elapsed={entry['elapsed_s']:.2f}s "
+            f"pool={pool_len}"
+        )
+
     summary = {
         "env": {
             "seed": args.seed,
@@ -519,6 +724,7 @@ def main() -> int:
             "total": total,
             "rate": pass_rate,
         },
+        "solve_modes": mode_summary,
     }
 
     os.makedirs("artifacts/quality_gate", exist_ok=True)

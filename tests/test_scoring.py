@@ -119,7 +119,11 @@ class TestScoringEvaluator(unittest.TestCase):
             RegularDistributionRule(RuleConfig(mode="SOFT", weight=1)),
             SameAngleAdjacencyRule(RuleConfig(mode="SOFT", weight=5)),
         ]
-        problem = SSTProblem(T=T, rules=rules)
+        targets = [
+            {"0": 2, "90": 0, "+45": 1, "-45": 1},
+            {"0": 0, "90": 0, "+45": 1, "-45": 1},
+        ]
+        problem = SSTProblem(T=T, targets=targets, rules=rules)
         sol = problem.solve(
             stage="polish",
             fixed_grid=grid,
