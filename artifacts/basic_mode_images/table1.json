@@ -90,13 +90,13 @@
     "Symmetry": "Enforced by half-laminate formulation."
   },
   "infeasible_assumptions": [],
-  "elapsed_s": 14.545694375003222,
+  "elapsed_s": 144.26282962498954,
   "attempts": [
     {
       "attempt": 0,
       "seed": 1,
       "status": "OPTIMAL",
-      "runtime_s": 14.545669624989387,
+      "runtime_s": 144.26275516697206,
       "objective_value": 600
     }
   ],
@@ -150,7 +150,7 @@
   ],
   "solver": {
     "mode": "timed",
-    "time_per_table_s": 60.0,
+    "time_per_table_s": 600.0,
     "cut_time_s": null,
     "workers": 8,
     "seed": 1,
