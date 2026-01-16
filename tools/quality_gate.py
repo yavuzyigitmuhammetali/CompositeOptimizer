@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import random
 import subprocess
 import sys
@@ -16,6 +18,7 @@ from sst_cp_sat import (
     RuleConfig,
     SSTProblem,
     SymmetryRule,
+    validate_solution,
 )
 from sst_scoring import score_sst
 
@@ -160,45 +163,14 @@ def _build_rules(include_adjacency: bool) -> List[object]:
     return rules
 
 
-def _solve_case(
-    name: str,
+def _compliance_summary(
+    grid: List[List[str]],
     T: List[int],
     targets: Optional[List[Dict[str, int]]],
-    rules: List[object],
-    time_limit_s: float,
-    seed: int,
-) -> Dict[str, object]:
-    tracemalloc.start()
-    start = time.perf_counter()
-    problem = SSTProblem(
-        T=T,
-        targets=targets,
-        rules=rules,
-        num_search_workers=1,
-        random_seed=seed,
-    )
-    sol = problem.solve(stage="polish", time_limit_s=time_limit_s)
-    elapsed = time.perf_counter() - start
-    current, peak = tracemalloc.get_traced_memory()
-    tracemalloc.stop()
-
-    if sol.grid:
-        metrics = score_sst(sol.grid, T=T, band_k=None)
-        compliance = {
-            "symmetry": _is_symmetric(sol.grid),
-            "balance": _is_balanced(sol.grid),
-            "max_group_le_3": _max_contiguity(sol.grid) <= 3,
-            "external_plies": _external_plies_ok(sol.grid),
-            "drop_monotonic": _drop_monotonic(sol.grid),
-            "targets_exact": _counts_match_targets(sol.grid, targets),
-        }
-        metrics_summary = {
-            "total_0_90": metrics.total_0_90,
-            "coupling_bad": metrics.coupling_bad,
-            "drop_event_excess": metrics.drop_event_excess,
-        }
-    else:
-        compliance = {
+) -> Dict[str, bool]:
+    if not grid:
+        return {
+            "validation_ok": False,
             "symmetry": False,
             "balance": False,
             "max_group_le_3": False,
@@ -206,11 +178,63 @@ def _solve_case(
             "drop_monotonic": False,
             "targets_exact": False,
         }
+    errors = validate_solution(T, grid, targets=targets)
+    return {
+        "validation_ok": len(errors) == 0,
+        "symmetry": _is_symmetric(grid),
+        "balance": _is_balanced(grid),
+        "max_group_le_3": _max_contiguity(grid) <= 3,
+        "external_plies": _external_plies_ok(grid),
+        "drop_monotonic": _drop_monotonic(grid),
+        "targets_exact": _counts_match_targets(grid, targets),
+    }
+
+
+def _solve_case(
+    name: str,
+    T: List[int],
+    targets: Optional[List[Dict[str, int]]],
+    rules: List[object],
+    time_limit_core: Optional[float],
+    time_limit_polish: Optional[float],
+    seed: int,
+    workers: int,
+) -> Dict[str, object]:
+    tracemalloc.start()
+    start = time.perf_counter()
+    problem = SSTProblem(
+        T=T,
+        targets=targets,
+        rules=rules,
+        num_search_workers=workers,
+        random_seed=seed,
+    )
+    sol = problem.solve_staged(
+        time_limits={"optimize_core": time_limit_core, "polish": time_limit_polish},
+        collect_stage_stats=True,
+    )
+    elapsed = time.perf_counter() - start
+    current, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+
+    compliance = _compliance_summary(sol.grid, T, targets)
+    if sol.grid:
+        metrics = score_sst(sol.grid, T=T, band_k=None)
+        metrics_summary = {
+            "total_0_90": metrics.total_0_90,
+            "coupling_bad": metrics.coupling_bad,
+            "drop_event_excess": metrics.drop_event_excess,
+            "same_angle_adj_total": metrics.same_angle_adj_total,
+        }
+        validation_errors = validate_solution(T, sol.grid, targets=targets)
+    else:
         metrics_summary = {
             "total_0_90": -1,
             "coupling_bad": -1,
             "drop_event_excess": -1,
+            "same_angle_adj_total": -1,
         }
+        validation_errors = ["no grid produced"]
     return {
         "name": name,
         "status": sol.status,
@@ -220,10 +244,13 @@ def _solve_case(
         "objective": sol.objective_value,
         "compliance": compliance,
         "metrics": metrics_summary,
+        "rule_report": sol.rule_report,
+        "validation_errors": validation_errors,
+        "stage_reports": sol.stage_reports,
     }
 
 
-def _random_targets(T: int) -> Dict[str, int]:
+def _random_targets(T: int, rng: random.Random) -> Dict[str, int]:
     remaining = T
     plus_minus = max(2, (remaining // 4) * 2)
     plus = plus_minus // 2
@@ -234,11 +261,12 @@ def _random_targets(T: int) -> Dict[str, int]:
     return {"0": zero, "90": ninety, "+45": plus, "-45": minus}
 
 
-def _run_random_pass_rate(trials: int) -> Tuple[int, int]:
+def _run_random_pass_rate(trials: int, seed: int) -> Tuple[int, int]:
+    rng = random.Random(seed)
     passes = 0
-    for seed in range(trials):
-        T = 10 + 2 * (seed % 3)
-        targets = [_random_targets(T)]
+    for idx in range(trials):
+        T = 10 + 2 * (idx % 3)
+        targets = [_random_targets(T, rng)]
         rules = [
             BalanceRule(RuleConfig(mode="HARD")),
             MaxGroupingRule(RuleConfig(mode="HARD", params={"max_group": 3})),
@@ -249,7 +277,7 @@ def _run_random_pass_rate(trials: int) -> Tuple[int, int]:
             targets=targets,
             rules=rules,
             num_search_workers=1,
-            random_seed=seed,
+            random_seed=seed + idx,
         )
         sol = problem.solve(stage="polish", time_limit_s=0.2)
         if sol.status not in ("OPTIMAL", "FEASIBLE"):
@@ -262,49 +290,185 @@ def _run_random_pass_rate(trials: int) -> Tuple[int, int]:
     return passes, trials
 
 
+def _determinism_summary(
+    seed: int,
+    workers: int,
+    time_limit_polish: Optional[float],
+) -> Dict[str, object]:
+    T = [8]
+    targets = [{"0": 2, "90": 2, "+45": 2, "-45": 2}]
+    rules = _build_rules(include_adjacency=False)
+
+    single_problem = SSTProblem(
+        T=T,
+        targets=targets,
+        rules=rules,
+        num_search_workers=1,
+        random_seed=seed,
+    )
+    sol_a = single_problem.solve(stage="polish", time_limit_s=time_limit_polish)
+    sol_b = single_problem.solve(stage="polish", time_limit_s=time_limit_polish)
+    single_ok = sol_a.grid == sol_b.grid and sol_a.status in ("OPTIMAL", "FEASIBLE")
+    single_valid = (
+        sol_a.status in ("OPTIMAL", "FEASIBLE")
+        and sol_b.status in ("OPTIMAL", "FEASIBLE")
+        and validate_solution(T, sol_a.grid, targets=targets) == []
+        and validate_solution(T, sol_b.grid, targets=targets) == []
+    )
+
+    multi_summary = {
+        "workers": workers,
+        "metrics_stable": None,
+        "valid": None,
+        "status_a": None,
+        "status_b": None,
+    }
+    if workers > 1:
+        multi_problem = SSTProblem(
+            T=T,
+            targets=targets,
+            rules=rules,
+            num_search_workers=workers,
+            random_seed=seed,
+        )
+        sol_c = multi_problem.solve(stage="polish", time_limit_s=time_limit_polish)
+        sol_d = multi_problem.solve(stage="polish", time_limit_s=time_limit_polish)
+        comp_c = _compliance_summary(sol_c.grid, T, targets)
+        comp_d = _compliance_summary(sol_d.grid, T, targets)
+        multi_summary.update(
+            {
+                "metrics_stable": comp_c == comp_d and comp_c["validation_ok"],
+                "valid": comp_c["validation_ok"] and comp_d["validation_ok"],
+                "status_a": sol_c.status,
+                "status_b": sol_d.status,
+            }
+        )
+
+    return {
+        "single_worker": {
+            "stable": single_ok,
+            "valid": single_valid,
+            "status_a": sol_a.status,
+            "status_b": sol_b.status,
+        },
+        "multi_worker": multi_summary,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run Boeing-grade quality gate checks.")
     parser.add_argument(
-        "--skip-slow", action="store_true", help="Skip slow tests."
+        "--skip-gap",
+        dest="skip_gap",
+        action="store_true",
+        default=True,
+        help="Skip gap tests (default).",
     )
     parser.add_argument(
-        "--skip-gap", action="store_true", help="Skip gap tests."
+        "--include-gap",
+        dest="skip_gap",
+        action="store_false",
+        help="Include gap tests.",
+    )
+    parser.add_argument(
+        "--include-slow", action="store_true", help="Include slow tests."
+    )
+    parser.add_argument("--workers", type=int, default=1, help="Solver workers.")
+    parser.add_argument("--seed", type=int, default=0, help="Random seed.")
+    parser.add_argument(
+        "--time-limit-core",
+        type=float,
+        default=0.4,
+        help="Time limit for optimize_core stage (seconds).",
+    )
+    parser.add_argument(
+        "--time-limit-polish",
+        type=float,
+        default=0.6,
+        help="Time limit for polish stage (seconds).",
     )
     args = parser.parse_args()
 
-    random.seed(0)
+    skip_gap = args.skip_gap
+    include_gap = not skip_gap
+    include_slow = args.include_slow
+    random.seed(args.seed)
+
+    gap_filter = " and not gap" if skip_gap else ""
+    slow_filter = " and not slow"
 
     print("Quality Gate Report")
     print("Tests")
-    core = _run_pytest("not slow and not gap", "core")
-    print(f"- {core['label']}: {core['status']} ({core['elapsed_s']:.2f}s)")
-    if core["status"] == "FAIL" and core["tail"]:
-        print(core["tail"])
+    unit = _run_pytest(f"unit{gap_filter}{slow_filter}", "unit")
+    print(f"- {unit['label']}: {unit['status']} ({unit['elapsed_s']:.2f}s)")
+    if unit["status"] == "FAIL" and unit["tail"]:
+        print(unit["tail"])
+
+    integration = _run_pytest(f"integration{gap_filter}{slow_filter}", "integration")
+    print(f"- {integration['label']}: {integration['status']} ({integration['elapsed_s']:.2f}s)")
+    if integration["status"] == "FAIL" and integration["tail"]:
+        print(integration["tail"])
+
+    robustness = _run_pytest(f"robustness{gap_filter}{slow_filter}", "robustness")
+    print(f"- {robustness['label']}: {robustness['status']} ({robustness['elapsed_s']:.2f}s)")
+    if robustness["status"] == "FAIL" and robustness["tail"]:
+        print(robustness["tail"])
 
     slow = {"label": "slow", "status": "SKIP", "elapsed_s": 0.0, "tail": ""}
-    if not args.skip_slow:
-        slow = _run_pytest("slow and not gap", "slow")
+    if include_slow:
+        slow = _run_pytest(f"slow{gap_filter}", "slow")
     print(f"- {slow['label']}: {slow['status']} ({slow['elapsed_s']:.2f}s)")
     if slow["status"] == "FAIL" and slow["tail"]:
         print(slow["tail"])
 
     gap = {"label": "gap", "status": "SKIP", "elapsed_s": 0.0, "tail": ""}
-    if not args.skip_gap:
+    if include_gap:
         gap = _run_pytest("gap", "gap")
     print(f"- {gap['label']}: {gap['status']} ({gap['elapsed_s']:.2f}s)")
     if gap["status"] == "FAIL" and gap["tail"]:
         print(gap["tail"])
 
+    print("Determinism")
+    determinism = _determinism_summary(
+        seed=args.seed,
+        workers=args.workers,
+        time_limit_polish=args.time_limit_polish,
+    )
+    single = determinism["single_worker"]
+    multi = determinism["multi_worker"]
+    print(
+        f"- single_worker stable={single['stable']} valid={single['valid']} "
+        f"status={single['status_a']}/{single['status_b']}"
+    )
+    if multi["metrics_stable"] is None:
+        print("- multi_worker: SKIP (workers=1)")
+    else:
+        print(
+            f"- multi_worker stable_metrics={multi['metrics_stable']} valid={multi['valid']} "
+            f"workers={multi['workers']} status={multi['status_a']}/{multi['status_b']}"
+        )
+
     print("Benchmarks")
     scenarios = [
-        ("small", [58, 52, 46], None, 0.5, 1),
-        ("medium", [120] + [110] * 9, None, 1.0, 2),
-        ("large", [220] + [200] * 99, None, 1.5, 3),
+        ("small", [58, 52, 46], None),
+        ("medium", [120] + [110] * 9, None),
+        ("large", [220] + [200] * 99, None),
     ]
     rules = _build_rules(include_adjacency=False)
     benchmark_fail = False
-    for name, T, targets, limit, seed in scenarios:
-        result = _solve_case(name, T, targets, rules, limit, seed)
+    benchmark_results = []
+    for name, T, targets in scenarios:
+        result = _solve_case(
+            name,
+            T,
+            targets,
+            rules,
+            args.time_limit_core,
+            args.time_limit_polish,
+            args.seed,
+            args.workers,
+        )
+        benchmark_results.append(result)
         status = result["status"]
         compliance = result["compliance"]
         ok = status in ("OPTIMAL", "FEASIBLE") and all(compliance.values())
@@ -316,26 +480,63 @@ def main() -> int:
         )
         print(
             "  "
-            f"sym={compliance['symmetry']} bal={compliance['balance']} "
-            f"group={compliance['max_group_le_3']} ext={compliance['external_plies']} "
-            f"drop={compliance['drop_monotonic']}"
+            f"valid={compliance['validation_ok']} sym={compliance['symmetry']} "
+            f"bal={compliance['balance']} group={compliance['max_group_le_3']} "
+            f"ext={compliance['external_plies']} drop={compliance['drop_monotonic']}"
         )
         print(
             "  "
             f"0/90={result['metrics']['total_0_90']} "
             f"coupling_bad={result['metrics']['coupling_bad']} "
-            f"drop_excess={result['metrics']['drop_event_excess']}"
+            f"drop_excess={result['metrics']['drop_event_excess']} "
+            f"same_angle={result['metrics']['same_angle_adj_total']}"
         )
 
-    passes, total = _run_random_pass_rate(trials=10)
+    passes, total = _run_random_pass_rate(trials=10, seed=args.seed)
     pass_rate = passes / total if total else 0.0
     print(f"Random pass rate: {passes}/{total} ({pass_rate:.2%})")
 
+    summary = {
+        "env": {
+            "seed": args.seed,
+            "workers": args.workers,
+            "time_limit_core": args.time_limit_core,
+            "time_limit_polish": args.time_limit_polish,
+            "include_slow": include_slow,
+            "include_gap": include_gap,
+        },
+        "tests": {
+            "unit": unit,
+            "integration": integration,
+            "robustness": robustness,
+            "slow": slow,
+            "gap": gap,
+        },
+        "determinism": determinism,
+        "benchmarks": benchmark_results,
+        "random_pass_rate": {
+            "passes": passes,
+            "total": total,
+            "rate": pass_rate,
+        },
+    }
+
+    os.makedirs("artifacts/quality_gate", exist_ok=True)
+    summary_path = os.path.join(
+        "artifacts", "quality_gate", "quality_gate_summary.json"
+    )
+    with open(summary_path, "w", encoding="utf-8") as handle:
+        json.dump(summary, handle, indent=2)
+    print(f"JSON artifact: {summary_path}")
+
     overall_fail = (
-        core["status"] == "FAIL"
+        unit["status"] == "FAIL"
+        or integration["status"] == "FAIL"
+        or robustness["status"] == "FAIL"
         or slow["status"] == "FAIL"
         or gap["status"] == "FAIL"
         or benchmark_fail
+        or not determinism["single_worker"]["stable"]
     )
     return 1 if overall_fail else 0
 

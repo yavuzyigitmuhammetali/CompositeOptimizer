@@ -63,6 +63,34 @@ def test_solver_reproducible_with_seed():
     assert sol_a.grid == sol_b.grid
 
 
+@pytest.mark.robustness
+def test_solver_multi_worker_metrics_stable():
+    T = [12, 8]
+    targets = [
+        {"0": 2, "90": 2, "+45": 4, "-45": 4},
+        {"0": 2, "90": 2, "+45": 2, "-45": 2},
+    ]
+    rules = _build_rules()
+    problem = SSTProblem(
+        T=T,
+        targets=targets,
+        rules=rules,
+        num_search_workers=8,
+        random_seed=9,
+    )
+    sol_a = problem.solve(stage="polish", time_limit_s=0.2)
+    sol_b = problem.solve(stage="polish", time_limit_s=0.2)
+    assert sol_a.status in ("OPTIMAL", "FEASIBLE")
+    assert sol_b.status in ("OPTIMAL", "FEASIBLE")
+    assert validate_solution(T, sol_a.grid, targets=targets) == []
+    assert validate_solution(T, sol_b.grid, targets=targets) == []
+    assert is_symmetric(sol_a.grid) and is_symmetric(sol_b.grid)
+    assert is_balanced(sol_a.grid) and is_balanced(sol_b.grid)
+    assert max_contiguity(sol_a.grid) <= 3
+    assert max_contiguity(sol_b.grid) <= 3
+    assert external_plies_ok(sol_a.grid) and external_plies_ok(sol_b.grid)
+
+
 @pytest.mark.slow
 @pytest.mark.integration
 def test_solver_pass_rate_across_seeds():

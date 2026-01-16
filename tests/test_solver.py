@@ -2,6 +2,8 @@ import time
 import unittest
 import itertools
 
+import pytest
+
 from sst_cp_sat import (
     BalanceRule,
     CouplingRule,
@@ -15,6 +17,8 @@ from sst_cp_sat import (
     run_benchmarks,
     validate_solution,
 )
+
+pytestmark = pytest.mark.integration
 
 
 class TestSST(unittest.TestCase):
@@ -233,6 +237,7 @@ class TestSST(unittest.TestCase):
         self.assertIsNotNone(polish_obj)
         self.assertLessEqual(polish_obj, core_obj)
 
+    @pytest.mark.slow
     def test_benchmark_smoke(self):
         start = time.perf_counter()
         results = run_benchmarks(short=True, verbose=False)

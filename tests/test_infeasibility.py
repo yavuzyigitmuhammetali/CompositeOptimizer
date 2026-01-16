@@ -1,6 +1,10 @@
 import unittest
 
+import pytest
+
 from sst_cp_sat import MaxGroupingRule, RuleConfig, SSTProblem
+
+pytestmark = pytest.mark.robustness
 
 
 class TestInfeasibility(unittest.TestCase):

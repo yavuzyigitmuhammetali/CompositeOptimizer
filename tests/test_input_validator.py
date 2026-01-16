@@ -92,3 +92,75 @@ def test_validate_feasibility_ok():
         rules=rules,
     )
     assert errors == []
+
+
+@pytest.mark.unit
+def test_validate_feasibility_monotonic_lock_conflict():
+    errors = InputValidator.validate_feasibility(
+        T=[3, 2],
+        locks={(0, 0): "DROP", (0, 1): "0"},
+    )
+    assert any("Monotonicity conflict" in err for err in errors)
+
+
+@pytest.mark.unit
+def test_validate_feasibility_monotonic_capacity_conflict():
+    errors = InputValidator.validate_feasibility(
+        T=[4, 3],
+        locks={(0, 0): "DROP", (1, 0): "DROP"},
+    )
+    assert any("available slots" in err for err in errors)
+
+
+@pytest.mark.unit
+def test_validate_feasibility_symmetry_even_T_required():
+    rules = [SymmetryRule(RuleConfig(mode="HARD"))]
+    errors = InputValidator.validate_feasibility(
+        T=[4, 3],
+        rules=rules,
+    )
+    assert any("hard symmetry requires even T" in err for err in errors)
+
+
+@pytest.mark.unit
+def test_validate_feasibility_symmetry_midplane_parity():
+    rules = [SymmetryRule(RuleConfig(mode="HARD"))]
+    errors = InputValidator.validate_feasibility(
+        T=[5],
+        locks={(2, 0): "DROP"},
+        rules=rules,
+    )
+    assert any("mid-plane row locked DROP" in err for err in errors)
+
+
+@pytest.mark.unit
+def test_validate_feasibility_symmetry_target_parity():
+    rules = [SymmetryRule(RuleConfig(mode="HARD"))]
+    errors = InputValidator.validate_feasibility(
+        T=[4],
+        targets=[{"+45": 1, "-45": 1, "0": 1, "90": 1}],
+        rules=rules,
+    )
+    assert any("must be even under hard symmetry" in err for err in errors)
+
+
+@pytest.mark.unit
+def test_validate_feasibility_symmetry_locked_active_exceeds_T():
+    rules = [SymmetryRule(RuleConfig(mode="HARD"))]
+    errors = InputValidator.validate_feasibility(
+        T=[4, 2],
+        locks={(0, 1): "0", (1, 1): "90"},
+        rules=rules,
+    )
+    assert any("locked plies" in err for err in errors)
+
+
+@pytest.mark.unit
+def test_validate_feasibility_balance_fixed_targets_parity():
+    rules = [BalanceRule(RuleConfig(mode="HARD"))]
+    errors = InputValidator.validate_feasibility(
+        T=[5],
+        targets=[{"0": 1, "90": 1}],
+        rules=rules,
+    )
+    assert any("remaining +/-45 count" in err for err in errors)

@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from sst.model.types import ANGLE_INDEX
+from sst.model.types import ANGLE_INDEX, ANGLE_STRINGS
 from sst.rules.balance import BalanceRule
 from sst.rules.base import _normalize_angle_value, _pct_to_fraction
 from sst.rules.orientation_percentage import OrientationPercentageRule
@@ -59,10 +59,14 @@ class InputValidator:
             errors.append(str(exc))
             norm_targets = [[0, 0, 0, 0] for _ in range(P)]
 
-        locked_active = [0] * P
-        locked_drop = [0] * P
-        locked_counts = [[0, 0, 0, 0] for _ in range(P)]
-        normalized_locks: Dict[Tuple[int, int], Optional[int]] = {}
+        symmetry_hard = any(
+            isinstance(rule, SymmetryRule)
+            and rule.config.enabled
+            and rule.config.mode.upper() == "HARD"
+            for rule in rules
+        )
+
+        explicit_locks: Dict[Tuple[int, int], Optional[int]] = {}
 
         for (r, p), value in locks.items():
             if p < 0 or p >= P:
@@ -76,19 +80,60 @@ class InputValidator:
             except ValueError as exc:
                 errors.append(str(exc))
                 continue
-            normalized_locks[(r, p)] = idx
+            explicit_locks[(r, p)] = idx
+
+        effective_locks: Dict[Tuple[int, int], Optional[int]] = {}
+        if symmetry_hard and R_full:
+            for p in range(P):
+                for r in range(R_full):
+                    mirror = R_full - 1 - r
+                    if r > mirror:
+                        continue
+                    has_r = (r, p) in explicit_locks
+                    has_m = (mirror, p) in explicit_locks
+                    if not has_r and not has_m:
+                        continue
+                    val_r = explicit_locks.get((r, p))
+                    val_m = explicit_locks.get((mirror, p))
+                    if has_r and has_m and val_r != val_m:
+                        errors.append(
+                            f"Symmetry conflict at panel {p} rows {r}/{mirror}."
+                        )
+                        continue
+                    val = val_r if has_r else val_m
+                    effective_locks[(r, p)] = val
+                    effective_locks[(mirror, p)] = val
+        else:
+            effective_locks = dict(explicit_locks)
+
+        locked_active = [0] * P
+        locked_drop = [0] * P
+        locked_counts = [[0, 0, 0, 0] for _ in range(P)]
+        for (r, p), idx in effective_locks.items():
             if idx is None:
                 locked_drop[p] += 1
             else:
                 locked_active[p] += 1
                 locked_counts[p][idx] += 1
 
+        min_drop_panel = [None] * R_full
+        for r in range(R_full):
+            for p in range(P):
+                if (r, p) in effective_locks and effective_locks[(r, p)] is None:
+                    min_drop_panel[r] = p
+                    break
+
         for p in range(P):
             if locked_active[p] > T_list[p]:
                 errors.append(
                     f"Panel {p} has {locked_active[p]} locked plies but T={T_list[p]}."
                 )
-            remaining_active_capacity = R_full - locked_drop[p]
+            forced_drop = sum(
+                1
+                for r in range(R_full)
+                if min_drop_panel[r] is not None and min_drop_panel[r] <= p
+            )
+            remaining_active_capacity = R_full - forced_drop
             if remaining_active_capacity < T_list[p]:
                 errors.append(
                     f"Panel {p} has only {remaining_active_capacity} available slots but T={T_list[p]}."
@@ -107,24 +152,40 @@ class InputValidator:
                         f"Panel {p} target {a}={target} below locked count {locked_counts[p][a]}."
                     )
 
-        symmetry_hard = any(
-            isinstance(rule, SymmetryRule)
-            and rule.config.enabled
-            and rule.config.mode.upper() == "HARD"
-            for rule in rules
-        )
+        for (r, p), idx in effective_locks.items():
+            if idx is None:
+                continue
+            drop_at = min_drop_panel[r]
+            if drop_at is not None and drop_at < p:
+                errors.append(
+                    f"Monotonicity conflict at row {r}: DROP locked at panel {drop_at} but angle locked at panel {p}."
+                )
+
         if symmetry_hard and R_full:
-            for (r, p), idx in normalized_locks.items():
-                mirror = R_full - 1 - r
-                if mirror == r:
-                    continue
-                other = normalized_locks.get((mirror, p))
-                if other is None:
-                    continue
-                if idx != other:
-                    errors.append(
-                        f"Symmetry conflict at panel {p} rows {r}/{mirror}."
-                    )
+            if R_full % 2 == 0:
+                for p, t in enumerate(T_list):
+                    if t % 2 != 0:
+                        errors.append(
+                            f"Panel {p} has odd T={t} but hard symmetry requires even T when R={R_full}."
+                        )
+                    for a, target in enumerate(norm_targets[p]):
+                        if target > 0 and target % 2 != 0:
+                            errors.append(
+                                f"Panel {p} target {ANGLE_STRINGS[a]}={target} must be even under hard symmetry."
+                            )
+            else:
+                mid = R_full // 2
+                for p, t in enumerate(T_list):
+                    if (mid, p) in effective_locks:
+                        idx = effective_locks[(mid, p)]
+                        if idx is None and t % 2 != 0:
+                            errors.append(
+                                f"Panel {p} has odd T={t} but mid-plane row locked DROP."
+                            )
+                        if idx is not None and t % 2 == 0:
+                            errors.append(
+                                f"Panel {p} has even T={t} but mid-plane row locked active."
+                            )
 
         balance_hard = any(
             isinstance(rule, BalanceRule)
@@ -179,6 +240,18 @@ class InputValidator:
                         errors.append(
                             f"Panel {p} balance impossible with locked counts +45={locked_plus}, -45={locked_minus}."
                         )
+                    fixed_zero = norm_targets[p][ANGLE_INDEX["0"]]
+                    fixed_ninety = norm_targets[p][ANGLE_INDEX["90"]]
+                    if fixed_zero > 0 and fixed_ninety > 0:
+                        total_pm = T_list[p] - fixed_zero - fixed_ninety
+                        if total_pm % 2 != 0:
+                            errors.append(
+                                f"Panel {p} balance impossible: remaining +/-45 count {total_pm} is odd."
+                            )
+                        elif total_pm // 2 < max(locked_plus, locked_minus):
+                            errors.append(
+                                f"Panel {p} balance impossible: remaining +/-45 count {total_pm} below locked counts."
+                            )
 
         for rule in rules:
             if not isinstance(rule, OrientationPercentageRule):

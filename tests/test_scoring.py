@@ -1,5 +1,9 @@
 import unittest
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestScoringEvaluator(unittest.TestCase):
     def test_scoring_ok_no_preferred_avoid(self):

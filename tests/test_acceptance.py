@@ -1,5 +1,7 @@
 import unittest
 
+import pytest
+
 from sst_cp_sat import (
     ANGLE_STRINGS,
     BalanceRule,
@@ -7,6 +9,8 @@ from sst_cp_sat import (
     SSTProblem,
     validate_solution,
 )
+
+pytestmark = pytest.mark.integration
 
 
 class TestAcceptanceScenarios(unittest.TestCase):
@@ -68,7 +72,9 @@ class TestAcceptanceScenarios(unittest.TestCase):
     def test_acceptance_s5_many_locks_on_thin_panel(self):
         T = [72, 64, 56, 48, 40]
         locks = {}
-        for r in range(40):
+        rows = [r for r in range(T[0]) if r % 3 != 0][: T[4]]
+        row_set = set(rows)
+        for r in rows:
             locks[(r, 4)] = ANGLE_STRINGS[r % 4]
         problem = SSTProblem(T=T, locks=locks)
         sol = problem.solve()
@@ -76,5 +82,9 @@ class TestAcceptanceScenarios(unittest.TestCase):
         self.assertEqual(validate_solution(T, sol.grid, locks=locks), [])
         for (r, p), value in locks.items():
             self.assertEqual(sol.grid[r][p], value)
+        for r in range(len(sol.grid)):
+            if r in row_set:
+                continue
+            self.assertEqual(sol.grid[r][4], "DROP")
         count = sum(1 for r in range(len(sol.grid)) if sol.grid[r][4] != "DROP")
         self.assertEqual(count, 40)
