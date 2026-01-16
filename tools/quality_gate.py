@@ -12,7 +12,13 @@ from typing import Dict, List, Optional, Tuple
 
 from sst_cp_sat import (
     BalanceRule,
+    BucklingPlacementRule,
+    DropOffPackageRule,
+    DropOffPairingRule,
+    DropOffSymmetryRule,
+    DropOffUniformRule,
     ExternalPliesRule,
+    LateralBendingRule,
     MaxGroupingRule,
     OrientationPercentageRule,
     RuleConfig,
@@ -360,6 +366,55 @@ def _solve_case(
     }
 
 
+def _run_rule_exercises(
+    *,
+    time_limit_core: Optional[float],
+    time_limit_polish: Optional[float],
+    seed: int,
+    workers: int,
+) -> Dict[str, object]:
+    rng = random.Random(seed)
+    drop_rules = [
+        DropOffUniformRule(RuleConfig(mode="SOFT", weight=1, params={"window": 3, "k": 1})),
+        DropOffPackageRule(RuleConfig(mode="SOFT", weight=1, params={"window": 2, "k": 1})),
+        DropOffSymmetryRule(RuleConfig(mode="SOFT", weight=1)),
+        DropOffPairingRule(RuleConfig(mode="SOFT", weight=1)),
+    ]
+    drop_targets = [
+        {"0": 6, "90": 0, "+45": 0, "-45": 0},
+        {"0": 4, "90": 0, "+45": 0, "-45": 0},
+        {"0": 2, "90": 0, "+45": 0, "-45": 0},
+    ]
+    drop_result = _solve_case(
+        "dropoff_quality",
+        [6, 4, 2],
+        drop_targets,
+        drop_rules,
+        time_limit_core,
+        time_limit_polish,
+        seed,
+        workers,
+        rng,
+    )
+    placement_rules = [
+        BucklingPlacementRule(RuleConfig(mode="SOFT", weight=2)),
+        LateralBendingRule(RuleConfig(mode="SOFT", weight=2)),
+    ]
+    placement_targets = [{"0": 2, "90": 2, "+45": 1, "-45": 1}]
+    placement_result = _solve_case(
+        "placement_preferences",
+        [6],
+        placement_targets,
+        placement_rules,
+        time_limit_core,
+        time_limit_polish,
+        seed,
+        workers,
+        rng,
+    )
+    return {"dropoff_quality": drop_result, "placement_preferences": placement_result}
+
+
 def _random_targets(
     T: int,
     rng: random.Random,
@@ -702,6 +757,21 @@ def main() -> int:
             f"pool={pool_len}"
         )
 
+    print("Rule Exercises")
+    rule_exercises = _run_rule_exercises(
+        time_limit_core=args.time_limit_core,
+        time_limit_polish=args.time_limit_polish,
+        seed=args.seed,
+        workers=args.workers,
+    )
+    for name, result in rule_exercises.items():
+        print(
+            f"- {name}: status={result['status']} "
+            f"drop_pack={result['rule_report'].get('DropOffPackage', {}).get('count', 0)} "
+            f"drop_sym={result['rule_report'].get('DropOffSymmetry', {}).get('count', 0)} "
+            f"drop_pair={result['rule_report'].get('DropOffPairing', {}).get('count', 0)}"
+        )
+
     summary = {
         "env": {
             "seed": args.seed,
@@ -726,6 +796,7 @@ def main() -> int:
             "rate": pass_rate,
         },
         "solve_modes": mode_summary,
+        "rule_exercises": rule_exercises,
     }
 
     os.makedirs("artifacts/quality_gate", exist_ok=True)

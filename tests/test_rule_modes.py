@@ -2,10 +2,13 @@ import pytest
 
 from sst_cp_sat import (
     BalanceRule,
+    BucklingPlacementRule,
     CouplingRule,
+    DropOffPackageRule,
     DropOffUniformRule,
     ExternalPliesRule,
     InterlaminarShearRule,
+    LateralBendingRule,
     MaxGroupingRule,
     OrientationPercentageRule,
     RegularDistributionRule,
@@ -289,6 +292,65 @@ def test_dropoff_uniform_soft_penalty_minimized():
     )
     assert baseline.rule_report["DropOffUniform"]["penalty"] > 0
     assert soft.rule_report["DropOffUniform"]["penalty"] < baseline.rule_report["DropOffUniform"]["penalty"]
+
+
+def test_dropoff_package_soft_penalty_minimized():
+    rule = DropOffPackageRule(
+        RuleConfig(mode="SOFT", weight=1, params={"window": 2, "k": 1})
+    )
+    targets = [
+        {"0": 6, "90": 0, "+45": 0, "-45": 0},
+        {"0": 4, "90": 0, "+45": 0, "-45": 0},
+        {"0": 2, "90": 0, "+45": 0, "-45": 0},
+    ]
+    soft = _solve_case(
+        [6, 4, 2],
+        rules=[rule],
+        targets=targets,
+    )
+    baseline = _solve_case(
+        [6, 4, 2],
+        rules=[rule],
+        fixed_grid=[
+            ["0", "0", "0"],
+            ["0", "0", "0"],
+            ["0", "0", "DROP"],
+            ["0", "0", "DROP"],
+            ["0", "DROP", "DROP"],
+            ["0", "DROP", "DROP"],
+        ],
+        targets=targets,
+    )
+    assert baseline.rule_report["DropOffPackage"]["penalty"] > 0
+    assert soft.rule_report["DropOffPackage"]["penalty"] < baseline.rule_report["DropOffPackage"]["penalty"]
+
+
+def test_buckling_placement_prefers_pm45_surfaces():
+    rule = BucklingPlacementRule(RuleConfig(mode="SOFT", weight=5))
+    sol = _solve_case(
+        [4],
+        rules=[rule],
+        targets=[{"0": 2, "90": 0, "+45": 1, "-45": 1}],
+    )
+    assert sol.status in ("OPTIMAL", "FEASIBLE")
+    assert sol.grid[0][0] in ("+45", "-45")
+    assert sol.grid[3][0] in ("+45", "-45")
+    assert sol.grid[1][0] == "0"
+    assert sol.grid[2][0] == "0"
+
+
+def test_lateral_bending_prefers_90_surfaces():
+    rule = LateralBendingRule(RuleConfig(mode="SOFT", weight=5))
+    sol = _solve_case(
+        [4],
+        rules=[rule],
+        targets=[{"0": 2, "90": 2, "+45": 0, "-45": 0}],
+    )
+    assert sol.status in ("OPTIMAL", "FEASIBLE")
+    assert sol.grid[0][0] == "90"
+    assert sol.grid[3][0] == "90"
+    assert sol.grid[1][0] == "0"
+    assert sol.grid[2][0] == "0"
 
 
 def test_same_angle_adjacency_soft_penalty_minimized():

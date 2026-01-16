@@ -2,6 +2,7 @@ import pytest
 
 from sst.model.types import RuleConfig
 from sst.rules.balance import BalanceRule
+from sst.rules.dropoff_pairing import DropOffPairingRule
 from sst.rules.orientation_percentage import OrientationPercentageRule
 from sst.rules.symmetry import SymmetryRule
 from sst.solve.validation import InputValidator
@@ -185,6 +186,23 @@ def test_validate_feasibility_balance_fixed_targets_parity():
         rules=rules,
     )
     assert any("balance targets mismatch" in err for err in errors)
+
+
+@pytest.mark.unit
+def test_validate_feasibility_drop_pairing_symmetry_conflict():
+    rules = [
+        SymmetryRule(RuleConfig(mode="HARD")),
+        DropOffPairingRule(RuleConfig(mode="HARD")),
+    ]
+    errors = InputValidator.validate_feasibility(
+        T=[4, 2],
+        targets=[
+            {"0": 0, "90": 0, "+45": 2, "-45": 2},
+            {"0": 2, "90": 0, "+45": 0, "-45": 0},
+        ],
+        rules=rules,
+    )
+    assert any("drop-off balance" in err.lower() or "drop-off" in err.lower() for err in errors)
 
 
 @pytest.mark.unit

@@ -1,30 +1,22 @@
 from __future__ import annotations
 
-from sst.rules.base import Rule, _bool_and
+from sst.rules.base import Rule, _enforce_if
+from sst.rules.dropoff_helpers import ensure_drop_events
 
 
 class DropOffUniformRule(Rule):
     name = "DropOffUniform"
 
     def add_soft(self, model, vars, data):
-        drop = vars["drop"]
-        R = data["R"]
-        R_full = data.get("R_full", R)
-        row_map = data.get("row_map_full_to_model", list(range(R)))
+        R_full = data.get("R_full", data["R"])
         P = data["P"]
         window = int(self.config.params.get("window", 3))
         threshold = int(self.config.params.get("k", 1))
+        if window <= 0 or window > R_full:
+            return []
+        drop_events = ensure_drop_events(model, vars, data)
         penalties = []
         for p in range(P - 1):
-            drop_events = []
-            for r in range(R_full):
-                r_idx = row_map[r]
-                ev = _bool_and(
-                    model,
-                    [vars["active"][r_idx][p], vars["active"][r_idx][p + 1].Not()],
-                    f"drop_event_{r}_{p}",
-                )
-                drop_events.append(ev)
             for start in range(R_full - window + 1):
                 window_drops = drop_events[start : start + window]
                 drop_count = model.NewIntVar(
@@ -37,7 +29,21 @@ class DropOffUniformRule(Rule):
         return penalties
 
     def apply_hard(self, model, vars, data, assumption=None) -> None:
-        return None
+        R_full = data.get("R_full", data["R"])
+        P = data["P"]
+        window = int(self.config.params.get("window", 3))
+        threshold = int(self.config.params.get("k", 1))
+        if window <= 0 or window > R_full:
+            return None
+        drop_events = ensure_drop_events(model, vars, data)
+        for p in range(P - 1):
+            for start in range(R_full - window + 1):
+                window_drops = drop_events[start : start + window]
+                drop_count = model.NewIntVar(
+                    0, window, f"drop_count_h_{p}_{start}"
+                )
+                model.Add(drop_count == sum(window_drops))
+                _enforce_if(model.Add(drop_count <= threshold), assumption)
 
 
 __all__ = ["DropOffUniformRule"]

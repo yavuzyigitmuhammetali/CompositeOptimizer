@@ -10,6 +10,7 @@ from sst.model.types import (
     normalize_counts_semantics,
 )
 from sst.rules.balance import BalanceRule
+from sst.rules.dropoff_pairing import DropOffPairingRule
 from sst.rules.base import _normalize_angle_value, _pct_to_fraction
 from sst.rules.orientation_percentage import OrientationPercentageRule
 from sst.rules.symmetry import SymmetryRule
@@ -355,6 +356,53 @@ class InputValidator:
                                     f"Panel {p} balance impossible: remaining +/-45 count {total_pm} below locked counts."
                                 )
 
+        drop_pairing_rules = [
+            rule
+            for rule in rules
+            if isinstance(rule, DropOffPairingRule)
+            and rule.config.enabled
+            and rule.config.mode.upper() == "HARD"
+        ]
+        if drop_pairing_rules and counts_semantics == CountsSemantics.EXACT:
+            pair_rule = drop_pairing_rules[0]
+            pair_0_90 = bool(pair_rule.config.params.get("pair_0_90", True))
+            pair_pm45 = bool(pair_rule.config.params.get("pair_pm45", True))
+            idx0 = ANGLE_INDEX["0"]
+            idx90 = ANGLE_INDEX["90"]
+            idx_plus = ANGLE_INDEX["+45"]
+            idx_minus = ANGLE_INDEX["-45"]
+            if P > 1:
+                for p in range(P - 1):
+                    drop0 = norm_targets[p][idx0] - norm_targets[p + 1][idx0]
+                    drop90 = norm_targets[p][idx90] - norm_targets[p + 1][idx90]
+                    drop_plus = (
+                        norm_targets[p][idx_plus] - norm_targets[p + 1][idx_plus]
+                    )
+                    drop_minus = (
+                        norm_targets[p][idx_minus] - norm_targets[p + 1][idx_minus]
+                    )
+                    if pair_pm45 and drop_plus != drop_minus:
+                        errors.append(
+                            "Drop-off balance requires equal +45/-45 drop counts "
+                            f"between panels {p} and {p + 1}: +45={drop_plus}, -45={drop_minus}."
+                        )
+                    if pair_0_90 and R_full % 2 == 0:
+                        if drop0 % 2 != 0:
+                            errors.append(
+                                "Drop-off symmetry requires even 0-degree drop counts when R is even: "
+                                f"boundary {p} has {drop0}."
+                            )
+                        if drop90 % 2 != 0:
+                            errors.append(
+                                "Drop-off symmetry requires even 90-degree drop counts when R is even: "
+                                f"boundary {p} has {drop90}."
+                            )
+                    if symmetry_hard and pair_pm45 and (drop_plus > 0 or drop_minus > 0):
+                        errors.append(
+                            "Hard symmetry conflicts with hard drop-off balance for +/-45 drops; "
+                            "Boeing notes symmetry/balance can conflict for multiple +/-45 drop couples."
+                        )
+                        break
         for rule in rules:
             if not isinstance(rule, OrientationPercentageRule):
                 continue

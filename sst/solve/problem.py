@@ -628,6 +628,20 @@ class SSTProblem:
         else:
             grid = []
             objective_value = None
+            hard_names = [
+                rule.name
+                for rule in rules_to_apply
+                if rule.config.enabled and rule.config.mode.upper() == "HARD"
+            ]
+            if hard_names and "DropOffPairing" in hard_names and (
+                "DropOffSymmetry" in hard_names or "Symmetry" in hard_names
+            ):
+                notes.setdefault(
+                    "infeasible_hint",
+                    "INFEASIBLE with hard rules "
+                    f"{', '.join(sorted(hard_names))}. Boeing guidance notes drop-off symmetry/balance "
+                    "can conflict for multiple +/-45 drop couples; consider relaxing one rule.",
+                )
 
         rule_report = {}
         for rule in rules_to_apply:

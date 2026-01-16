@@ -25,16 +25,28 @@ def test_gap_repair_functions_missing():
 
 @pytest.mark.gap
 def test_gap_buckling_placement_rule_missing():
-    pytest.fail(
-        "GAP: buckling placement guidance (45 plies away from mid-plane) is not modeled as a rule or objective."
-    )
+    from sst_cp_sat import BucklingPlacementRule, RuleConfig
+
+    try:
+        BucklingPlacementRule(RuleConfig(mode="SOFT", weight=1))
+    except Exception as exc:
+        pytest.fail(
+            "GAP: buckling placement guidance (45 plies away from mid-plane) is not modeled as a rule or objective. "
+            f"Error: {exc}"
+        )
 
 
 @pytest.mark.gap
 def test_gap_lateral_bending_stiffness_rule_missing():
-    pytest.fail(
-        "GAP: lateral bending stiffness guidance (90 plies away from mid-plane) is not modeled as a rule or objective."
-    )
+    from sst_cp_sat import LateralBendingRule, RuleConfig
+
+    try:
+        LateralBendingRule(RuleConfig(mode="SOFT", weight=1))
+    except Exception as exc:
+        pytest.fail(
+            "GAP: lateral bending stiffness guidance (90 plies away from mid-plane) is not modeled as a rule or objective. "
+            f"Error: {exc}"
+        )
 
 
 @pytest.mark.gap
@@ -53,9 +65,15 @@ def test_gap_external_two_ply_requirement_missing():
 
 @pytest.mark.gap
 def test_gap_drop_pairing_symmetry_missing():
-    pytest.fail(
-        "GAP: explicit drop pairing symmetry (balanced drop packages) is not implemented."
-    )
+    from sst_cp_sat import DropOffPairingRule, RuleConfig
+
+    try:
+        DropOffPairingRule(RuleConfig(mode="SOFT", weight=1))
+    except Exception as exc:
+        pytest.fail(
+            "GAP: explicit drop pairing symmetry (balanced drop packages) is not implemented. "
+            f"Error: {exc}"
+        )
 
 
 @pytest.mark.gap

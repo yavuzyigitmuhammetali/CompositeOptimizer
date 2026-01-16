@@ -89,6 +89,9 @@ def score_sst(
     max_pct: Optional[float] = None,
     special_max_pct: Optional[Dict[str, float]] = None,
     reg_weight: int = 1,
+    reg_cluster_window: int = 3,
+    reg_cluster_k: int = 2,
+    reg_cluster_weight: int = 1,
     same_angle_weight: Optional[int] = None,
 ) -> ScoreMetrics:
     if not grid:
@@ -212,6 +215,16 @@ def score_sst(
                         cum += 1
                     diff = abs(cum * t - (r + 1) * count_theta)
                     reg_penalty += diff
+        if reg_cluster_window > 1 and reg_cluster_window <= R:
+            for p in range(P):
+                for angle in ANGLE_STRINGS:
+                    for start in range(0, R - reg_cluster_window + 1):
+                        count = 0
+                        for r in range(start, start + reg_cluster_window):
+                            if grid[r][p] == angle:
+                                count += 1
+                        excess = max(0, count - reg_cluster_k)
+                        reg_penalty += excess * int(reg_cluster_weight)
         reg_penalty *= int(reg_weight)
 
     same_angle_adj_penalty = 0
