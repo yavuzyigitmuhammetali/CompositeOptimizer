@@ -18,7 +18,7 @@ class DropOffUniformRule(Rule):
         penalties = []
         for p in range(P - 1):
             for start in range(R_full - window + 1):
-                window_drops = drop_events[start : start + window]
+                window_drops = [drop_events[r][p] for r in range(start, start + window)]
                 drop_count = model.NewIntVar(
                     0, window, f"drop_count_{p}_{start}"
                 )
@@ -38,7 +38,7 @@ class DropOffUniformRule(Rule):
         drop_events = ensure_drop_events(model, vars, data)
         for p in range(P - 1):
             for start in range(R_full - window + 1):
-                window_drops = drop_events[start : start + window]
+                window_drops = [drop_events[r][p] for r in range(start, start + window)]
                 drop_count = model.NewIntVar(
                     0, window, f"drop_count_h_{p}_{start}"
                 )

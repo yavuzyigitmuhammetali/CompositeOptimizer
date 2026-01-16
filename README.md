@@ -41,3 +41,29 @@ nbest = solve_n_best(
 ## Determinism Notes
 - For Boeing QA runs, prefer `num_search_workers=1` with a fixed seed for reproducible stacks.
 - Multi-worker runs may return different but still valid solutions; use the quality gate determinism summary to confirm metrics stability.
+
+## Basic Mode Image Generation (No UI)
+Generate SST images for the two Basic Mode tables and JSON summaries:
+
+```
+python tools/generate_basic_mode_images.py --out artifacts/basic_mode_images --time-per-table 60 --workers 8 --seed 1
+```
+
+Outputs (in the `--out` directory):
+- `table1.png`, `table2.png`
+- `table1.json`, `table2.json`
+
+Key options:
+- `--time-per-table <seconds>`: solve budget per table
+- `--workers <int>`: CP-SAT worker count
+- `--seed <int>`: base seed
+- `--mode {timed,single}`: solve mode
+- `--n-best <int>`: render multiple solutions per table
+
+Image legend:
+- `+45`: yellow
+- `-45`: green
+- `90`: light blue
+- `0`: red
+- `DROP`: blank/white
+- Symmetry line marks the laminate mid-plane when enabled.

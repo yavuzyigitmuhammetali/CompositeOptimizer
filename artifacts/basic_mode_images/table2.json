@@ -1,0 +1,207 @@
+{
+  "scenario": "table2",
+  "panels": [
+    40,
+    36,
+    34,
+    28,
+    24,
+    22
+  ],
+  "targets": [
+    {
+      "0": 16,
+      "+45": 8,
+      "-45": 8,
+      "90": 8
+    },
+    {
+      "0": 12,
+      "+45": 8,
+      "-45": 8,
+      "90": 8
+    },
+    {
+      "0": 10,
+      "+45": 8,
+      "-45": 8,
+      "90": 8
+    },
+    {
+      "0": 8,
+      "+45": 6,
+      "-45": 6,
+      "90": 8
+    },
+    {
+      "0": 6,
+      "+45": 6,
+      "-45": 6,
+      "90": 6
+    },
+    {
+      "0": 6,
+      "+45": 6,
+      "-45": 6,
+      "90": 4
+    }
+  ],
+  "status": "FEASIBLE",
+  "best_solution_status": "FEASIBLE",
+  "objective_value": 359768,
+  "rule_report": {
+    "Balance": {
+      "penalty": 0,
+      "count": 0
+    },
+    "InterlaminarShear": {
+      "penalty": 0,
+      "count": 0
+    },
+    "ExternalPlies": {
+      "penalty": 0,
+      "count": 0
+    },
+    "MaxGrouping": {
+      "penalty": 0,
+      "count": 0
+    },
+    "RegularDistribution": {
+      "penalty": 359640,
+      "count": 35964
+    },
+    "DropOffUniform": {
+      "penalty": 72,
+      "count": 6
+    },
+    "DropOffPackage": {
+      "penalty": 24,
+      "count": 3
+    },
+    "DropOffSymmetry": {
+      "penalty": 0,
+      "count": 0
+    },
+    "DropOffPairing": {
+      "penalty": 32,
+      "count": 4
+    },
+    "Symmetry": {
+      "penalty": 0,
+      "count": 0
+    }
+  },
+  "notes": {
+    "MaxGrouping": "Assumptions not supported for automaton constraints.",
+    "Symmetry": "Enforced by half-laminate formulation."
+  },
+  "infeasible_assumptions": [],
+  "elapsed_s": 13.048560124996584,
+  "attempts": [
+    {
+      "attempt": 0,
+      "seed": 1,
+      "status": "FEASIBLE",
+      "runtime_s": 13.048552457999904,
+      "objective_value": 359768
+    }
+  ],
+  "solutions_in_pool": 1,
+  "rendered_images": [
+    "table2.png"
+  ],
+  "preset": "hard_interlaminar_hard_group_hard_external",
+  "rules": [
+    {
+      "name": "Symmetry",
+      "enabled": true,
+      "mode": "HARD",
+      "weight": 1,
+      "params": {}
+    },
+    {
+      "name": "Balance",
+      "enabled": true,
+      "mode": "HARD",
+      "weight": 1,
+      "params": {}
+    },
+    {
+      "name": "InterlaminarShear",
+      "enabled": true,
+      "mode": "HARD",
+      "weight": 200,
+      "params": {
+        "variant": "0_90"
+      }
+    },
+    {
+      "name": "ExternalPlies",
+      "enabled": true,
+      "mode": "HARD",
+      "weight": 40,
+      "params": {
+        "n_surface_plies": 2,
+        "both_surfaces": true
+      }
+    },
+    {
+      "name": "MaxGrouping",
+      "enabled": true,
+      "mode": "HARD",
+      "weight": 1,
+      "params": {
+        "max_group": 3
+      }
+    },
+    {
+      "name": "RegularDistribution",
+      "enabled": true,
+      "mode": "SOFT",
+      "weight": 10,
+      "params": {}
+    },
+    {
+      "name": "DropOffUniform",
+      "enabled": true,
+      "mode": "SOFT",
+      "weight": 12,
+      "params": {
+        "window": 3,
+        "k": 1
+      }
+    },
+    {
+      "name": "DropOffPackage",
+      "enabled": true,
+      "mode": "SOFT",
+      "weight": 8,
+      "params": {
+        "window": 2,
+        "k": 1
+      }
+    },
+    {
+      "name": "DropOffSymmetry",
+      "enabled": true,
+      "mode": "SOFT",
+      "weight": 8,
+      "params": {}
+    },
+    {
+      "name": "DropOffPairing",
+      "enabled": true,
+      "mode": "SOFT",
+      "weight": 8,
+      "params": {}
+    }
+  ],
+  "solver": {
+    "mode": "timed",
+    "time_per_table_s": 60.0,
+    "cut_time_s": null,
+    "workers": 8,
+    "seed": 1,
+    "n_best": 1
+  }
+}

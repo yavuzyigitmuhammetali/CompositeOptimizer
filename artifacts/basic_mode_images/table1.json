@@ -1,0 +1,159 @@
+{
+  "scenario": "table1",
+  "panels": [
+    72,
+    64,
+    56,
+    48,
+    40,
+    36,
+    28,
+    20
+  ],
+  "targets": [
+    {
+      "0": 8,
+      "+45": 14,
+      "-45": 14,
+      "90": 36
+    },
+    {
+      "0": 6,
+      "+45": 14,
+      "-45": 12,
+      "90": 32
+    },
+    {
+      "0": 6,
+      "+45": 12,
+      "-45": 10,
+      "90": 28
+    },
+    {
+      "0": 4,
+      "+45": 10,
+      "-45": 10,
+      "90": 24
+    },
+    {
+      "0": 4,
+      "+45": 8,
+      "-45": 8,
+      "90": 20
+    },
+    {
+      "0": 4,
+      "+45": 8,
+      "-45": 6,
+      "90": 18
+    },
+    {
+      "0": 2,
+      "+45": 6,
+      "-45": 4,
+      "90": 16
+    },
+    {
+      "0": 2,
+      "+45": 6,
+      "-45": 2,
+      "90": 10
+    }
+  ],
+  "status": "OPTIMAL",
+  "best_solution_status": "OPTIMAL",
+  "objective_value": 600,
+  "rule_report": {
+    "Balance": {
+      "penalty": 600,
+      "count": 12
+    },
+    "InterlaminarShear": {
+      "penalty": 0,
+      "count": 0
+    },
+    "ExternalPlies": {
+      "penalty": 0,
+      "count": 0
+    },
+    "MaxGrouping": {
+      "penalty": 0,
+      "count": 0
+    },
+    "Symmetry": {
+      "penalty": 0,
+      "count": 0
+    }
+  },
+  "notes": {
+    "MaxGrouping": "Assumptions not supported for automaton constraints. SOFT not supported; enforced as HARD.",
+    "Symmetry": "Enforced by half-laminate formulation."
+  },
+  "infeasible_assumptions": [],
+  "elapsed_s": 14.545694375003222,
+  "attempts": [
+    {
+      "attempt": 0,
+      "seed": 1,
+      "status": "OPTIMAL",
+      "runtime_s": 14.545669624989387,
+      "objective_value": 600
+    }
+  ],
+  "solutions_in_pool": 16,
+  "rendered_images": [
+    "table1.png"
+  ],
+  "preset": "lite_soft_interlaminar_soft_group",
+  "rules": [
+    {
+      "name": "Symmetry",
+      "enabled": true,
+      "mode": "HARD",
+      "weight": 1,
+      "params": {}
+    },
+    {
+      "name": "Balance",
+      "enabled": true,
+      "mode": "SOFT",
+      "weight": 50,
+      "params": {}
+    },
+    {
+      "name": "InterlaminarShear",
+      "enabled": true,
+      "mode": "SOFT",
+      "weight": 200,
+      "params": {
+        "variant": "0_90"
+      }
+    },
+    {
+      "name": "ExternalPlies",
+      "enabled": true,
+      "mode": "SOFT",
+      "weight": 40,
+      "params": {
+        "n_surface_plies": 2
+      }
+    },
+    {
+      "name": "MaxGrouping",
+      "enabled": true,
+      "mode": "SOFT",
+      "weight": 1,
+      "params": {
+        "max_group": 3
+      }
+    }
+  ],
+  "solver": {
+    "mode": "timed",
+    "time_per_table_s": 60.0,
+    "cut_time_s": null,
+    "workers": 8,
+    "seed": 1,
+    "n_best": 1
+  }
+}
