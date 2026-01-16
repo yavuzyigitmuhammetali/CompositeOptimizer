@@ -102,6 +102,9 @@ class SolutionCollector(cp_model.CpSolverSolutionCallback):
         stop_token: Optional[StopToken],
         on_improvement_only: bool,
         stop_after: Optional[int],
+        store_non_improving: bool,
+        non_improving_stride: int,
+        best_objective: Optional[int],
     ) -> None:
         super().__init__()
         self._vars = vars
@@ -115,20 +118,25 @@ class SolutionCollector(cp_model.CpSolverSolutionCallback):
         self._on_improvement_only = on_improvement_only
         self._stop_after = stop_after
         self._has_objective = bool(objective_terms)
-        self._best_obj: Optional[int] = None
+        self._store_non_improving = store_non_improving
+        self._non_improving_stride = max(1, int(non_improving_stride))
+        self._non_improving_seen = 0
+        self._best_obj: Optional[int] = best_objective
 
     def OnSolutionCallback(self) -> None:
         if self._stop_token and self._stop_token.stop_requested():
             self.StopSearch()
             return
         obj = int(self.ObjectiveValue()) if self._has_objective else 0
-        if (
-            self._on_improvement_only
-            and self._best_obj is not None
-            and obj >= self._best_obj
-        ):
-            return
-        self._best_obj = obj
+        is_improvement = self._best_obj is None or obj < self._best_obj
+        if is_improvement:
+            self._best_obj = obj
+        elif self._on_improvement_only:
+            if not self._store_non_improving:
+                return
+            self._non_improving_seen += 1
+            if self._non_improving_seen % self._non_improving_stride != 0:
+                return
         grid = self._extract_grid()
         self._pool.add(
             SolutionRecord(
@@ -225,6 +233,10 @@ def _attempt_solve(
     stop_token: Optional[StopToken],
     on_improvement_only: bool,
     stop_after: Optional[int],
+    store_non_improving: bool,
+    non_improving_stride: int,
+    hints: Optional[Dict[str, object]],
+    best_objective: Optional[int],
 ) -> Tuple[AttemptReport, SSTSolution]:
     start = time.perf_counter()
     attempt_problem = _clone_problem(
@@ -247,11 +259,15 @@ def _attempt_solve(
             stop_token=stop_token,
             on_improvement_only=on_improvement_only,
             stop_after=stop_after,
+            store_non_improving=store_non_improving,
+            non_improving_stride=non_improving_stride,
+            best_objective=best_objective,
         )
 
     sol = attempt_problem.solve(
         stage="polish",
         time_limit_s=time_limit_s,
+        hints=hints,
         collect_stats=True,
         solution_callback_factory=callback_factory,
         validate_inputs=False,
@@ -298,6 +314,28 @@ def _best_solution_from_attempts(
     return best_solution
 
 
+def _solution_hints(best_solution: Optional[SSTSolution]) -> Optional[Dict[str, object]]:
+    if best_solution and best_solution.grid:
+        return {"grid": best_solution.grid}
+    return None
+
+
+def _objective_or_inf(solution: Optional[SSTSolution]) -> float:
+    if solution is None or solution.objective_value is None:
+        return float("inf")
+    return float(solution.objective_value)
+
+
+def _pick_better_solution(
+    current: Optional[SSTSolution], candidate: Optional[SSTSolution]
+) -> Optional[SSTSolution]:
+    if candidate is None or candidate.status not in ("OPTIMAL", "FEASIBLE"):
+        return current
+    if current is None or _objective_or_inf(candidate) < _objective_or_inf(current):
+        return candidate
+    return current
+
+
 def _overall_status(
     attempts: List[AttemptReport], best_solution: Optional[SSTSolution]
 ) -> str:
@@ -310,37 +348,175 @@ def _overall_status(
     return "UNKNOWN"
 
 
+def _final_status(
+    attempts: List[AttemptReport],
+    best_solution: Optional[SSTSolution],
+    stop_requested: bool,
+) -> str:
+    if stop_requested and best_solution is None:
+        if attempts and attempts[-1].status != "UNKNOWN":
+            return _overall_status(attempts, best_solution)
+        return "NO_SOLUTION_FOUND_YET"
+    return _overall_status(attempts, best_solution)
+
+
+def _slice_time_limit(slice_time_s: float, remaining_s: Optional[float]) -> float:
+    if slice_time_s <= 0:
+        raise ValueError("slice_time_s must be positive.")
+    if remaining_s is None:
+        return slice_time_s
+    return min(slice_time_s, remaining_s)
+
+
+def _aggregate_attempt_report(
+    attempt: int,
+    seed: int,
+    slice_reports: List[AttemptReport],
+    best_solution: Optional[SSTSolution],
+    runtime_s: float,
+) -> AttemptReport:
+    if slice_reports:
+        last = slice_reports[-1]
+        stage_reports = last.stage_reports
+        notes = last.notes
+    else:
+        stage_reports = []
+        notes = {}
+    status = _overall_status(slice_reports, best_solution)
+    objective_value = best_solution.objective_value if best_solution else None
+    return AttemptReport(
+        attempt=attempt,
+        seed=seed,
+        status=status,
+        runtime_s=runtime_s,
+        objective_value=objective_value,
+        stage_reports=stage_reports,
+        notes=notes,
+    )
+
+
+def _run_sliced_attempt(
+    problem: SSTProblem,
+    *,
+    attempt: int,
+    seed: int,
+    attempt_time_limit_s: Optional[float],
+    slice_time_s: float,
+    num_search_workers: int,
+    pool: SolutionPool,
+    stop_token: Optional[StopToken],
+    on_improvement_only: bool,
+    stop_after: Optional[int],
+    store_non_improving: bool,
+    non_improving_stride: int,
+    best_solution: Optional[SSTSolution],
+    stop_on_optimal: bool,
+) -> Tuple[AttemptReport, Optional[SSTSolution]]:
+    start = time.perf_counter()
+    slice_reports: List[AttemptReport] = []
+    slice_solutions: List[SSTSolution] = []
+    best_for_hints = best_solution
+    while True:
+        if stop_token and stop_token.stop_requested():
+            break
+        elapsed = time.perf_counter() - start
+        if attempt_time_limit_s is not None and elapsed >= attempt_time_limit_s:
+            break
+        remaining = (
+            None if attempt_time_limit_s is None else attempt_time_limit_s - elapsed
+        )
+        if remaining is not None and remaining <= 0:
+            break
+        slice_limit = _slice_time_limit(slice_time_s, remaining)
+        if slice_limit <= 0:
+            break
+        best_obj = (
+            int(best_for_hints.objective_value)
+            if best_for_hints and best_for_hints.objective_value is not None
+            else None
+        )
+        slice_report, slice_solution = _attempt_solve(
+            problem,
+            attempt=attempt,
+            seed=seed,
+            time_limit_s=slice_limit,
+            num_search_workers=num_search_workers,
+            pool=pool,
+            stop_token=stop_token,
+            on_improvement_only=on_improvement_only,
+            stop_after=stop_after,
+            store_non_improving=store_non_improving,
+            non_improving_stride=non_improving_stride,
+            hints=_solution_hints(best_for_hints),
+            best_objective=best_obj,
+        )
+        slice_reports.append(slice_report)
+        slice_solutions.append(slice_solution)
+        best_for_hints = _pick_better_solution(best_for_hints, slice_solution)
+        if stop_after is not None and len(pool) >= stop_after:
+            break
+        if stop_on_optimal and slice_solution.status == "OPTIMAL":
+            break
+    runtime = time.perf_counter() - start
+    attempt_best = _best_solution_from_attempts(slice_solutions)
+    attempt_report = _aggregate_attempt_report(
+        attempt, seed, slice_reports, attempt_best, runtime
+    )
+    updated_best = _pick_better_solution(best_solution, attempt_best)
+    return attempt_report, updated_best
+
+
 def solve_single_best(
     problem: SSTProblem,
     *,
     time_limit_s: Optional[float] = None,
+    slice_time_s: float = 1.0,
     stop_token: Optional[StopToken] = None,
     max_solutions_stored: int = 200,
+    store_non_improving: bool = False,
+    non_improving_stride: int = 5,
     num_search_workers: Optional[int] = None,
     random_seed: Optional[int] = None,
     deterministic: bool = False,
 ) -> SolveResult:
+    """Solve for a single best solution, time-slicing to honor StopToken checks.
+
+    time_limit_s caps total runtime; slice_time_s bounds each solver slice.
+    """
     errors = _validation_result(problem)
     if errors:
         return _invalid_result(errors)
+    if stop_token and stop_token.stop_requested():
+        return SolveResult(
+            best_solution=None,
+            solutions_pool=[],
+            attempts=[],
+            status="NO_SOLUTION_FOUND_YET",
+            elapsed_s=0.0,
+        )
     workers = 1 if deterministic else (num_search_workers or problem.num_search_workers)
     seed = 1 if deterministic else (random_seed or problem.random_seed)
     pool = SolutionPool(max_solutions_stored)
     start = time.perf_counter()
-    attempt_report, attempt_solution = _attempt_solve(
+    attempt_report, best_solution = _run_sliced_attempt(
         problem,
         attempt=0,
         seed=seed,
-        time_limit_s=time_limit_s,
+        attempt_time_limit_s=time_limit_s,
+        slice_time_s=slice_time_s,
         num_search_workers=workers,
         pool=pool,
         stop_token=stop_token,
         on_improvement_only=True,
         stop_after=None,
+        store_non_improving=store_non_improving,
+        non_improving_stride=non_improving_stride,
+        best_solution=None,
+        stop_on_optimal=True,
     )
     elapsed = time.perf_counter() - start
-    best_solution = _best_solution_from_attempts([attempt_solution])
-    status = _overall_status([attempt_report], best_solution)
+    stop_requested = bool(stop_token and stop_token.stop_requested())
+    status = _final_status([attempt_report], best_solution, stop_requested)
     return SolveResult(
         best_solution=best_solution,
         solutions_pool=pool.top(),
@@ -355,24 +531,41 @@ def solve_timed(
     *,
     total_time_budget_s: float,
     per_attempt_cut_time_s: Optional[float] = None,
+    slice_time_s: float = 1.0,
     stop_token: Optional[StopToken] = None,
     max_solutions_stored: int = 200,
+    store_non_improving: bool = True,
+    non_improving_stride: int = 5,
     num_search_workers: Optional[int] = None,
     base_seed: Optional[int] = None,
     deterministic: bool = False,
 ) -> SolveResult:
+    """Run within a total time budget, collecting solutions across time-sliced attempts.
+
+    per_attempt_cut_time_s controls restart cadence; slice_time_s bounds slices.
+    """
     errors = _validation_result(problem)
     if errors:
         return _invalid_result(errors)
+    if stop_token and stop_token.stop_requested():
+        return SolveResult(
+            best_solution=None,
+            solutions_pool=[],
+            attempts=[],
+            status="NO_SOLUTION_FOUND_YET",
+            elapsed_s=0.0,
+        )
     workers = 1 if deterministic else (num_search_workers or problem.num_search_workers)
     seed_base = 1 if deterministic else (base_seed or problem.random_seed)
     pool = SolutionPool(max_solutions_stored)
     attempts: List[AttemptReport] = []
-    solutions: List[SSTSolution] = []
+    best_solution: Optional[SSTSolution] = None
     start = time.perf_counter()
     attempt = 0
+    stop_requested = False
     while True:
         if stop_token and stop_token.stop_requested():
+            stop_requested = True
             break
         elapsed = time.perf_counter() - start
         remaining = total_time_budget_s - elapsed
@@ -383,23 +576,26 @@ def solve_timed(
             if per_attempt_cut_time_s
             else remaining
         )
-        attempt_report, attempt_solution = _attempt_solve(
+        attempt_report, best_solution = _run_sliced_attempt(
             problem,
             attempt=attempt,
             seed=seed_base + attempt,
-            time_limit_s=time_limit_s,
+            attempt_time_limit_s=time_limit_s,
+            slice_time_s=slice_time_s,
             num_search_workers=workers,
             pool=pool,
             stop_token=stop_token,
             on_improvement_only=True,
             stop_after=None,
+            store_non_improving=store_non_improving,
+            non_improving_stride=non_improving_stride,
+            best_solution=best_solution,
+            stop_on_optimal=False,
         )
         attempts.append(attempt_report)
-        solutions.append(attempt_solution)
         attempt += 1
     elapsed = time.perf_counter() - start
-    best_solution = _best_solution_from_attempts(solutions)
-    status = _overall_status(attempts, best_solution)
+    status = _final_status(attempts, best_solution, stop_requested)
     return SolveResult(
         best_solution=best_solution,
         solutions_pool=pool.top(),
@@ -413,54 +609,93 @@ def solve_n_best(
     problem: SSTProblem,
     *,
     n_best: int,
+    total_time_budget_s: Optional[float] = None,
     per_attempt_cut_time_s: Optional[float] = None,
+    slice_time_s: float = 1.0,
     stop_token: Optional[StopToken] = None,
     max_solutions_stored: int = 200,
+    stall_patience: Optional[int] = None,
+    max_attempts: Optional[int] = None,
+    store_non_improving: bool = True,
+    non_improving_stride: int = 5,
     num_search_workers: Optional[int] = None,
     base_seed: Optional[int] = None,
     deterministic: bool = False,
 ) -> SolveResult:
+    """Collect up to N best solutions, running until filled, stopped, or time-bounded.
+
+    total_time_budget_s and max_attempts are optional; slice_time_s bounds slices.
+    """
     errors = _validation_result(problem)
     if errors:
         return _invalid_result(errors)
+    if stop_token and stop_token.stop_requested():
+        return SolveResult(
+            best_solution=None,
+            solutions_pool=[],
+            attempts=[],
+            status="NO_SOLUTION_FOUND_YET",
+            elapsed_s=0.0,
+        )
     pool_limit = max(max_solutions_stored, n_best)
     pool = SolutionPool(pool_limit)
     workers = 1 if deterministic else (num_search_workers or problem.num_search_workers)
     seed_base = 1 if deterministic else (base_seed or problem.random_seed)
     attempts: List[AttemptReport] = []
-    solutions: List[SSTSolution] = []
+    best_solution: Optional[SSTSolution] = None
     start = time.perf_counter()
     attempt = 0
     stalled = 0
+    stop_requested = False
     while len(pool) < n_best:
         if stop_token and stop_token.stop_requested():
+            stop_requested = True
             break
+        if max_attempts is not None and attempt >= max_attempts:
+            break
+        if total_time_budget_s is not None:
+            elapsed = time.perf_counter() - start
+            if elapsed >= total_time_budget_s:
+                break
         pool_size_before = len(pool)
-        attempt_report, attempt_solution = _attempt_solve(
+        remaining = None
+        if total_time_budget_s is not None:
+            remaining = total_time_budget_s - (time.perf_counter() - start)
+            if remaining <= 0:
+                break
+        if per_attempt_cut_time_s is None:
+            time_limit_s = remaining
+        elif remaining is None:
+            time_limit_s = per_attempt_cut_time_s
+        else:
+            time_limit_s = min(per_attempt_cut_time_s, remaining)
+        attempt_report, best_solution = _run_sliced_attempt(
             problem,
             attempt=attempt,
             seed=seed_base + attempt,
-            time_limit_s=per_attempt_cut_time_s,
+            attempt_time_limit_s=time_limit_s,
+            slice_time_s=slice_time_s,
             num_search_workers=workers,
             pool=pool,
             stop_token=stop_token,
             on_improvement_only=True,
             stop_after=n_best,
+            store_non_improving=store_non_improving,
+            non_improving_stride=non_improving_stride,
+            best_solution=best_solution,
+            stop_on_optimal=False,
         )
         attempts.append(attempt_report)
-        solutions.append(attempt_solution)
         attempt += 1
-        if len(pool) == pool_size_before:
-            stalled += 1
-        else:
-            stalled = 0
-        if stalled >= 2:
-            break
-        if per_attempt_cut_time_s is None and attempt > n_best:
-            break
+        if stall_patience is not None:
+            if len(pool) == pool_size_before:
+                stalled += 1
+            else:
+                stalled = 0
+            if stalled >= stall_patience:
+                break
     elapsed = time.perf_counter() - start
-    best_solution = _best_solution_from_attempts(solutions)
-    status = _overall_status(attempts, best_solution)
+    status = _final_status(attempts, best_solution, stop_requested)
     return SolveResult(
         best_solution=best_solution,
         solutions_pool=pool.top(n_best),

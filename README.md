@@ -20,9 +20,22 @@ targets = [{"0": 1, "90": 1, "+45": 1, "-45": 1}]
 rules = [SameAngleAdjacencyRule(RuleConfig(mode="SOFT", weight=1))]
 problem = SSTProblem(T=[4], targets=targets, rules=rules, num_search_workers=4, random_seed=7)
 
-single = solve_single_best(problem, time_limit_s=5.0)
-timed = solve_timed(problem, total_time_budget_s=60.0, per_attempt_cut_time_s=10.0)
-nbest = solve_n_best(problem, n_best=5, per_attempt_cut_time_s=5.0)
+single = solve_single_best(problem, time_limit_s=5.0, slice_time_s=1.0)
+timed = solve_timed(
+    problem,
+    total_time_budget_s=60.0,
+    per_attempt_cut_time_s=10.0,
+    slice_time_s=1.0,
+    store_non_improving=True,
+)
+nbest = solve_n_best(
+    problem,
+    n_best=5,
+    per_attempt_cut_time_s=5.0,
+    total_time_budget_s=120.0,
+    slice_time_s=1.0,
+    store_non_improving=True,
+)
 ```
 
 ## Determinism Notes

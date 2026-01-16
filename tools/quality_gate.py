@@ -444,6 +444,7 @@ def _run_mode_smoke(seed: int) -> Dict[str, object]:
         problem,
         n_best=3,
         per_attempt_cut_time_s=0.2,
+        total_time_budget_s=0.6,
         deterministic=True,
     )
     return {
