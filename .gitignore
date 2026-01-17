@@ -82,3 +82,7 @@ logs/
 *.bak
 *.swp
 *~
+
+# Quality gate runtime artifacts (keep basic_mode_images tracked)
+artifacts/quality_gate/
+artifacts/quality_gate/**

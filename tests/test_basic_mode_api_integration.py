@@ -3,6 +3,7 @@ import json
 import pytest
 
 from sst.api.basic_mode_service import solve_basic_mode
+from sst.scoring.compliance import disorientation_ok, surface_plies_ok
 from tests.utils import counts_per_panel, drop_monotonic, is_symmetric
 
 
@@ -52,24 +53,6 @@ def _assert_solution_valid(response, request):
             assert panel_count == counts[p_idx]
         assert "rule_report" in sol
     json.dumps(data)
-
-
-def _disorientation_ok(grid):
-    forbidden = {
-        ("0", "90"),
-        ("90", "0"),
-        ("+45", "-45"),
-        ("-45", "+45"),
-    }
-    R = len(grid)
-    P = len(grid[0])
-    for p in range(P):
-        active_rows = [r for r in range(R) if grid[r][p] != "DROP"]
-        for r, k in zip(active_rows, active_rows[1:]):
-            pair = (grid[r][p], grid[k][p])
-            if pair in forbidden:
-                return False
-    return True
 
 
 def test_basic_mode_single_best_happy():
@@ -134,8 +117,7 @@ def test_basic_mode_general_disorientation_and_surface_plies_hard():
         {"0": 0, "90": 0, "+45": 6, "-45": 0},
         {"0": 0, "90": 0, "+45": 4, "-45": 0},
     ]
-    R = len(grid)
-    for r in [0, 1, R - 2, R - 1]:
-        for p in range(2):
-            assert grid[r][p] in ("+45", "-45")
-    assert _disorientation_ok(grid)
+    assert surface_plies_ok(
+        grid, n_surface=2, both_surfaces=True, require_no_drop=True, allowed={"+45", "-45"}
+    )
+    assert disorientation_ok(grid, max_delta=45)

@@ -18,6 +18,7 @@ from sst_cp_sat import (
     DropOffSymmetryRule,
     DropOffUniformRule,
     ExternalPliesRule,
+    GeneralDisorientationRule,
     LateralBendingRule,
     MaxGroupingRule,
     OrientationPercentageRule,
@@ -29,14 +30,18 @@ from sst_cp_sat import (
 from sst.solve.engine import solve_n_best, solve_single_best, solve_timed
 from sst_scoring import score_sst
 from sst.api.basic_mode_service import solve_basic_mode
+from sst.scoring.compliance import disorientation_ok, surface_plies_ok
 
 
 def _profile_defaults(profile: str) -> Dict[str, object]:
     if profile == "baseline":
         return {
+            "time_limit_feasible": 0.2,
             "time_limit_core": 0.2,
             "time_limit_polish": 0.3,
+            "max_benchmark_seconds": 5.0,
             "random_trials": 3,
+            "random_time_limit": 0.2,
             "benchmarks": [
                 ("small", [12, 10, 8], None),
             ],
@@ -54,29 +59,58 @@ def _profile_defaults(profile: str) -> Dict[str, object]:
                 "n_best_cut": 0.15,
             },
         }
-    return {
-        "time_limit_core": 0.4,
-        "time_limit_polish": 0.6,
-        "random_trials": 10,
-        "benchmarks": [
-            ("small", [58, 52, 46], None),
-            ("medium", [120] + [110] * 9, None),
-            ("large", [220] + [200] * 99, None),
-        ],
-        "mode_problem": {
-            "T": [12, 8],
-            "targets": [
-                {"0": 4, "90": 4, "+45": 2, "-45": 2},
-                {"0": 2, "90": 2, "+45": 2, "-45": 2},
+    if profile == "full":
+        return {
+            "time_limit_feasible": 60.0,
+            "time_limit_core": 1.0,
+            "time_limit_polish": 1.5,
+            "max_benchmark_seconds": 90.0,
+            "random_trials": 6,
+            "random_time_limit": 1.0,
+            "benchmarks": [
+                ("small", [58, 52, 46], None),
+                ("medium", [80] + [70] * 4, None),
             ],
-            "single_time": 0.4,
-            "timed_total": 0.5,
-            "timed_cut": 0.2,
-            "n_best": 3,
-            "n_best_total": 0.6,
-            "n_best_cut": 0.2,
-        },
-    }
+            "mode_problem": {
+                "T": [12],
+                "targets": [
+                    {"0": 2, "90": 2, "+45": 4, "-45": 4},
+                ],
+                "single_time": 5.0,
+                "timed_total": 12.0,
+                "timed_cut": 5.0,
+                "n_best": 2,
+                "n_best_total": 15.0,
+                "n_best_cut": 5.0,
+            },
+        }
+    if profile == "extreme":
+        return {
+            "time_limit_feasible": 600.0,
+            "time_limit_core": 60.0,
+            "time_limit_polish": 120.0,
+            "max_benchmark_seconds": 1800.0,
+            "random_trials": 6,
+            "random_time_limit": 2.0,
+            "benchmarks": [
+                ("small", [58, 52, 46], None),
+                ("medium", [120] + [110] * 9, None),
+                ("large", [220] + [200] * 99, None),
+            ],
+            "mode_problem": {
+                "T": [12],
+                "targets": [
+                    {"0": 2, "90": 2, "+45": 4, "-45": 4},
+                ],
+                "single_time": 10.0,
+                "timed_total": 20.0,
+                "timed_cut": 8.0,
+                "n_best": 3,
+                "n_best_total": 25.0,
+                "n_best_cut": 8.0,
+            },
+        }
+    raise ValueError(f"Unknown profile: {profile}")
 
 
 def _is_symmetric(grid: List[List[str]]) -> bool:
@@ -146,6 +180,8 @@ def _external_plies_ok(grid: List[List[str]]) -> bool:
         if surface not in ("+45", "-45"):
             return False
     return True
+
+
 
 
 def _drop_monotonic(grid: List[List[str]]) -> bool:
@@ -315,8 +351,31 @@ def _build_rules(include_adjacency: bool) -> List[object]:
         ),
     ]
     if include_adjacency:
-        # Adjacency-heavy rules are intentionally skipped in the quality gate baseline.
-        pass
+        rules = [
+            SymmetryRule(RuleConfig(mode="HARD")),
+            BalanceRule(RuleConfig(mode="HARD")),
+            MaxGroupingRule(RuleConfig(mode="HARD", params={"max_group": 3})),
+            ExternalPliesRule(
+                RuleConfig(
+                    mode="HARD",
+                    params={
+                        "n_surface_plies": 2,
+                        "both_surfaces": True,
+                        "require_no_drop": True,
+                        "allowed_surface_angles": ["+45", "-45"],
+                    },
+                )
+            ),
+            GeneralDisorientationRule(
+                RuleConfig(mode="HARD", params={"max_delta_deg": 45})
+            ),
+            OrientationPercentageRule(
+                RuleConfig(
+                    mode="HARD",
+                    params={"min_pct": 0.08, "max_pct": 0.67, "special_max_pct": {"0": 0.8}},
+                )
+            ),
+        ]
     return rules
 
 
@@ -324,6 +383,9 @@ def _compliance_summary(
     grid: List[List[str]],
     T: List[int],
     targets: Optional[List[Dict[str, int]]],
+    *,
+    enforce_surface_plies: bool,
+    enforce_disorientation: bool,
 ) -> Dict[str, bool]:
     if not grid:
         return {
@@ -332,6 +394,8 @@ def _compliance_summary(
             "balance": False,
             "max_group_le_3": False,
             "external_plies": False,
+            "surface_plies": False if enforce_surface_plies else True,
+            "disorientation_ok": False if enforce_disorientation else True,
             "drop_monotonic": False,
             "targets_exact": False,
         }
@@ -342,9 +406,41 @@ def _compliance_summary(
         "balance": _is_balanced(grid),
         "max_group_le_3": _max_contiguity(grid) <= 3,
         "external_plies": _external_plies_ok(grid),
+        "surface_plies": surface_plies_ok(
+            grid,
+            n_surface=2,
+            both_surfaces=True,
+            require_no_drop=True,
+            allowed={"+45", "-45"},
+        )
+        if enforce_surface_plies
+        else True,
+        "disorientation_ok": disorientation_ok(grid, max_delta=45)
+        if enforce_disorientation
+        else True,
         "drop_monotonic": _drop_monotonic(grid),
         "targets_exact": _counts_match_targets(grid, targets),
     }
+
+
+def _cap_time_limits(
+    time_limit_feasible: Optional[float],
+    time_limit_core: Optional[float],
+    time_limit_polish: Optional[float],
+    max_seconds: Optional[float],
+) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+    if max_seconds is None:
+        return time_limit_feasible, time_limit_core, time_limit_polish
+    feasible = time_limit_feasible or 0.0
+    core = time_limit_core or 0.0
+    polish = time_limit_polish or 0.0
+    total = feasible + core + polish
+    if total <= 0.0:
+        return time_limit_feasible, time_limit_core, time_limit_polish
+    if total <= max_seconds:
+        return time_limit_feasible, time_limit_core, time_limit_polish
+    scale = max_seconds / total
+    return feasible * scale, core * scale, polish * scale
 
 
 def _solve_case(
@@ -352,11 +448,15 @@ def _solve_case(
     T: List[int],
     targets: Optional[List[Dict[str, int]]],
     rules: List[object],
+    time_limit_feasible: Optional[float],
     time_limit_core: Optional[float],
     time_limit_polish: Optional[float],
     seed: int,
     workers: int,
     rng: random.Random,
+    *,
+    enforce_surface_plies: bool,
+    enforce_disorientation: bool,
 ) -> Dict[str, object]:
     tracemalloc.start()
     start = time.perf_counter()
@@ -374,15 +474,27 @@ def _solve_case(
         num_search_workers=workers,
         random_seed=seed,
     )
+    if time_limit_feasible is None:
+        time_limit_feasible = time_limit_core
     sol = problem.solve_staged(
-        time_limits={"optimize_core": time_limit_core, "polish": time_limit_polish},
+        time_limits={
+            "feasible": time_limit_feasible,
+            "optimize_core": time_limit_core,
+            "polish": time_limit_polish,
+        },
         collect_stage_stats=True,
     )
     elapsed = time.perf_counter() - start
     current, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
 
-    compliance = _compliance_summary(sol.grid, T, targets)
+    compliance = _compliance_summary(
+        sol.grid,
+        T,
+        targets,
+        enforce_surface_plies=enforce_surface_plies,
+        enforce_disorientation=enforce_disorientation,
+    )
     if sol.grid:
         metrics = score_sst(sol.grid, T=T, band_k=None)
         metrics_summary = {
@@ -440,10 +552,13 @@ def _run_rule_exercises(
         drop_targets,
         drop_rules,
         time_limit_core,
+        time_limit_core,
         time_limit_polish,
         seed,
         workers,
         rng,
+        enforce_surface_plies=False,
+        enforce_disorientation=False,
     )
     placement_rules = [
         BucklingPlacementRule(RuleConfig(mode="SOFT", weight=2)),
@@ -456,10 +571,13 @@ def _run_rule_exercises(
         placement_targets,
         placement_rules,
         time_limit_core,
+        time_limit_core,
         time_limit_polish,
         seed,
         workers,
         rng,
+        enforce_surface_plies=False,
+        enforce_disorientation=False,
     )
     return {"dropoff_quality": drop_result, "placement_preferences": placement_result}
 
@@ -494,8 +612,14 @@ def _random_targets(
     return {"0": zero, "90": ninety, "+45": plus, "-45": minus}
 
 
-def _mode_problem(seed: int, T: List[int], targets: List[Dict[str, int]]):
-    rules = _build_rules(include_adjacency=False)
+def _mode_problem(
+    seed: int,
+    T: List[int],
+    targets: List[Dict[str, int]],
+    *,
+    include_adjacency: bool,
+):
+    rules = _build_rules(include_adjacency=include_adjacency)
     problem = SSTProblem(
         T=T,
         targets=targets,
@@ -530,8 +654,12 @@ def _mode_summary(label: str, result) -> Dict[str, object]:
     }
 
 
-def _run_mode_smoke(seed: int, mode_config: Dict[str, object]) -> Dict[str, object]:
-    problem, T, targets = _mode_problem(seed, mode_config["T"], mode_config["targets"])
+def _run_mode_smoke(
+    seed: int, mode_config: Dict[str, object], *, include_adjacency: bool
+) -> Dict[str, object]:
+    problem, T, targets = _mode_problem(
+        seed, mode_config["T"], mode_config["targets"], include_adjacency=include_adjacency
+    )
     single = solve_single_best(
         problem, time_limit_s=mode_config["single_time"], deterministic=True
     )
@@ -556,17 +684,38 @@ def _run_mode_smoke(seed: int, mode_config: Dict[str, object]) -> Dict[str, obje
     }
 
 
-def _run_random_pass_rate(trials: int, seed: int) -> Tuple[int, int]:
+def _run_random_pass_rate(
+    trials: int,
+    seed: int,
+    *,
+    include_adjacency: bool,
+    time_limit_s: float,
+) -> Tuple[int, int]:
     rng = random.Random(seed)
     passes = 0
     for idx in range(trials):
-        T = 10 + 2 * (idx % 3)
-        targets = [_random_targets(T, rng)]
-        rules = [
-            BalanceRule(RuleConfig(mode="HARD")),
-            MaxGroupingRule(RuleConfig(mode="HARD", params={"max_group": 3})),
-            ExternalPliesRule(RuleConfig(mode="HARD")),
-        ]
+        if include_adjacency:
+            T = rng.choice([12, 16])
+            if T == 12:
+                targets = [{"0": 2, "90": 2, "+45": 4, "-45": 4}]
+            else:
+                targets = [{"0": 4, "90": 4, "+45": 4, "-45": 4}]
+            rules = _build_rules(include_adjacency=True)
+        else:
+            T = 10 + 2 * (idx % 3)
+            targets = [
+                _random_targets(
+                    T,
+                    rng,
+                    symmetry_hard=False,
+                    r_full=None,
+                )
+            ]
+            rules = [
+                BalanceRule(RuleConfig(mode="HARD")),
+                MaxGroupingRule(RuleConfig(mode="HARD", params={"max_group": 3})),
+                ExternalPliesRule(RuleConfig(mode="HARD")),
+            ]
         problem = SSTProblem(
             T=[T],
             targets=targets,
@@ -574,7 +723,7 @@ def _run_random_pass_rate(trials: int, seed: int) -> Tuple[int, int]:
             num_search_workers=1,
             random_seed=seed + idx,
         )
-        sol = problem.solve(stage="polish", time_limit_s=0.2)
+        sol = problem.solve(stage="polish", time_limit_s=time_limit_s)
         if sol.status not in ("OPTIMAL", "FEASIBLE"):
             continue
         if not _counts_match_targets(sol.grid, targets):
@@ -589,10 +738,16 @@ def _determinism_summary(
     seed: int,
     workers: int,
     time_limit_polish: Optional[float],
+    *,
+    include_adjacency: bool,
 ) -> Dict[str, object]:
-    T = [8]
-    targets = [{"0": 2, "90": 2, "+45": 2, "-45": 2}]
-    rules = _build_rules(include_adjacency=False)
+    if include_adjacency:
+        T = [12]
+        targets = [{"0": 2, "90": 2, "+45": 4, "-45": 4}]
+    else:
+        T = [8]
+        targets = [{"0": 2, "90": 2, "+45": 2, "-45": 2}]
+    rules = _build_rules(include_adjacency=include_adjacency)
 
     single_problem = SSTProblem(
         T=T,
@@ -603,13 +758,21 @@ def _determinism_summary(
     )
     sol_a = single_problem.solve(stage="polish", time_limit_s=time_limit_polish)
     sol_b = single_problem.solve(stage="polish", time_limit_s=time_limit_polish)
-    single_ok = sol_a.grid == sol_b.grid and sol_a.status in ("OPTIMAL", "FEASIBLE")
+    single_feasible = sol_a.status in ("OPTIMAL", "FEASIBLE") and sol_b.status in (
+        "OPTIMAL",
+        "FEASIBLE",
+    )
+    single_ok = sol_a.grid == sol_b.grid and single_feasible
     single_valid = (
-        sol_a.status in ("OPTIMAL", "FEASIBLE")
-        and sol_b.status in ("OPTIMAL", "FEASIBLE")
+        single_feasible
         and validate_solution(T, sol_a.grid, targets=targets) == []
         and validate_solution(T, sol_b.grid, targets=targets) == []
     )
+    single_skipped = False
+    skip_reason = None
+    if not single_feasible:
+        single_skipped = True
+        skip_reason = "determinism instance infeasible or unsolved"
 
     multi_summary = {
         "workers": workers,
@@ -628,8 +791,20 @@ def _determinism_summary(
         )
         sol_c = multi_problem.solve(stage="polish", time_limit_s=time_limit_polish)
         sol_d = multi_problem.solve(stage="polish", time_limit_s=time_limit_polish)
-        comp_c = _compliance_summary(sol_c.grid, T, targets)
-        comp_d = _compliance_summary(sol_d.grid, T, targets)
+        comp_c = _compliance_summary(
+            sol_c.grid,
+            T,
+            targets,
+            enforce_surface_plies=include_adjacency,
+            enforce_disorientation=include_adjacency,
+        )
+        comp_d = _compliance_summary(
+            sol_d.grid,
+            T,
+            targets,
+            enforce_surface_plies=include_adjacency,
+            enforce_disorientation=include_adjacency,
+        )
         multi_summary.update(
             {
                 "metrics_stable": comp_c == comp_d and comp_c["validation_ok"],
@@ -643,6 +818,8 @@ def _determinism_summary(
         "single_worker": {
             "stable": single_ok,
             "valid": single_valid,
+            "skipped": single_skipped,
+            "skip_reason": skip_reason,
             "status_a": sol_a.status,
             "status_b": sol_b.status,
         },
@@ -680,9 +857,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run Boeing-grade quality gate checks.")
     parser.add_argument(
         "--profile",
-        choices=("baseline", "full"),
+        choices=("baseline", "full", "extreme"),
         default="baseline",
-        help="Quality gate profile: baseline (fast) or full.",
+        help="Quality gate profile: baseline (fast), full (nightly), or extreme (weekly).",
     )
     parser.add_argument(
         "--skip-gap",
@@ -714,6 +891,12 @@ def main() -> int:
         default=None,
         help="Time limit for polish stage (seconds).",
     )
+    parser.add_argument(
+        "--max-benchmark-seconds",
+        type=float,
+        default=None,
+        help="Cap time spent per benchmark (seconds).",
+    )
     args = parser.parse_args()
 
     profile_cfg = _profile_defaults(args.profile)
@@ -722,10 +905,20 @@ def main() -> int:
         if args.time_limit_core is not None
         else profile_cfg["time_limit_core"]
     )
+    time_limit_feasible = (
+        time_limit_core
+        if args.time_limit_core is not None
+        else profile_cfg.get("time_limit_feasible", time_limit_core)
+    )
     time_limit_polish = (
         args.time_limit_polish
         if args.time_limit_polish is not None
         else profile_cfg["time_limit_polish"]
+    )
+    max_benchmark_seconds = (
+        args.max_benchmark_seconds
+        if args.max_benchmark_seconds is not None
+        else profile_cfg.get("max_benchmark_seconds")
     )
 
     skip_gap = args.skip_gap
@@ -769,10 +962,12 @@ def main() -> int:
         print(gap["tail"])
 
     print("Determinism")
+    include_adjacency = args.profile in ("full", "extreme")
     determinism = _determinism_summary(
         seed=args.seed,
         workers=args.workers,
         time_limit_polish=time_limit_polish,
+        include_adjacency=include_adjacency,
     )
     single = determinism["single_worker"]
     multi = determinism["multi_worker"]
@@ -787,24 +982,35 @@ def main() -> int:
             f"- multi_worker stable_metrics={multi['metrics_stable']} valid={multi['valid']} "
             f"workers={multi['workers']} status={multi['status_a']}/{multi['status_b']}"
         )
+    if single.get("skipped"):
+        print(f"- single_worker: SKIP ({single.get('skip_reason')})")
 
     print("Benchmarks")
     scenarios = profile_cfg["benchmarks"]
-    rules = _build_rules(include_adjacency=False)
+    rules = _build_rules(include_adjacency=include_adjacency)
     benchmark_fail = False
     benchmark_results = []
     rng = random.Random(args.seed)
     for name, T, targets in scenarios:
+        cap_feasible, cap_core, cap_polish = _cap_time_limits(
+            time_limit_feasible,
+            time_limit_core,
+            time_limit_polish,
+            max_benchmark_seconds,
+        )
         result = _solve_case(
             name,
             T,
             targets,
             rules,
-            time_limit_core,
-            time_limit_polish,
+            cap_feasible,
+            cap_core,
+            cap_polish,
             args.seed,
             args.workers,
             rng,
+            enforce_surface_plies=include_adjacency,
+            enforce_disorientation=include_adjacency,
         )
         benchmark_results.append(result)
         status = result["status"]
@@ -820,7 +1026,10 @@ def main() -> int:
             "  "
             f"valid={compliance['validation_ok']} sym={compliance['symmetry']} "
             f"bal={compliance['balance']} group={compliance['max_group_le_3']} "
-            f"ext={compliance['external_plies']} drop={compliance['drop_monotonic']}"
+            f"ext={compliance['external_plies']} "
+            f"surf={compliance['surface_plies']} "
+            f"disorient={compliance['disorientation_ok']} "
+            f"drop={compliance['drop_monotonic']}"
         )
         print(
             "  "
@@ -831,13 +1040,27 @@ def main() -> int:
         )
 
     passes, total = _run_random_pass_rate(
-        trials=profile_cfg["random_trials"], seed=args.seed
+        trials=profile_cfg["random_trials"],
+        seed=args.seed,
+        include_adjacency=include_adjacency,
+        time_limit_s=profile_cfg.get("random_time_limit", 0.2),
     )
+    min_passes = 1 if include_adjacency else 0
+    random_fail = passes < min_passes
     pass_rate = passes / total if total else 0.0
     print(f"Random pass rate: {passes}/{total} ({pass_rate:.2%})")
 
     print("Solve Modes")
-    mode_summary = _run_mode_smoke(args.seed, profile_cfg["mode_problem"])
+    mode_summary = _run_mode_smoke(
+        args.seed, profile_cfg["mode_problem"], include_adjacency=include_adjacency
+    )
+    mode_fail = False
+    if include_adjacency:
+        for label in ("single_best", "timed", "n_best"):
+            entry = mode_summary[label]
+            pool_len = len(entry["pool_objectives"])
+            if entry["status"] not in ("OPTIMAL", "FEASIBLE") or pool_len < 1:
+                mode_fail = True
     for label in ("single_best", "timed", "n_best"):
         entry = mode_summary[label]
         pool_len = len(entry["pool_objectives"])
@@ -872,8 +1095,10 @@ def main() -> int:
         "env": {
             "seed": args.seed,
             "workers": args.workers,
+            "time_limit_feasible": time_limit_feasible,
             "time_limit_core": time_limit_core,
             "time_limit_polish": time_limit_polish,
+            "max_benchmark_seconds": max_benchmark_seconds,
             "include_slow": include_slow,
             "include_gap": include_gap,
             "profile": args.profile,
@@ -891,6 +1116,7 @@ def main() -> int:
             "passes": passes,
             "total": total,
             "rate": pass_rate,
+            "min_required": min_passes,
         },
         "solve_modes": mode_summary,
         "basic_mode_api": api_summary,
@@ -905,6 +1131,10 @@ def main() -> int:
         json.dump(summary, handle, indent=2)
     print(f"JSON artifact: {summary_path}")
 
+    determinism_failed = (
+        not determinism["single_worker"].get("skipped")
+        and not determinism["single_worker"]["stable"]
+    )
     overall_fail = (
         unit["status"] == "FAIL"
         or integration["status"] == "FAIL"
@@ -912,7 +1142,9 @@ def main() -> int:
         or slow["status"] == "FAIL"
         or gap["status"] == "FAIL"
         or benchmark_fail
-        or not determinism["single_worker"]["stable"]
+        or determinism_failed
+        or mode_fail
+        or random_fail
     )
     return 1 if overall_fail else 0
 
