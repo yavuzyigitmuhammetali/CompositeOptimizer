@@ -1,13 +1,19 @@
 # CompositeOptimizer
 
 ## How To Run Quality Gate Locally
+- Install dependencies: `python -m pip install -r requirements.txt`
 - `pytest -q` includes gap tests that are expected to fail until Boeing gaps are implemented.
 - Baseline (exclude gaps, fast): `python -m pytest -q -m "not gap and not slow"`
 - Full run (includes gaps): `python -m pytest -q`
 - Baseline selector: `python -m pytest -q -m "not gap"`
 - Slow tests only: `python -m pytest -q -m slow`
 - Quality gate baseline: `python -m tools.quality_gate --skip-gap --profile baseline`
-- Quality gate full: `python -m tools.quality_gate --include-slow --include-gap --profile full`
+- Quality gate full (nightly): `python -m tools.quality_gate --include-slow --skip-gap --profile full`
+- Quality gate extreme (weekly/manual): `python -m tools.quality_gate --include-slow --skip-gap --profile extreme`
+- Quality gate full with gaps (weekly/manual): `python -m tools.quality_gate --include-slow --include-gap --profile full`
+  - Optional guardrail: `--max-benchmark-seconds <N>` caps time per benchmark.
+- `artifacts/quality_gate/quality_gate_summary.json` is a runtime artifact; do not commit. CI uploads it as an artifact.
+- `artifacts/basic_mode_images` are golden; update them only via deterministic regeneration.
 
 ## Solve Modes (Engine)
 Basic Mode requires exact counts per panel (targets must sum to T for every panel).
