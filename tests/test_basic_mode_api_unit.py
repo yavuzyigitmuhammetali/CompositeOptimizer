@@ -78,3 +78,24 @@ def test_basic_mode_warns_on_soft_not_supported_rule():
     assert warning["requested_mode"] == "SOFT"
     assert warning["applied_mode"] == "HARD"
     assert warning["reason"] == "supports_soft=false"
+
+
+def test_basic_mode_surface_plies_infeasible_thickness():
+    request = _base_request()
+    request["panels"] = [
+        {"name": "P1", "count0": 1, "count90": 1, "count45": 1, "countm45": 0}
+    ]
+    request["rules"] = [
+        {
+            "name": "ExternalPlies",
+            "mode": "HARD",
+            "params": {
+                "n_surface_plies": 2,
+                "both_surfaces": True,
+                "require_no_drop": True,
+            },
+        }
+    ]
+    response = solve_basic_mode(request)
+    assert response.status == "INVALID_INPUT"
+    assert "SURFACE_PLIES_INFEASIBLE" in _error_codes(response)

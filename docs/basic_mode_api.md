@@ -40,6 +40,8 @@ Semantics:
 - `0` means forbidden (no plies of that angle are allowed).
 - Thickness is derived: `T[p] = count0 + count90 + count45 + countm45`.
 - Panels must be listed in non-increasing thickness order (no silent reordering).
+- `DROP` is not an input value in Basic Mode; ply drops arise only from panel thickness differences.
+- Cell-level locks and explicit DROP targets are Advanced Mode only.
 
 ### Rules
 
@@ -49,7 +51,20 @@ Rules are configured as:
 { "name": "Symmetry", "enabled": true, "mode": "HARD", "weight": 1, "params": {} }
 ```
 
-Supported rule names correspond to the existing rule classes (e.g., `Symmetry`, `Balance`, `MaxGrouping`, `ExternalPlies`, `InterlaminarShear`, `RegularDistribution`, `DropOffUniform`, `DropOffPackage`, `DropOffSymmetry`, `DropOffPairing`, `SameAngleAdjacency`, `Coupling`, `BucklingPlacement`, `LateralBending`, `OrientationPercentage`).
+Supported rule names correspond to the existing rule classes (e.g., `Symmetry`, `Balance`, `MaxGrouping`, `ExternalPlies`, `GeneralDisorientation`, `InterlaminarShear`, `RegularDistribution`, `DropOffUniform`, `DropOffPackage`, `DropOffSymmetry`, `DropOffPairing`, `SameAngleAdjacency`, `Coupling`, `BucklingPlacement`, `LateralBending`, `OrientationPercentage`).
+
+Key rule params used in Basic Mode:
+
+- `GeneralDisorientation`:
+  - `max_delta_deg` (default `45`)
+  - `allow_same_angle` (default `true`)
+  - `allowed_pairs` / `allow_matrix` (optional overrides for future use)
+- `ExternalPlies` (surface plies rule):
+  - `n_surface_plies` (default `1`)
+  - `both_surfaces` (default `false`)
+  - `require_no_drop` (default `false`)
+  - `allowed_surface_angles` (default `["+45", "-45"]`)
+  - `forbid_surface_0_90` (default `true`)
 
 Warnings are returned when a rule is configured `SOFT` but is enforced `HARD` (e.g., `MaxGrouping`).
 
@@ -159,6 +174,7 @@ Common error codes returned by `errors`:
 - `SYMMETRY_PARITY_INVALID`
 - `SYMMETRY_MIDPLANE_INCONSISTENT`
 - `BALANCE_MISMATCH`
+- `SURFACE_PLIES_INFEASIBLE`
 - `RULE_NAME_MISSING`
 - `RULE_NAME_UNKNOWN`
 - `RULE_MODE_INVALID`

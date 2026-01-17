@@ -20,6 +20,7 @@ from sst.rules.base import Rule, _normalize_angle_value
 from sst.rules.coupling import CouplingRule
 from sst.rules.dropoff_uniform import DropOffUniformRule
 from sst.rules.external_plies import ExternalPliesRule
+from sst.rules.general_disorientation import GeneralDisorientationRule
 from sst.rules.interlaminar import InterlaminarShearRule
 from sst.rules.max_grouping import MaxGroupingRule
 from sst.rules.orientation_percentage import OrientationPercentageRule
@@ -97,6 +98,7 @@ class SSTProblem:
                 RegularDistributionRule,
                 CouplingRule,
                 InterlaminarShearRule,
+                GeneralDisorientationRule,
                 SameAngleAdjacencyRule,
             ),
         )
@@ -700,6 +702,7 @@ class SSTProblem:
                 (
                     CouplingRule,
                     InterlaminarShearRule,
+                    GeneralDisorientationRule,
                     SameAngleAdjacencyRule,
                 ),
             ):

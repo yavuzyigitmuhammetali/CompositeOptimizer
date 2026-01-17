@@ -11,6 +11,7 @@ from sst.model.types import (
 )
 from sst.rules.balance import BalanceRule
 from sst.rules.dropoff_pairing import DropOffPairingRule
+from sst.rules.external_plies import ExternalPliesRule
 from sst.rules.base import _normalize_angle_value, _pct_to_fraction
 from sst.rules.orientation_percentage import OrientationPercentageRule
 from sst.rules.symmetry import SymmetryRule
@@ -355,6 +356,26 @@ class InputValidator:
                                 errors.append(
                                     f"Panel {p} balance impossible: remaining +/-45 count {total_pm} below locked counts."
                                 )
+
+        for rule in rules:
+            if not isinstance(rule, ExternalPliesRule):
+                continue
+            if not rule.config.enabled:
+                continue
+            try:
+                n_surface = int(rule.config.params.get("n_surface_plies", 1))
+            except (TypeError, ValueError):
+                errors.append("ExternalPlies n_surface_plies must be an integer.")
+                continue
+            if n_surface <= 0:
+                continue
+            both_surfaces = bool(rule.config.params.get("both_surfaces", False))
+            required_min = n_surface * (2 if both_surfaces else 1)
+            for p, t in enumerate(T_list):
+                if t < required_min:
+                    errors.append(
+                        f"Panel {p} thickness {t} below surface ply requirement {required_min}."
+                    )
 
         drop_pairing_rules = [
             rule

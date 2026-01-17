@@ -1,0 +1,31 @@
+name: full-gate
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  full-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ortools matplotlib pytest
+      - name: Quality gate full
+        run: python -m tools.quality_gate --skip-gap --profile full
+      - name: Upload quality gate summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-gate-full
+          path: artifacts/quality_gate/quality_gate_summary.json
+          if-no-files-found: ignore

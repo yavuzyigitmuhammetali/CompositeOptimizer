@@ -16,6 +16,7 @@ from .dropoff_pairing import DropOffPairingRule
 from .dropoff_symmetry import DropOffSymmetryRule
 from .dropoff_uniform import DropOffUniformRule
 from .external_plies import ExternalPliesRule
+from .general_disorientation import GeneralDisorientationRule
 from .interlaminar import InterlaminarShearRule
 from .lateral_bending import LateralBendingRule
 from .max_grouping import MaxGroupingRule
@@ -41,6 +42,7 @@ __all__ = [
     "DropOffSymmetryRule",
     "DropOffUniformRule",
     "ExternalPliesRule",
+    "GeneralDisorientationRule",
     "InterlaminarShearRule",
     "LateralBendingRule",
     "MaxGroupingRule",

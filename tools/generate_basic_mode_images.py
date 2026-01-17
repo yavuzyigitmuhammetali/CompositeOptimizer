@@ -15,7 +15,7 @@ from sst.rules import (
     DropOffSymmetryRule,
     DropOffUniformRule,
     ExternalPliesRule,
-    InterlaminarShearRule,
+    GeneralDisorientationRule,
     MaxGroupingRule,
     RegularDistributionRule,
     SymmetryRule,
@@ -46,11 +46,11 @@ def _table1_presets() -> List[Tuple[str, List[object]]]:
         "drop_package_weight": 8,
         "drop_symmetry_weight": 8,
         "drop_pairing_weight": 8,
-        "interlaminar_weight": 200,
+        "disorientation_weight": 200,
     }
 
     def rules(
-        interlaminar_mode: str,
+        disorientation_mode: str,
         max_group_mode: str,
         *,
         include_distribution: bool = True,
@@ -61,18 +61,23 @@ def _table1_presets() -> List[Tuple[str, List[object]]]:
             BalanceRule(
                 RuleConfig(mode=base["balance_mode"], weight=base["balance_weight"])
             ),
-            InterlaminarShearRule(
+            GeneralDisorientationRule(
                 RuleConfig(
-                    mode=interlaminar_mode,
-                    weight=base["interlaminar_weight"],
-                    params={"variant": "0_90"},
+                    mode=disorientation_mode,
+                    weight=base["disorientation_weight"],
+                    params={"max_delta_deg": 45},
                 )
             ),
             ExternalPliesRule(
                 RuleConfig(
                     mode=base["external_mode"],
                     weight=base["external_weight"],
-                    params={"n_surface_plies": 2},
+                    params={
+                        "n_surface_plies": 2,
+                        "both_surfaces": True,
+                        "require_no_drop": True,
+                        "allowed_surface_angles": ["+45", "-45"],
+                    },
                 )
             ),
             MaxGroupingRule(
@@ -116,11 +121,11 @@ def _table1_presets() -> List[Tuple[str, List[object]]]:
         return rule_set
 
     return [
-        ("hard_interlaminar_hard_group", rules("HARD", "HARD")),
-        ("soft_interlaminar_hard_group", rules("SOFT", "HARD")),
-        ("soft_interlaminar_soft_group", rules("SOFT", "SOFT")),
+        ("hard_disorientation_hard_group", rules("HARD", "HARD")),
+        ("soft_disorientation_hard_group", rules("SOFT", "HARD")),
+        ("soft_disorientation_soft_group", rules("SOFT", "SOFT")),
         (
-            "lite_soft_interlaminar_soft_group",
+            "lite_soft_disorientation_soft_group",
             rules("SOFT", "SOFT", include_distribution=False, include_dropoff=False),
         ),
     ]
@@ -137,11 +142,11 @@ def _table2_presets() -> List[Tuple[str, List[object]]]:
         "drop_package_weight": 8,
         "drop_symmetry_weight": 8,
         "drop_pairing_weight": 8,
-        "interlaminar_weight": 200,
+        "disorientation_weight": 200,
     }
 
     def rules(
-        interlaminar_mode: str,
+        disorientation_mode: str,
         max_group_mode: str,
         external_mode: str,
         *,
@@ -151,18 +156,23 @@ def _table2_presets() -> List[Tuple[str, List[object]]]:
         rule_set: List[object] = [
             SymmetryRule(RuleConfig(mode=base["symmetry_mode"])),
             BalanceRule(RuleConfig(mode=base["balance_mode"])),
-            InterlaminarShearRule(
+            GeneralDisorientationRule(
                 RuleConfig(
-                    mode=interlaminar_mode,
-                    weight=base["interlaminar_weight"],
-                    params={"variant": "0_90"},
+                    mode=disorientation_mode,
+                    weight=base["disorientation_weight"],
+                    params={"max_delta_deg": 45},
                 )
             ),
             ExternalPliesRule(
                 RuleConfig(
                     mode=external_mode,
                     weight=base["external_weight"],
-                    params={"n_surface_plies": 2, "both_surfaces": True},
+                    params={
+                        "n_surface_plies": 2,
+                        "both_surfaces": True,
+                        "require_no_drop": True,
+                        "allowed_surface_angles": ["+45", "-45"],
+                    },
                 )
             ),
             MaxGroupingRule(
@@ -206,12 +216,12 @@ def _table2_presets() -> List[Tuple[str, List[object]]]:
         return rule_set
 
     return [
-        ("hard_interlaminar_hard_group_hard_external", rules("HARD", "HARD", "HARD")),
-        ("soft_interlaminar_hard_group_hard_external", rules("SOFT", "HARD", "HARD")),
-        ("soft_interlaminar_soft_group_hard_external", rules("SOFT", "SOFT", "HARD")),
-        ("soft_interlaminar_soft_group_soft_external", rules("SOFT", "SOFT", "SOFT")),
+        ("hard_disorientation_hard_group_hard_external", rules("HARD", "HARD", "HARD")),
+        ("soft_disorientation_hard_group_hard_external", rules("SOFT", "HARD", "HARD")),
+        ("soft_disorientation_soft_group_hard_external", rules("SOFT", "SOFT", "HARD")),
+        ("soft_disorientation_soft_group_soft_external", rules("SOFT", "SOFT", "SOFT")),
         (
-            "lite_soft_interlaminar_soft_group_soft_external",
+            "lite_soft_disorientation_soft_group_soft_external",
             rules(
                 "SOFT",
                 "SOFT",
@@ -271,6 +281,7 @@ def _solve_problem(
     n_best: int,
     workers: int,
     seed: int,
+    deterministic: bool,
 ):
     slice_time_s = max(1.0, min(10.0, time_per_table))
     if n_best > 1:
@@ -282,6 +293,7 @@ def _solve_problem(
             slice_time_s=slice_time_s,
             num_search_workers=workers,
             base_seed=seed,
+            deterministic=deterministic,
         )
     if mode == "single":
         return solve_single_best(
@@ -290,6 +302,7 @@ def _solve_problem(
             slice_time_s=slice_time_s,
             num_search_workers=workers,
             random_seed=seed,
+            deterministic=deterministic,
         )
     return solve_timed(
         problem,
@@ -298,6 +311,7 @@ def _solve_problem(
         slice_time_s=slice_time_s,
         num_search_workers=workers,
         base_seed=seed,
+        deterministic=deterministic,
     )
 
 
@@ -418,6 +432,7 @@ def _solve_with_presets(
     n_best: int,
     workers: int,
     seed: int,
+    deterministic: bool,
 ):
     errors: List[str] = []
     time_remaining = max(0.0, time_per_table)
@@ -440,6 +455,7 @@ def _solve_with_presets(
             n_best=n_best,
             workers=workers,
             seed=seed,
+            deterministic=deterministic,
         )
         time_remaining = max(0.0, time_remaining - result.elapsed_s)
         best = result.best_solution
@@ -490,6 +506,11 @@ def _parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         help="Solve mode (timed or single best).",
     )
     parser.add_argument(
+        "--deterministic",
+        action="store_true",
+        help="Force deterministic settings (single worker + fixed seed).",
+    )
+    parser.add_argument(
         "--n-best",
         type=int,
         default=1,
@@ -509,6 +530,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.n_best < 1:
         print("--n-best must be >= 1", file=sys.stderr)
         return 2
+    if args.deterministic:
+        args.workers = 1
+        if args.seed is None:
+            args.seed = 1
 
     os.makedirs(args.out, exist_ok=True)
 
@@ -525,6 +550,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             n_best=args.n_best,
             workers=args.workers,
             seed=args.seed,
+            deterministic=args.deterministic,
         )
         records = _solution_records(result, args.n_best)
         if not records:
@@ -550,6 +576,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "workers": args.workers,
                 "seed": args.seed,
                 "n_best": args.n_best,
+                "deterministic": args.deterministic,
             },
             rendered_paths=rendered_paths,
         )

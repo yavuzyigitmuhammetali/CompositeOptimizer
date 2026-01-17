@@ -15,6 +15,7 @@ from sst.rules import (
     DropOffSymmetryRule,
     DropOffUniformRule,
     ExternalPliesRule,
+    GeneralDisorientationRule,
     InterlaminarShearRule,
     LateralBendingRule,
     MaxGroupingRule,
@@ -47,6 +48,7 @@ _RULES_REGISTRY = {
         DropOffSymmetryRule,
         DropOffUniformRule,
         ExternalPliesRule,
+        GeneralDisorientationRule,
         InterlaminarShearRule,
         LateralBendingRule,
         MaxGroupingRule,
@@ -599,6 +601,51 @@ def _validate_balance(
             )
 
 
+def _validate_surface_plies(
+    panels: Sequence[Dict[str, Any]],
+    rules: Sequence[Rule],
+    errors: List[ValidationIssue],
+) -> None:
+    for rule in rules:
+        if not isinstance(rule, ExternalPliesRule):
+            continue
+        if not rule.config.enabled:
+            continue
+        try:
+            n_surface = int(rule.config.params.get("n_surface_plies", 1))
+        except (TypeError, ValueError):
+            errors.append(
+                ValidationIssue(
+                    code="RULE_PARAMS_INVALID",
+                    message="n_surface_plies must be an integer.",
+                    rule_name=rule.name,
+                )
+            )
+            continue
+        if n_surface <= 0:
+            continue
+        both_surfaces = bool(rule.config.params.get("both_surfaces", False))
+        required_min = n_surface * (2 if both_surfaces else 1)
+        for idx, panel in enumerate(panels):
+            if panel["thickness"] < required_min:
+                errors.append(
+                    ValidationIssue(
+                        code="SURFACE_PLIES_INFEASIBLE",
+                        message=(
+                            "Panel thickness is below the required minimum for surface plies."
+                        ),
+                        field_path=f"panels[{idx}]",
+                        details={
+                            "thickness": panel["thickness"],
+                            "required_min": required_min,
+                            "n_surface_plies": n_surface,
+                            "both_surfaces": both_surfaces,
+                        },
+                        rule_name=rule.name,
+                    )
+                )
+
+
 def _counts_per_panel(grid: List[List[str]]) -> List[Dict[str, int]]:
     if not grid:
         return []
@@ -771,6 +818,7 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
         _validate_symmetry(panels, errors)
     if balance_hard:
         _validate_balance(panels, errors)
+    _validate_surface_plies(panels, rules, errors)
 
     targets = _panel_targets(panels)
     T = [panel["thickness"] for panel in panels]

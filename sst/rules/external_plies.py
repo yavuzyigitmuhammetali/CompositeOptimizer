@@ -1,11 +1,38 @@
 from __future__ import annotations
 
+from typing import List
+
 from sst.model.types import ANGLE_INDEX
-from sst.rules.base import Rule, _bool_and, _bool_or, _enforce_if
+from sst.rules.base import (
+    Rule,
+    _bool_and,
+    _bool_or,
+    _enforce_if,
+    _normalize_angle_value,
+)
 
 
 class ExternalPliesRule(Rule):
     name = "ExternalPlies"
+
+    def _surface_angle_indices(self) -> List[int]:
+        params = self.config.params or {}
+        allowed = params.get("allowed_surface_angles")
+        if allowed is None:
+            forbid_0_90 = bool(params.get("forbid_surface_0_90", True))
+            if forbid_0_90:
+                allowed = ["+45", "-45"]
+            else:
+                allowed = ["0", "90", "+45", "-45"]
+        if not isinstance(allowed, (list, tuple)) or not allowed:
+            raise ValueError("allowed_surface_angles must be a non-empty list")
+        indices = []
+        for value in allowed:
+            idx = _normalize_angle_value(value)
+            if idx is None:
+                raise ValueError("DROP is not allowed in allowed_surface_angles")
+            indices.append(idx)
+        return indices
 
     def _build_surface_layers(
         self,
@@ -60,31 +87,43 @@ class ExternalPliesRule(Rule):
         P = data["P"]
         half_laminate = data.get("half_laminate", False)
         R_full = data.get("R_full", data["R"])
+        full_row_map = data.get("row_map_full_to_model", list(range(R_full)))
         if half_laminate:
             R_use = data["R"]
             row_map = list(range(R_use))
         else:
             R_use = R_full
-            row_map = data.get("row_map_full_to_model", list(range(R_use)))
+            row_map = full_row_map
         n_surface = int(self.config.params.get("n_surface_plies", 1))
         if n_surface not in (1, 2):
             raise ValueError("n_surface_plies must be 1 or 2")
         apply_both = bool(self.config.params.get("both_surfaces", False))
         if half_laminate:
             apply_both = False
-        plus_idx = ANGLE_INDEX["+45"]
-        minus_idx = ANGLE_INDEX["-45"]
+        require_no_drop = bool(self.config.params.get("require_no_drop", False))
+        surface_angles = self._surface_angle_indices()
 
-        is_pm_map = []
-        for r in range(R_use):
-            r_idx = row_map[r]
-            is_pm_map.append(
+        is_allowed_map = []
+        for r_idx in range(R_use):
+            is_allowed_map.append(
                 _bool_or(
                     model,
-                    [angle_is[r_idx][plus_idx], angle_is[r_idx][minus_idx]],
-                    f"pm45_surface_{r}",
+                    [angle_is[r_idx][idx] for idx in surface_angles],
+                    f"surface_allowed_{r_idx}",
                 )
             )
+
+        if require_no_drop:
+            surface_rows = list(range(min(n_surface, R_full)))
+            if apply_both:
+                surface_rows += list(range(max(0, R_full - n_surface), R_full))
+            surface_rows = sorted(set(surface_rows))
+            for r_full in surface_rows:
+                r_idx = full_row_map[r_full]
+                _enforce_if(model.Add(is_allowed_map[r_idx] == 1), assumption)
+                for p in range(P):
+                    _enforce_if(model.Add(active[r_idx][p] == 1), assumption)
+            return None
 
         for p in range(P):
             max_layers = (
@@ -119,7 +158,7 @@ class ExternalPliesRule(Rule):
             for layers in top_layers + bottom_layers:
                 for r in range(R_use):
                     _enforce_if(
-                        model.AddImplication(layers[r], is_pm_map[r]), assumption
+                        model.AddImplication(layers[r], is_allowed_map[r]), assumption
                     )
 
     def add_soft(self, model, vars, data):
@@ -130,32 +169,50 @@ class ExternalPliesRule(Rule):
         P = data["P"]
         half_laminate = data.get("half_laminate", False)
         R_full = data.get("R_full", data["R"])
+        full_row_map = data.get("row_map_full_to_model", list(range(R_full)))
         if half_laminate:
             R_use = data["R"]
             row_map = list(range(R_use))
         else:
             R_use = R_full
-            row_map = data.get("row_map_full_to_model", list(range(R_use)))
+            row_map = full_row_map
         n_surface = int(self.config.params.get("n_surface_plies", 1))
         if n_surface not in (1, 2):
             raise ValueError("n_surface_plies must be 1 or 2")
         apply_both = bool(self.config.params.get("both_surfaces", False))
         if half_laminate:
             apply_both = False
+        require_no_drop = bool(self.config.params.get("require_no_drop", False))
+        surface_angles = self._surface_angle_indices()
         plus_idx = ANGLE_INDEX["+45"]
         minus_idx = ANGLE_INDEX["-45"]
         penalties = []
 
-        is_pm_map = []
-        for r in range(R_use):
-            r_idx = row_map[r]
-            is_pm_map.append(
+        is_allowed_map = []
+        for r_idx in range(R_use):
+            is_allowed_map.append(
                 _bool_or(
                     model,
-                    [angle_is[r_idx][plus_idx], angle_is[r_idx][minus_idx]],
-                    f"pm45_surface_s_{r}",
+                    [angle_is[r_idx][idx] for idx in surface_angles],
+                    f"surface_allowed_s_{r_idx}",
                 )
             )
+
+        if require_no_drop:
+            surface_rows = list(range(min(n_surface, R_full)))
+            if apply_both:
+                surface_rows += list(range(max(0, R_full - n_surface), R_full))
+            surface_rows = sorted(set(surface_rows))
+            for p in range(P):
+                for r_full in surface_rows:
+                    r_idx = full_row_map[r_full]
+                    violation = _bool_or(
+                        model,
+                        [active[r_idx][p].Not(), is_allowed_map[r_idx].Not()],
+                        f"surface_required_violation_{p}_{r_full}",
+                    )
+                    penalties.append((violation, self.config.weight))
+            return penalties
 
         for p in range(P):
             max_layers = (
@@ -189,7 +246,7 @@ class ExternalPliesRule(Rule):
                 for r in range(R_use):
                     violation = _bool_and(
                         model,
-                        [layers[r], is_pm_map[r].Not()],
+                        [layers[r], is_allowed_map[r].Not()],
                         f"ext_ply_violation_{p}_{layer_idx}_{r}",
                     )
                     penalties.append((violation, self.config.weight))
@@ -207,8 +264,8 @@ class ExternalPliesRule(Rule):
                         _bool_or(
                             model,
                             [
-                                angle_is[r_idx][plus_idx],
-                                angle_is[r_idx][minus_idx],
+                                angle_is[r_idx][ANGLE_INDEX["+45"]],
+                                angle_is[r_idx][ANGLE_INDEX["-45"]],
                             ],
                             f"surface_pm45_{p}_{r}",
                         ),

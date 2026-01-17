@@ -60,21 +60,21 @@
       "90": 10
     }
   ],
-  "status": "OPTIMAL",
-  "best_solution_status": "OPTIMAL",
-  "objective_value": 600,
+  "status": "FEASIBLE",
+  "best_solution_status": "FEASIBLE",
+  "objective_value": 920,
   "rule_report": {
     "Balance": {
       "penalty": 600,
       "count": 12
     },
-    "InterlaminarShear": {
+    "GeneralDisorientation": {
       "penalty": 0,
       "count": 0
     },
     "ExternalPlies": {
-      "penalty": 0,
-      "count": 0
+      "penalty": 320,
+      "count": 8
     },
     "MaxGrouping": {
       "penalty": 0,
@@ -90,21 +90,21 @@
     "Symmetry": "Enforced by half-laminate formulation."
   },
   "infeasible_assumptions": [],
-  "elapsed_s": 138.7140287500224,
+  "elapsed_s": 15.358881541993469,
   "attempts": [
     {
       "attempt": 0,
       "seed": 1,
-      "status": "OPTIMAL",
-      "runtime_s": 138.7139450830291,
-      "objective_value": 600
+      "status": "FEASIBLE",
+      "runtime_s": 15.358858874998987,
+      "objective_value": 920
     }
   ],
-  "solutions_in_pool": 16,
+  "solutions_in_pool": 12,
   "rendered_images": [
     "table1.png"
   ],
-  "preset": "lite_soft_interlaminar_soft_group",
+  "preset": "lite_soft_disorientation_soft_group",
   "rules": [
     {
       "name": "Symmetry",
@@ -121,12 +121,12 @@
       "params": {}
     },
     {
-      "name": "InterlaminarShear",
+      "name": "GeneralDisorientation",
       "enabled": true,
       "mode": "SOFT",
       "weight": 200,
       "params": {
-        "variant": "0_90"
+        "max_delta_deg": 45
       }
     },
     {
@@ -135,7 +135,13 @@
       "mode": "SOFT",
       "weight": 40,
       "params": {
-        "n_surface_plies": 2
+        "n_surface_plies": 2,
+        "both_surfaces": true,
+        "require_no_drop": true,
+        "allowed_surface_angles": [
+          "+45",
+          "-45"
+        ]
       }
     },
     {
@@ -150,10 +156,11 @@
   ],
   "solver": {
     "mode": "timed",
-    "time_per_table_s": 600.0,
+    "time_per_table_s": 60.0,
     "cut_time_s": null,
     "workers": 8,
     "seed": 1,
-    "n_best": 1
+    "n_best": 1,
+    "deterministic": false
   }
 }

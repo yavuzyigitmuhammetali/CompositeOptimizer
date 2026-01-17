@@ -12,20 +12,20 @@
     "unit": {
       "label": "unit",
       "status": "PASS",
-      "elapsed_s": 0.9344735419726931,
-      "tail": "    warnings.warn(\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n59 passed, 48 deselected, 1 warning in 0.63s"
+      "elapsed_s": 0.7258292090264149,
+      "tail": "    warnings.warn(\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n64 passed, 49 deselected, 1 warning in 0.49s"
     },
     "integration": {
       "label": "integration",
       "status": "PASS",
-      "elapsed_s": 2.2844461249769665,
-      "tail": "    warnings.warn(\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n30 passed, 77 deselected, 563 warnings in 2.07s"
+      "elapsed_s": 2.296964541019406,
+      "tail": "    warnings.warn(\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n31 passed, 82 deselected, 575 warnings in 2.09s"
     },
     "robustness": {
       "label": "robustness",
       "status": "PASS",
-      "elapsed_s": 0.736091083032079,
-      "tail": "    warnings.warn(\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n6 passed, 101 deselected, 5 warnings in 0.53s"
+      "elapsed_s": 0.6937369160004891,
+      "tail": "    warnings.warn(\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n6 passed, 107 deselected, 5 warnings in 0.48s"
     },
     "slow": {
       "label": "slow",
@@ -59,8 +59,8 @@
     {
       "name": "small",
       "status": "OPTIMAL",
-      "elapsed_s": 0.1378467080066912,
-      "mem_peak_mb": 0.09783935546875,
+      "elapsed_s": 0.13086583302356303,
+      "mem_peak_mb": 0.0984201431274414,
       "vars": {
         "vars_total": 228,
         "vars_bool": 156,
@@ -109,7 +109,7 @@
         {
           "stage": "feasible",
           "status": "OPTIMAL",
-          "runtime_s": 0.04700175003381446,
+          "runtime_s": 0.048661667038686574,
           "objective": 0,
           "rule_report": {
             "Balance": {
@@ -142,7 +142,7 @@
         {
           "stage": "optimize_core",
           "status": "OPTIMAL",
-          "runtime_s": 0.040977625001687557,
+          "runtime_s": 0.04117962496820837,
           "objective": 0,
           "rule_report": {
             "Balance": {
@@ -175,7 +175,7 @@
         {
           "stage": "polish",
           "status": "OPTIMAL",
-          "runtime_s": 0.049639042001217604,
+          "runtime_s": 0.04078087501693517,
           "objective": 0,
           "rule_report": {
             "Balance": {
@@ -237,14 +237,14 @@
     "single_best": {
       "label": "single_best",
       "status": "OPTIMAL",
-      "elapsed_s": 0.02470404200721532,
+      "elapsed_s": 0.024095832952298224,
       "best_objective": 0,
       "attempts": [
         {
           "attempt": 0,
           "seed": 1,
           "status": "OPTIMAL",
-          "runtime_s": 0.024699291971046478,
+          "runtime_s": 0.024091375002171844,
           "objective": 0
         }
       ],
@@ -255,21 +255,21 @@
     "timed": {
       "label": "timed",
       "status": "OPTIMAL",
-      "elapsed_s": 0.3040643340209499,
+      "elapsed_s": 0.3048033329541795,
       "best_objective": 0,
       "attempts": [
         {
           "attempt": 0,
           "seed": 1,
           "status": "OPTIMAL",
-          "runtime_s": 0.15437399997608736,
+          "runtime_s": 0.15273654198972508,
           "objective": 0
         },
         {
           "attempt": 1,
           "seed": 2,
           "status": "OPTIMAL",
-          "runtime_s": 0.1496662080171518,
+          "runtime_s": 0.15204349998384714,
           "objective": 0
         }
       ],
@@ -280,28 +280,28 @@
     "n_best": {
       "label": "n_best",
       "status": "OPTIMAL",
-      "elapsed_s": 0.40412016602931544,
+      "elapsed_s": 0.400346125010401,
       "best_objective": 0,
       "attempts": [
         {
           "attempt": 0,
           "seed": 1,
           "status": "OPTIMAL",
-          "runtime_s": 0.15087670797947794,
+          "runtime_s": 0.15273266698932275,
           "objective": 0
         },
         {
           "attempt": 1,
           "seed": 2,
           "status": "OPTIMAL",
-          "runtime_s": 0.15191854198928922,
+          "runtime_s": 0.15271200001006946,
           "objective": 0
         },
         {
           "attempt": 2,
           "seed": 3,
           "status": "OPTIMAL",
-          "runtime_s": 0.10128995799459517,
+          "runtime_s": 0.09486937499605119,
           "objective": 0
         }
       ],
@@ -320,8 +320,8 @@
     "dropoff_quality": {
       "name": "dropoff_quality",
       "status": "OPTIMAL",
-      "elapsed_s": 0.040460625023115426,
-      "mem_peak_mb": 0.11136436462402344,
+      "elapsed_s": 0.039209249953273684,
+      "mem_peak_mb": 0.11201953887939453,
       "vars": {
         "vars_total": 276,
         "vars_bool": 222,
@@ -366,7 +366,7 @@
         {
           "stage": "feasible",
           "status": "OPTIMAL",
-          "runtime_s": 0.00981904094805941,
+          "runtime_s": 0.00933008303400129,
           "objective": 0,
           "rule_report": {},
           "stats": {
@@ -378,7 +378,7 @@
         {
           "stage": "optimize_core",
           "status": "OPTIMAL",
-          "runtime_s": 0.015588624984957278,
+          "runtime_s": 0.01584900001762435,
           "objective": 0,
           "rule_report": {
             "DropOffUniform": {
@@ -407,7 +407,7 @@
         {
           "stage": "polish",
           "status": "OPTIMAL",
-          "runtime_s": 0.014912707963958383,
+          "runtime_s": 0.01389612496132031,
           "objective": 0,
           "rule_report": {
             "DropOffUniform": {
@@ -438,8 +438,8 @@
     "placement_preferences": {
       "name": "placement_preferences",
       "status": "OPTIMAL",
-      "elapsed_s": 0.014308083045762032,
-      "mem_peak_mb": 0.02787017822265625,
+      "elapsed_s": 0.012205749982967973,
+      "mem_peak_mb": 0.028006553649902344,
       "vars": {
         "vars_total": 70,
         "vars_bool": 60,
@@ -476,7 +476,7 @@
         {
           "stage": "feasible",
           "status": "OPTIMAL",
-          "runtime_s": 0.0046562079805880785,
+          "runtime_s": 0.004111125017516315,
           "objective": 0,
           "rule_report": {},
           "stats": {
@@ -488,7 +488,7 @@
         {
           "stage": "optimize_core",
           "status": "OPTIMAL",
-          "runtime_s": 0.004518333007581532,
+          "runtime_s": 0.0040108339744620025,
           "objective": 4,
           "rule_report": {
             "BucklingPlacement": {
@@ -509,7 +509,7 @@
         {
           "stage": "polish",
           "status": "OPTIMAL",
-          "runtime_s": 0.0050315840053372085,
+          "runtime_s": 0.0039937500259839,
           "objective": 4,
           "rule_report": {
             "BucklingPlacement": {

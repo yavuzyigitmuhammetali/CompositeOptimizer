@@ -65,6 +65,7 @@ Key options:
 - `--seed <int>`: base seed
 - `--mode {timed,single}`: solve mode
 - `--n-best <int>`: render multiple solutions per table
+- `--deterministic`: force single-worker + fixed seed for repeatable outputs
 
 Image legend:
 - `+45`: yellow

@@ -30,6 +30,7 @@ from sst.rules.dropoff_pairing import DropOffPairingRule
 from sst.rules.dropoff_symmetry import DropOffSymmetryRule
 from sst.rules.dropoff_uniform import DropOffUniformRule
 from sst.rules.external_plies import ExternalPliesRule
+from sst.rules.general_disorientation import GeneralDisorientationRule
 from sst.rules.interlaminar import InterlaminarShearRule
 from sst.rules.lateral_bending import LateralBendingRule
 from sst.rules.max_grouping import MaxGroupingRule
