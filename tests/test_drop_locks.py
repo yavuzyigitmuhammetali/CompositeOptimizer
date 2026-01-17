@@ -15,7 +15,7 @@ def test_drop_lock_respected_by_solver():
     problem = SSTProblem(
         T=T, locks=locks, targets=targets, num_search_workers=1, random_seed=2
     )
-    sol = problem.solve()
+    sol = problem.solve(time_limit_s=0.2)
     assert sol.status in ("OPTIMAL", "FEASIBLE")
     assert validate_solution(T, sol.grid, locks=locks, targets=targets) == []
     assert sol.grid[0][1] == "+45"

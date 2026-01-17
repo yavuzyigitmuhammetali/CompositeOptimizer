@@ -28,6 +28,55 @@ from sst_cp_sat import (
 )
 from sst.solve.engine import solve_n_best, solve_single_best, solve_timed
 from sst_scoring import score_sst
+from sst.api.basic_mode_service import solve_basic_mode
+
+
+def _profile_defaults(profile: str) -> Dict[str, object]:
+    if profile == "baseline":
+        return {
+            "time_limit_core": 0.2,
+            "time_limit_polish": 0.3,
+            "random_trials": 3,
+            "benchmarks": [
+                ("small", [12, 10, 8], None),
+            ],
+            "mode_problem": {
+                "T": [12, 8],
+                "targets": [
+                    {"0": 4, "90": 4, "+45": 2, "-45": 2},
+                    {"0": 2, "90": 2, "+45": 2, "-45": 2},
+                ],
+                "single_time": 0.2,
+                "timed_total": 0.3,
+                "timed_cut": 0.15,
+                "n_best": 2,
+                "n_best_total": 0.4,
+                "n_best_cut": 0.15,
+            },
+        }
+    return {
+        "time_limit_core": 0.4,
+        "time_limit_polish": 0.6,
+        "random_trials": 10,
+        "benchmarks": [
+            ("small", [58, 52, 46], None),
+            ("medium", [120] + [110] * 9, None),
+            ("large", [220] + [200] * 99, None),
+        ],
+        "mode_problem": {
+            "T": [12, 8],
+            "targets": [
+                {"0": 4, "90": 4, "+45": 2, "-45": 2},
+                {"0": 2, "90": 2, "+45": 2, "-45": 2},
+            ],
+            "single_time": 0.4,
+            "timed_total": 0.5,
+            "timed_cut": 0.2,
+            "n_best": 3,
+            "n_best_total": 0.6,
+            "n_best_cut": 0.2,
+        },
+    }
 
 
 def _is_symmetric(grid: List[List[str]]) -> bool:
@@ -445,12 +494,7 @@ def _random_targets(
     return {"0": zero, "90": ninety, "+45": plus, "-45": minus}
 
 
-def _mode_problem(seed: int):
-    T = [12, 8]
-    targets = [
-        {"0": 4, "90": 4, "+45": 2, "-45": 2},
-        {"0": 2, "90": 2, "+45": 2, "-45": 2},
-    ]
+def _mode_problem(seed: int, T: List[int], targets: List[Dict[str, int]]):
     rules = _build_rules(include_adjacency=False)
     problem = SSTProblem(
         T=T,
@@ -486,20 +530,22 @@ def _mode_summary(label: str, result) -> Dict[str, object]:
     }
 
 
-def _run_mode_smoke(seed: int) -> Dict[str, object]:
-    problem, T, targets = _mode_problem(seed)
-    single = solve_single_best(problem, time_limit_s=0.4, deterministic=True)
+def _run_mode_smoke(seed: int, mode_config: Dict[str, object]) -> Dict[str, object]:
+    problem, T, targets = _mode_problem(seed, mode_config["T"], mode_config["targets"])
+    single = solve_single_best(
+        problem, time_limit_s=mode_config["single_time"], deterministic=True
+    )
     timed = solve_timed(
         problem,
-        total_time_budget_s=0.5,
-        per_attempt_cut_time_s=0.2,
+        total_time_budget_s=mode_config["timed_total"],
+        per_attempt_cut_time_s=mode_config["timed_cut"],
         deterministic=True,
     )
     nbest = solve_n_best(
         problem,
-        n_best=3,
-        per_attempt_cut_time_s=0.2,
-        total_time_budget_s=0.6,
+        n_best=mode_config["n_best"],
+        per_attempt_cut_time_s=mode_config["n_best_cut"],
+        total_time_budget_s=mode_config["n_best_total"],
         deterministic=True,
     )
     return {
@@ -604,8 +650,40 @@ def _determinism_summary(
     }
 
 
+def _basic_mode_api_smoke(seed: int) -> Dict[str, object]:
+    request = {
+        "panels": [
+            {"name": "P1", "count0": 1, "count90": 1, "count45": 1, "countm45": 1},
+            {"name": "P2", "count0": 1, "count90": 1, "count45": 0, "countm45": 0},
+        ],
+        "rules": [{"name": "Balance", "mode": "SOFT", "weight": 5}],
+        "solve": {
+            "mode": "single_best",
+            "time_limit_s": 0.2,
+            "slice_time_s": 0.05,
+            "deterministic": True,
+            "num_search_workers": 1,
+            "random_seed": seed,
+        },
+    }
+    response = solve_basic_mode(request)
+    payload = response.to_dict()
+    return {
+        "status": payload.get("status"),
+        "errors": payload.get("errors"),
+        "warnings": payload.get("warnings"),
+        "solutions": len(payload.get("solutions", [])),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run Boeing-grade quality gate checks.")
+    parser.add_argument(
+        "--profile",
+        choices=("baseline", "full"),
+        default="baseline",
+        help="Quality gate profile: baseline (fast) or full.",
+    )
     parser.add_argument(
         "--skip-gap",
         dest="skip_gap",
@@ -627,16 +705,28 @@ def main() -> int:
     parser.add_argument(
         "--time-limit-core",
         type=float,
-        default=0.4,
+        default=None,
         help="Time limit for optimize_core stage (seconds).",
     )
     parser.add_argument(
         "--time-limit-polish",
         type=float,
-        default=0.6,
+        default=None,
         help="Time limit for polish stage (seconds).",
     )
     args = parser.parse_args()
+
+    profile_cfg = _profile_defaults(args.profile)
+    time_limit_core = (
+        args.time_limit_core
+        if args.time_limit_core is not None
+        else profile_cfg["time_limit_core"]
+    )
+    time_limit_polish = (
+        args.time_limit_polish
+        if args.time_limit_polish is not None
+        else profile_cfg["time_limit_polish"]
+    )
 
     skip_gap = args.skip_gap
     include_gap = not skip_gap
@@ -647,6 +737,7 @@ def main() -> int:
     slow_filter = " and not slow"
 
     print("Quality Gate Report")
+    print(f"Profile: {args.profile}")
     print("Tests")
     unit = _run_pytest(f"unit{gap_filter}{slow_filter}", "unit")
     print(f"- {unit['label']}: {unit['status']} ({unit['elapsed_s']:.2f}s)")
@@ -681,7 +772,7 @@ def main() -> int:
     determinism = _determinism_summary(
         seed=args.seed,
         workers=args.workers,
-        time_limit_polish=args.time_limit_polish,
+        time_limit_polish=time_limit_polish,
     )
     single = determinism["single_worker"]
     multi = determinism["multi_worker"]
@@ -698,11 +789,7 @@ def main() -> int:
         )
 
     print("Benchmarks")
-    scenarios = [
-        ("small", [58, 52, 46], None),
-        ("medium", [120] + [110] * 9, None),
-        ("large", [220] + [200] * 99, None),
-    ]
+    scenarios = profile_cfg["benchmarks"]
     rules = _build_rules(include_adjacency=False)
     benchmark_fail = False
     benchmark_results = []
@@ -713,8 +800,8 @@ def main() -> int:
             T,
             targets,
             rules,
-            args.time_limit_core,
-            args.time_limit_polish,
+            time_limit_core,
+            time_limit_polish,
             args.seed,
             args.workers,
             rng,
@@ -743,12 +830,14 @@ def main() -> int:
             f"same_angle={result['metrics']['same_angle_adj_total']}"
         )
 
-    passes, total = _run_random_pass_rate(trials=10, seed=args.seed)
+    passes, total = _run_random_pass_rate(
+        trials=profile_cfg["random_trials"], seed=args.seed
+    )
     pass_rate = passes / total if total else 0.0
     print(f"Random pass rate: {passes}/{total} ({pass_rate:.2%})")
 
     print("Solve Modes")
-    mode_summary = _run_mode_smoke(args.seed)
+    mode_summary = _run_mode_smoke(args.seed, profile_cfg["mode_problem"])
     for label in ("single_best", "timed", "n_best"):
         entry = mode_summary[label]
         pool_len = len(entry["pool_objectives"])
@@ -757,10 +846,17 @@ def main() -> int:
             f"pool={pool_len}"
         )
 
+    print("Basic Mode API")
+    api_summary = _basic_mode_api_smoke(args.seed)
+    print(
+        f"- status={api_summary['status']} solutions={api_summary['solutions']} "
+        f"errors={len(api_summary['errors'])} warnings={len(api_summary['warnings'])}"
+    )
+
     print("Rule Exercises")
     rule_exercises = _run_rule_exercises(
-        time_limit_core=args.time_limit_core,
-        time_limit_polish=args.time_limit_polish,
+        time_limit_core=time_limit_core,
+        time_limit_polish=time_limit_polish,
         seed=args.seed,
         workers=args.workers,
     )
@@ -776,10 +872,11 @@ def main() -> int:
         "env": {
             "seed": args.seed,
             "workers": args.workers,
-            "time_limit_core": args.time_limit_core,
-            "time_limit_polish": args.time_limit_polish,
+            "time_limit_core": time_limit_core,
+            "time_limit_polish": time_limit_polish,
             "include_slow": include_slow,
             "include_gap": include_gap,
+            "profile": args.profile,
         },
         "tests": {
             "unit": unit,
@@ -796,6 +893,7 @@ def main() -> int:
             "rate": pass_rate,
         },
         "solve_modes": mode_summary,
+        "basic_mode_api": api_summary,
         "rule_exercises": rule_exercises,
     }
 

@@ -20,9 +20,12 @@ def test_validate_feasibility_targets_exceed_T():
 @pytest.mark.unit
 def test_validate_feasibility_locked_active_exceeds_T():
     errors = InputValidator.validate_feasibility(
-        T=[2],
-        locks={(0, 0): "0", (1, 0): "90", (2, 0): "+45"},
-        targets=[{"0": 2, "90": 0, "+45": 0, "-45": 0}],
+        T=[2, 1],
+        locks={(0, 1): "0", (1, 1): "90"},
+        targets=[
+            {"0": 2, "90": 0, "+45": 0, "-45": 0},
+            {"0": 1, "90": 0, "+45": 0, "-45": 0},
+        ],
     )
     assert any("locked plies" in err for err in errors)
 

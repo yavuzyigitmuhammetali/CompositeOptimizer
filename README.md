@@ -6,7 +6,8 @@
 - Full run (includes gaps): `python -m pytest -q`
 - Baseline selector: `python -m pytest -q -m "not gap"`
 - Slow tests only: `python -m pytest -q -m slow`
-- Quality gate baseline: `python tools/quality_gate.py --skip-gap`
+- Quality gate baseline: `python -m tools.quality_gate --skip-gap --profile baseline`
+- Quality gate full: `python -m tools.quality_gate --include-slow --include-gap --profile full`
 
 ## Solve Modes (Engine)
 Basic Mode requires exact counts per panel (targets must sum to T for every panel).
@@ -38,6 +39,11 @@ nbest = solve_n_best(
 )
 ```
 
+## Basic Mode API (UI-Ready)
+For the stable Basic Mode API entrypoint, schema, and examples, see:
+
+- `docs/basic_mode_api.md`
+
 ## Determinism Notes
 - For Boeing QA runs, prefer `num_search_workers=1` with a fixed seed for reproducible stacks.
 - Multi-worker runs may return different but still valid solutions; use the quality gate determinism summary to confirm metrics stability.
@@ -46,7 +52,7 @@ nbest = solve_n_best(
 Generate SST images for the two Basic Mode tables and JSON summaries:
 
 ```
-python tools/generate_basic_mode_images.py --out artifacts/basic_mode_images --time-per-table 60 --workers 8 --seed 1
+python -m tools.generate_basic_mode_images --out artifacts/basic_mode_images --time-per-table 60 --workers 8 --seed 1
 ```
 
 Outputs (in the `--out` directory):

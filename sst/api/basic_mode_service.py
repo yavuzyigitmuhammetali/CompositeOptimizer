@@ -1,0 +1,935 @@
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from sst.model.types import CountsSemantics, RuleConfig
+from sst.rules import (
+    BalanceRule,
+    BucklingPlacementRule,
+    CouplingRule,
+    DropOffPackageRule,
+    DropOffPairingRule,
+    DropOffSymmetryRule,
+    DropOffUniformRule,
+    ExternalPliesRule,
+    InterlaminarShearRule,
+    LateralBendingRule,
+    MaxGroupingRule,
+    OrientationPercentageRule,
+    RegularDistributionRule,
+    SameAngleAdjacencyRule,
+    SymmetryRule,
+)
+from sst.solve import SSTProblem, solve_n_best, solve_single_best, solve_timed
+from sst.solve.validation import InputValidator
+from sst.rules.base import Rule
+
+
+_ANGLE_KEYS = ("0", "90", "+45", "-45")
+_COUNT_FIELDS = ("count0", "count90", "count45", "countm45")
+
+
+def _rule_key(name: str) -> str:
+    return "".join(ch for ch in name.lower() if ch.isalnum())
+
+
+_RULES_REGISTRY = {
+    _rule_key(rule.name): rule
+    for rule in [
+        BalanceRule,
+        BucklingPlacementRule,
+        CouplingRule,
+        DropOffPackageRule,
+        DropOffPairingRule,
+        DropOffSymmetryRule,
+        DropOffUniformRule,
+        ExternalPliesRule,
+        InterlaminarShearRule,
+        LateralBendingRule,
+        MaxGroupingRule,
+        OrientationPercentageRule,
+        RegularDistributionRule,
+        SameAngleAdjacencyRule,
+        SymmetryRule,
+    ]
+}
+
+
+@dataclass
+class ValidationIssue:
+    code: str
+    message: str
+    field_path: Optional[str] = None
+    details: Dict[str, Any] = field(default_factory=dict)
+    rule_name: Optional[str] = None
+    requested_mode: Optional[str] = None
+    applied_mode: Optional[str] = None
+    reason: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        payload = {"code": self.code, "message": self.message}
+        if self.field_path:
+            payload["field_path"] = self.field_path
+        if self.details:
+            payload["details"] = dict(self.details)
+        if self.rule_name:
+            payload["rule_name"] = self.rule_name
+        if self.requested_mode:
+            payload["requested_mode"] = self.requested_mode
+        if self.applied_mode:
+            payload["applied_mode"] = self.applied_mode
+        if self.reason:
+            payload["reason"] = self.reason
+        return payload
+
+
+@dataclass
+class BasicModeResponse:
+    status: str
+    api_version: str = "basic_mode_api_v1"
+    errors: List[ValidationIssue] = field(default_factory=list)
+    warnings: List[ValidationIssue] = field(default_factory=list)
+    solutions: List[Dict[str, Any]] = field(default_factory=list)
+    solver: Dict[str, Any] = field(default_factory=dict)
+    artifacts: Dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "status": self.status,
+            "api_version": self.api_version,
+            "errors": [issue.to_dict() for issue in self.errors],
+            "warnings": [issue.to_dict() for issue in self.warnings],
+            "solutions": list(self.solutions),
+            "solver": dict(self.solver),
+            "artifacts": dict(self.artifacts),
+        }
+
+
+@dataclass
+class _SimpleRecord:
+    grid: List[List[str]]
+    objective_value: Optional[int]
+    status: str
+    attempt: int
+    seed: int
+    time_s: float
+    stage: str
+
+
+def _coerce_int(value: Any) -> int:
+    if isinstance(value, bool):
+        raise ValueError("bool is not an int")
+    if isinstance(value, float) and not value.is_integer():
+        raise ValueError("float is not an int")
+    return int(value)
+
+
+def _parse_panels(panels: Any, errors: List[ValidationIssue]) -> List[Dict[str, Any]]:
+    if panels is None or not isinstance(panels, list) or not panels:
+        errors.append(
+            ValidationIssue(
+                code="PANEL_LIST_MISSING",
+                message="Panels list is required for Basic Mode.",
+                field_path="panels",
+            )
+        )
+        return []
+
+    parsed: List[Dict[str, Any]] = []
+    for idx, panel in enumerate(panels):
+        if not isinstance(panel, dict):
+            errors.append(
+                ValidationIssue(
+                    code="PANEL_INVALID",
+                    message="Panel entry must be an object.",
+                    field_path=f"panels[{idx}]",
+                )
+            )
+            continue
+        name = panel.get("name") or f"P{idx + 1}"
+        counts: Dict[str, int] = {}
+        for field in _COUNT_FIELDS:
+            if field not in panel:
+                errors.append(
+                    ValidationIssue(
+                        code="PANEL_COUNT_MISSING",
+                        message=f"{field} is required for Basic Mode.",
+                        field_path=f"panels[{idx}].{field}",
+                    )
+                )
+                counts[field] = 0
+                continue
+            try:
+                value = _coerce_int(panel.get(field))
+            except (TypeError, ValueError):
+                errors.append(
+                    ValidationIssue(
+                        code="PANEL_COUNT_INVALID",
+                        message=f"{field} must be an integer.",
+                        field_path=f"panels[{idx}].{field}",
+                    )
+                )
+                counts[field] = 0
+                continue
+            if value < 0:
+                errors.append(
+                    ValidationIssue(
+                        code="PANEL_COUNT_NEGATIVE",
+                        message=f"{field} must be >= 0.",
+                        field_path=f"panels[{idx}].{field}",
+                    )
+                )
+            counts[field] = value
+        thickness = sum(counts.values())
+        parsed.append(
+            {
+                "name": str(name),
+                "count0": counts["count0"],
+                "count90": counts["count90"],
+                "count45": counts["count45"],
+                "countm45": counts["countm45"],
+                "thickness": thickness,
+            }
+        )
+    return parsed
+
+
+def _parse_rules(
+    rules_cfg: Any, errors: List[ValidationIssue], warnings: List[ValidationIssue]
+) -> List[Any]:
+    if rules_cfg is None:
+        return []
+    if not isinstance(rules_cfg, list):
+        errors.append(
+            ValidationIssue(
+                code="RULES_INVALID",
+                message="Rules must be provided as a list.",
+                field_path="rules",
+            )
+        )
+        return []
+    rules: List[Any] = []
+    for idx, entry in enumerate(rules_cfg):
+        if isinstance(entry, Rule):
+            rules.append(entry)
+            continue
+        if not isinstance(entry, dict):
+            errors.append(
+                ValidationIssue(
+                    code="RULE_INVALID",
+                    message="Rule entry must be an object.",
+                    field_path=f"rules[{idx}]",
+                )
+            )
+            continue
+        name = entry.get("name")
+        if not isinstance(name, str) or not name.strip():
+            errors.append(
+                ValidationIssue(
+                    code="RULE_NAME_MISSING",
+                    message="Rule name is required.",
+                    field_path=f"rules[{idx}].name",
+                )
+            )
+            continue
+        rule_cls = _RULES_REGISTRY.get(_rule_key(name))
+        if rule_cls is None:
+            errors.append(
+                ValidationIssue(
+                    code="RULE_NAME_UNKNOWN",
+                    message=f"Unknown rule '{name}'.",
+                    field_path=f"rules[{idx}].name",
+                )
+            )
+            continue
+        enabled = bool(entry.get("enabled", True))
+        mode = str(entry.get("mode", "SOFT")).upper()
+        if mode not in ("HARD", "SOFT"):
+            errors.append(
+                ValidationIssue(
+                    code="RULE_MODE_INVALID",
+                    message="Rule mode must be HARD or SOFT.",
+                    field_path=f"rules[{idx}].mode",
+                    details={"rule": name},
+                )
+            )
+            continue
+        weight = entry.get("weight", 1)
+        try:
+            weight = _coerce_int(weight)
+        except (TypeError, ValueError):
+            errors.append(
+                ValidationIssue(
+                    code="RULE_WEIGHT_INVALID",
+                    message="Rule weight must be an integer.",
+                    field_path=f"rules[{idx}].weight",
+                    details={"rule": name},
+                )
+            )
+            continue
+        if weight < 0:
+            errors.append(
+                ValidationIssue(
+                    code="RULE_WEIGHT_INVALID",
+                    message="Rule weight must be >= 0.",
+                    field_path=f"rules[{idx}].weight",
+                    details={"rule": name},
+                )
+            )
+            continue
+        params = entry.get("params", {})
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            errors.append(
+                ValidationIssue(
+                    code="RULE_PARAMS_INVALID",
+                    message="Rule params must be an object.",
+                    field_path=f"rules[{idx}].params",
+                    details={"rule": name},
+                )
+            )
+            continue
+        if _rule_key(name) == _rule_key("MaxGrouping"):
+            max_group = params.get("max_group")
+            if max_group is not None:
+                try:
+                    max_group = _coerce_int(max_group)
+                except (TypeError, ValueError):
+                    errors.append(
+                        ValidationIssue(
+                            code="RULE_PARAMS_INVALID",
+                            message="max_group must be an integer.",
+                            field_path=f"rules[{idx}].params.max_group",
+                            details={"rule": name},
+                        )
+                    )
+                    continue
+                if max_group <= 0:
+                    errors.append(
+                        ValidationIssue(
+                            code="RULE_PARAMS_INVALID",
+                            message="max_group must be > 0.",
+                            field_path=f"rules[{idx}].params.max_group",
+                            details={"rule": name},
+                        )
+                    )
+                    continue
+                params["max_group"] = max_group
+        config = RuleConfig(enabled=enabled, mode=mode, weight=weight, params=params)
+        rule = rule_cls(config)
+        if (
+            rule.config.enabled
+            and rule.config.mode.upper() == "SOFT"
+            and not rule.supports_soft
+        ):
+            warnings.append(
+                ValidationIssue(
+                    code="RULE_SOFT_NOT_SUPPORTED",
+                    message=f"{rule.name} does not support SOFT; enforced as HARD.",
+                    field_path=f"rules[{idx}]",
+                    rule_name=rule.name,
+                    requested_mode="SOFT",
+                    applied_mode="HARD",
+                    reason="supports_soft=false",
+                )
+            )
+        rules.append(rule)
+    return rules
+
+
+def _parse_solve_config(cfg: Any, errors: List[ValidationIssue]) -> Dict[str, Any]:
+    if cfg is None or not isinstance(cfg, dict):
+        errors.append(
+            ValidationIssue(
+                code="SOLVE_CONFIG_MISSING",
+                message="Solve configuration is required.",
+                field_path="solve",
+            )
+        )
+        return {}
+    mode = cfg.get("mode")
+    if not isinstance(mode, str):
+        errors.append(
+            ValidationIssue(
+                code="SOLVE_MODE_INVALID",
+                message="Solve mode must be provided.",
+                field_path="solve.mode",
+            )
+        )
+        return {}
+    mode_norm = mode.strip().lower()
+    if mode_norm not in ("single_best", "timed", "n_best"):
+        errors.append(
+            ValidationIssue(
+                code="SOLVE_MODE_INVALID",
+                message="Solve mode must be one of: single_best, timed, n_best.",
+                field_path="solve.mode",
+            )
+        )
+        return {}
+
+    def parse_float(key: str, allow_zero: bool = False) -> Optional[float]:
+        value = cfg.get(key)
+        if value is None:
+            return None
+        try:
+            if isinstance(value, bool):
+                raise ValueError
+            value_f = float(value)
+        except (TypeError, ValueError):
+            errors.append(
+                ValidationIssue(
+                    code="SOLVE_PARAM_INVALID",
+                    message=f"{key} must be a number.",
+                    field_path=f"solve.{key}",
+                )
+            )
+            return None
+        if value_f < 0 or (value_f == 0 and not allow_zero):
+            errors.append(
+                ValidationIssue(
+                    code="SOLVE_PARAM_INVALID",
+                    message=f"{key} must be > 0.",
+                    field_path=f"solve.{key}",
+                )
+            )
+            return None
+        return value_f
+
+    def parse_int(key: str, allow_zero: bool = False) -> Optional[int]:
+        value = cfg.get(key)
+        if value is None:
+            return None
+        try:
+            value_i = _coerce_int(value)
+        except (TypeError, ValueError):
+            errors.append(
+                ValidationIssue(
+                    code="SOLVE_PARAM_INVALID",
+                    message=f"{key} must be an integer.",
+                    field_path=f"solve.{key}",
+                )
+            )
+            return None
+        if value_i < 0 or (value_i == 0 and not allow_zero):
+            errors.append(
+                ValidationIssue(
+                    code="SOLVE_PARAM_INVALID",
+                    message=f"{key} must be > 0.",
+                    field_path=f"solve.{key}",
+                )
+            )
+            return None
+        return value_i
+
+    solve = {
+        "mode": mode_norm,
+        "time_limit_s": parse_float("time_limit_s"),
+        "slice_time_s": parse_float("slice_time_s") or 1.0,
+        "total_time_budget_s": parse_float("total_time_budget_s"),
+        "per_attempt_cut_time_s": parse_float("per_attempt_cut_time_s"),
+        "n_best": parse_int("n_best"),
+        "max_attempts": parse_int("max_attempts"),
+        "stall_patience": parse_int("stall_patience"),
+        "max_solutions_stored": parse_int("max_solutions_stored"),
+        "deterministic": bool(cfg.get("deterministic", False)),
+        "num_search_workers": parse_int("num_search_workers"),
+        "random_seed": parse_int("random_seed", allow_zero=True),
+    }
+    if solve["mode"] == "timed" and solve["total_time_budget_s"] is None:
+        errors.append(
+            ValidationIssue(
+                code="SOLVE_PARAM_MISSING",
+                message="total_time_budget_s is required for timed mode.",
+                field_path="solve.total_time_budget_s",
+            )
+        )
+    if solve["mode"] == "n_best" and solve["n_best"] is None:
+        errors.append(
+            ValidationIssue(
+                code="SOLVE_PARAM_MISSING",
+                message="n_best is required for n_best mode.",
+                field_path="solve.n_best",
+            )
+        )
+    return solve
+
+
+def _panel_targets(panels: Sequence[Dict[str, Any]]) -> List[Dict[str, int]]:
+    targets: List[Dict[str, int]] = []
+    for panel in panels:
+        targets.append(
+            {
+                "0": panel["count0"],
+                "90": panel["count90"],
+                "+45": panel["count45"],
+                "-45": panel["countm45"],
+            }
+        )
+    return targets
+
+
+def _validate_panel_order(panels: Sequence[Dict[str, Any]], errors: List[ValidationIssue]) -> None:
+    for idx in range(len(panels) - 1):
+        left = panels[idx]["thickness"]
+        right = panels[idx + 1]["thickness"]
+        if left < right:
+            errors.append(
+                ValidationIssue(
+                    code="PANEL_ORDER_INVALID",
+                    message="Panels must be ordered from thickest to thinnest.",
+                    field_path=f"panels[{idx}]",
+                    details={"left_thickness": left, "right_thickness": right},
+                )
+            )
+            break
+
+
+def _validate_symmetry(
+    panels: Sequence[Dict[str, Any]], errors: List[ValidationIssue]
+) -> None:
+    if not panels:
+        return
+    R_full = max(panel["thickness"] for panel in panels)
+    if R_full % 2 == 0:
+        for idx, panel in enumerate(panels):
+            if panel["thickness"] % 2 != 0:
+                errors.append(
+                    ValidationIssue(
+                        code="SYMMETRY_ODD_T_WITH_EVEN_R",
+                        message=(
+                            "Hard symmetry with even max thickness requires all panels to have even T."
+                        ),
+                        field_path=f"panels[{idx}]",
+                        details={"thickness": panel["thickness"], "R_full": R_full},
+                    )
+                )
+            if (
+                panel["count0"] % 2 != 0
+                or panel["count90"] % 2 != 0
+                or panel["count45"] % 2 != 0
+                or panel["countm45"] % 2 != 0
+            ):
+                errors.append(
+                    ValidationIssue(
+                        code="SYMMETRY_PARITY_INVALID",
+                        message="All angle counts must be even under hard symmetry when max thickness is even.",
+                        field_path=f"panels[{idx}]",
+                    )
+                )
+        return
+
+    midplane_angles: List[Tuple[int, str]] = []
+    for idx, panel in enumerate(panels):
+        count0 = panel["count0"]
+        count90 = panel["count90"]
+        count45 = panel["count45"]
+        countm45 = panel["countm45"]
+        thickness = panel["thickness"]
+        if count45 % 2 != 0 or countm45 % 2 != 0:
+            errors.append(
+                ValidationIssue(
+                    code="SYMMETRY_PARITY_INVALID",
+                    message="+45 and -45 counts must be even under hard symmetry.",
+                    field_path=f"panels[{idx}]",
+                )
+            )
+        zero_odd = count0 % 2 != 0
+        ninety_odd = count90 % 2 != 0
+        if zero_odd and ninety_odd:
+            errors.append(
+                ValidationIssue(
+                    code="SYMMETRY_PARITY_INVALID",
+                    message="Only one of count0 or count90 may be odd under hard symmetry.",
+                    field_path=f"panels[{idx}]",
+                )
+            )
+        if thickness % 2 == 0:
+            if zero_odd or ninety_odd:
+                errors.append(
+                    ValidationIssue(
+                        code="SYMMETRY_PARITY_INVALID",
+                        message="Even thickness panels must have even count0 and count90 under hard symmetry.",
+                        field_path=f"panels[{idx}]",
+                    )
+                )
+        else:
+            if not (zero_odd or ninety_odd):
+                errors.append(
+                    ValidationIssue(
+                        code="SYMMETRY_PARITY_INVALID",
+                        message="Odd thickness panels must have exactly one odd count among count0/count90.",
+                        field_path=f"panels[{idx}]",
+                    )
+                )
+            else:
+                midplane_angles.append((idx, "0" if zero_odd else "90"))
+    if midplane_angles:
+        required = {angle for _, angle in midplane_angles}
+        if len(required) > 1:
+            detail = ", ".join(f"panel {idx}->{angle}" for idx, angle in midplane_angles)
+            errors.append(
+                ValidationIssue(
+                    code="SYMMETRY_MIDPLANE_INCONSISTENT",
+                    message="Hard symmetry requires a consistent mid-plane angle across odd panels.",
+                    details={"panels": detail},
+                )
+            )
+
+
+def _validate_balance(
+    panels: Sequence[Dict[str, Any]], errors: List[ValidationIssue]
+) -> None:
+    for idx, panel in enumerate(panels):
+        if panel["count45"] != panel["countm45"]:
+            errors.append(
+                ValidationIssue(
+                    code="BALANCE_MISMATCH",
+                    message="+45 and -45 counts must match under hard balance.",
+                    field_path=f"panels[{idx}]",
+                    details={
+                        "count45": panel["count45"],
+                        "countm45": panel["countm45"],
+                    },
+                )
+            )
+
+
+def _counts_per_panel(grid: List[List[str]]) -> List[Dict[str, int]]:
+    if not grid:
+        return []
+    P = len(grid[0])
+    counts = [{angle: 0 for angle in _ANGLE_KEYS} for _ in range(P)]
+    for row in grid:
+        for p, val in enumerate(row):
+            if val in counts[p]:
+                counts[p][val] += 1
+    return counts
+
+
+def _drop_monotonic(grid: List[List[str]]) -> bool:
+    if not grid:
+        return True
+    R = len(grid)
+    P = len(grid[0])
+    for r in range(R):
+        dropped = False
+        for p in range(P):
+            if grid[r][p] == "DROP":
+                dropped = True
+            elif dropped:
+                return False
+    return True
+
+
+def _is_symmetric(grid: List[List[str]]) -> bool:
+    if not grid:
+        return True
+    R = len(grid)
+    P = len(grid[0])
+    for r in range(R):
+        mirror = R - 1 - r
+        for p in range(P):
+            if grid[r][p] != grid[mirror][p]:
+                return False
+    return True
+
+
+def _is_balanced(grid: List[List[str]]) -> bool:
+    for counts in _counts_per_panel(grid):
+        if counts["+45"] != counts["-45"]:
+            return False
+    return True
+
+
+def _max_contiguity(grid: List[List[str]]) -> int:
+    if not grid:
+        return 0
+    R = len(grid)
+    P = len(grid[0])
+    max_run = 0
+    for p in range(P):
+        run = 0
+        prev = None
+        for r in range(R):
+            val = grid[r][p]
+            if val == "DROP":
+                run = 0
+                prev = None
+                continue
+            if val == prev:
+                run += 1
+            else:
+                run = 1
+                prev = val
+            if run > max_run:
+                max_run = run
+    return max_run
+
+
+def _extract_metrics(grid: List[List[str]]) -> Dict[str, Any]:
+    return {
+        "panel_counts": _counts_per_panel(grid),
+        "drop_monotonic": _drop_monotonic(grid),
+        "symmetric": _is_symmetric(grid),
+        "balanced": _is_balanced(grid),
+        "max_contiguity": _max_contiguity(grid),
+    }
+
+
+def _render_artifacts(
+    artifacts_cfg: Dict[str, Any],
+    response: BasicModeResponse,
+    panel_names: Sequence[str],
+    symmetry_line_default: bool,
+) -> Dict[str, Any]:
+    if not artifacts_cfg:
+        return {}
+    if not artifacts_cfg.get("render", False):
+        return {}
+    output_dir = artifacts_cfg.get("output_dir", "artifacts/basic_mode_images")
+    base_name = artifacts_cfg.get("base_name", "basic_mode")
+    include_all = bool(artifacts_cfg.get("include_all_solutions", False))
+    include_json = bool(artifacts_cfg.get("include_json", False))
+    symmetry_line = bool(artifacts_cfg.get("symmetry_line", symmetry_line_default))
+    os.makedirs(output_dir, exist_ok=True)
+
+    from sst.visualization import render_sst
+
+    images: List[str] = []
+    solutions = response.solutions if include_all else response.solutions[:1]
+    for idx, sol in enumerate(solutions):
+        suffix = f"_{idx + 1}" if include_all else ""
+        filename = f"{base_name}{suffix}.png"
+        path = os.path.join(output_dir, filename)
+        render_sst(
+            panels=panel_names,
+            grid=sol["grid"],
+            output_path=path,
+            symmetry_line=symmetry_line,
+            title=artifacts_cfg.get("title"),
+        )
+        images.append(path)
+
+    artifacts = {"rendered_images": images}
+    if include_json:
+        summary_path = os.path.join(output_dir, f"{base_name}.json")
+        with open(summary_path, "w", encoding="utf-8") as handle:
+            json.dump(response.to_dict(), handle, indent=2)
+        artifacts["summary_json"] = summary_path
+    return artifacts
+
+
+def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
+    errors: List[ValidationIssue] = []
+    warnings: List[ValidationIssue] = []
+    if not isinstance(request, dict):
+        return BasicModeResponse(
+            status="INVALID_INPUT",
+            errors=[
+                ValidationIssue(
+                    code="REQUEST_INVALID",
+                    message="Request must be a JSON object.",
+                )
+            ],
+        )
+
+    panels = _parse_panels(request.get("panels"), errors)
+    _validate_panel_order(panels, errors)
+
+    rules = _parse_rules(request.get("rules", []), errors, warnings)
+
+    solve_cfg = _parse_solve_config(request.get("solve"), errors)
+
+    counts_semantics = request.get("counts_semantics")
+    if counts_semantics is not None and str(counts_semantics).upper() != "EXACT":
+        errors.append(
+            ValidationIssue(
+                code="COUNTS_SEMANTICS_UNSUPPORTED",
+                message="Basic Mode only supports EXACT counts semantics.",
+                field_path="counts_semantics",
+            )
+        )
+
+    symmetry_hard = any(
+        isinstance(rule, SymmetryRule)
+        and rule.config.enabled
+        and rule.config.mode.upper() == "HARD"
+        for rule in rules
+    )
+    balance_hard = any(
+        isinstance(rule, BalanceRule)
+        and rule.config.enabled
+        and rule.config.mode.upper() == "HARD"
+        for rule in rules
+    )
+    if symmetry_hard:
+        _validate_symmetry(panels, errors)
+    if balance_hard:
+        _validate_balance(panels, errors)
+
+    targets = _panel_targets(panels)
+    T = [panel["thickness"] for panel in panels]
+    extra_errors = InputValidator.validate_feasibility(
+        T=T,
+        locks={},
+        targets=targets,
+        rules=rules,
+        counts_semantics=CountsSemantics.EXACT,
+    )
+    for message in extra_errors:
+        errors.append(
+            ValidationIssue(
+                code="CONSTRAINT_INFEASIBLE",
+                message=message,
+            )
+        )
+
+    if errors:
+        return BasicModeResponse(status="INVALID_INPUT", errors=errors, warnings=warnings)
+
+    seed = solve_cfg.get("random_seed")
+    if seed is None:
+        seed = 1
+    workers = solve_cfg.get("num_search_workers")
+    if workers is None:
+        workers = 8
+
+    problem = SSTProblem(
+        T=T,
+        locks={},
+        targets=targets,
+        rules=rules,
+        counts_semantics=CountsSemantics.EXACT,
+        num_search_workers=workers,
+        random_seed=seed,
+    )
+
+    mode = solve_cfg["mode"]
+    if mode == "single_best":
+        result = solve_single_best(
+            problem,
+            time_limit_s=solve_cfg.get("time_limit_s"),
+            slice_time_s=solve_cfg.get("slice_time_s") or 1.0,
+            deterministic=solve_cfg.get("deterministic", False),
+            num_search_workers=solve_cfg.get("num_search_workers"),
+            random_seed=solve_cfg.get("random_seed"),
+        )
+    elif mode == "timed":
+        result = solve_timed(
+            problem,
+            total_time_budget_s=solve_cfg.get("total_time_budget_s") or 0.0,
+            per_attempt_cut_time_s=solve_cfg.get("per_attempt_cut_time_s"),
+            slice_time_s=solve_cfg.get("slice_time_s") or 1.0,
+            deterministic=solve_cfg.get("deterministic", False),
+            num_search_workers=solve_cfg.get("num_search_workers"),
+            base_seed=solve_cfg.get("random_seed"),
+        )
+    else:
+        result = solve_n_best(
+            problem,
+            n_best=solve_cfg.get("n_best") or 1,
+            total_time_budget_s=solve_cfg.get("total_time_budget_s"),
+            per_attempt_cut_time_s=solve_cfg.get("per_attempt_cut_time_s"),
+            slice_time_s=solve_cfg.get("slice_time_s") or 1.0,
+            deterministic=solve_cfg.get("deterministic", False),
+            num_search_workers=solve_cfg.get("num_search_workers"),
+            base_seed=solve_cfg.get("random_seed"),
+            stall_patience=solve_cfg.get("stall_patience"),
+            max_attempts=solve_cfg.get("max_attempts"),
+        )
+
+    solutions: List[Dict[str, Any]] = []
+    seen = set()
+    pool = list(result.solutions_pool)
+    if not pool and result.best_solution is not None and result.best_solution.grid:
+        pool = [
+            _SimpleRecord(
+                grid=result.best_solution.grid,
+                objective_value=result.best_solution.objective_value,
+                status=result.best_solution.status,
+                attempt=0,
+                seed=seed,
+                time_s=result.elapsed_s,
+                stage="final",
+            )
+        ]
+    evaluation_cache: Dict[Tuple[Tuple[str, ...], ...], Dict[str, Any]] = {}
+    for record in pool:
+        grid = record.grid
+        key = tuple(tuple(row) for row in grid)
+        if key in seen:
+            continue
+        seen.add(key)
+        if key not in evaluation_cache:
+            sol_eval = problem._evaluate_fixed_solution(
+                grid, adjacency_band_k=None, collect_stats=True
+            )
+            evaluation_cache[key] = {
+                "rule_report": sol_eval.rule_report,
+                "notes": sol_eval.notes,
+                "stats": sol_eval.stats,
+            }
+        evaluated = evaluation_cache[key]
+        solutions.append(
+            {
+                "status": record.status,
+                "objective_value": record.objective_value,
+                "grid": grid,
+                "rule_report": evaluated["rule_report"],
+                "notes": evaluated["notes"],
+                "stats": evaluated["stats"],
+                "metrics": _extract_metrics(grid),
+                "attempt": record.attempt,
+                "seed": record.seed,
+                "stage": record.stage,
+                "time_s": record.time_s,
+            }
+        )
+
+    solver_payload = {
+        "mode": mode,
+        "status": result.status,
+        "elapsed_s": result.elapsed_s,
+        "deterministic": solve_cfg.get("deterministic", False),
+        "num_search_workers": workers,
+        "random_seed": seed,
+        "attempts": [
+            {
+                "attempt": attempt.attempt,
+                "seed": attempt.seed,
+                "status": attempt.status,
+                "runtime_s": attempt.runtime_s,
+                "objective_value": attempt.objective_value,
+                "stage_reports": attempt.stage_reports,
+                "notes": attempt.notes,
+            }
+            for attempt in result.attempts
+        ],
+    }
+
+    status = "OK" if solutions else result.status
+    response = BasicModeResponse(
+        status=status,
+        errors=[],
+        warnings=warnings,
+        solutions=solutions,
+        solver=solver_payload,
+    )
+
+    artifacts_cfg = request.get("artifacts") or {}
+    if isinstance(artifacts_cfg, dict):
+        response.artifacts = _render_artifacts(
+            artifacts_cfg,
+            response,
+            [panel["name"] for panel in panels],
+            symmetry_line_default=symmetry_hard,
+        )
+    return response
+
+
+__all__ = ["BasicModeResponse", "ValidationIssue", "solve_basic_mode"]

@@ -96,13 +96,13 @@
     "Symmetry": "Enforced by half-laminate formulation."
   },
   "infeasible_assumptions": [],
-  "elapsed_s": 120.99586304102559,
+  "elapsed_s": 121.09464737499366,
   "attempts": [
     {
       "attempt": 0,
       "seed": 1,
       "status": "FEASIBLE",
-      "runtime_s": 120.99576437502401,
+      "runtime_s": 121.09460820798995,
       "objective_value": 359768
     }
   ],

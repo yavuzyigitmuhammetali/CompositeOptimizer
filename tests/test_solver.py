@@ -25,7 +25,7 @@ class TestSST(unittest.TestCase):
     def test_conflicting_locks_infeasible(self):
         targets = [{"0": 1, "90": 0, "+45": 0, "-45": 0}]
         problem = SSTProblem(T=[1], locks={(0, 0): "DROP"}, targets=targets)
-        sol = problem.solve()
+        sol = problem.solve(time_limit_s=0.2)
         self.assertEqual(sol.status, "INFEASIBLE")
 
     def test_targets_and_monotonicity(self):
@@ -34,7 +34,7 @@ class TestSST(unittest.TestCase):
             {"0": 1, "90": 1, "+45": 0, "-45": 0},
         ]
         problem = SSTProblem(T=[3, 2], targets=targets)
-        sol = problem.solve()
+        sol = problem.solve(time_limit_s=0.3)
         self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
         grid = sol.grid
         self.assertEqual(len(grid), 3)
@@ -66,13 +66,13 @@ class TestSST(unittest.TestCase):
             locks={(0, 0): "0", (1, 0): "90"},
             targets=[{"0": 1, "90": 1, "+45": 0, "-45": 0}],
             rules=[rule],
-        ).solve()
+        ).solve(time_limit_s=0.3)
         good = SSTProblem(
             T=[2],
             locks={(0, 0): "0", (1, 0): "+45"},
             targets=[{"0": 1, "90": 0, "+45": 1, "-45": 0}],
             rules=[rule],
-        ).solve()
+        ).solve(time_limit_s=0.3)
         self.assertEqual(
             validate_solution(
                 [2],
@@ -107,7 +107,7 @@ class TestSST(unittest.TestCase):
             {"0": 1, "90": 1, "+45": 0, "-45": 0},
         ]
         problem = SSTProblem(T=[4, 2], locks=locks, targets=targets, rules=[rule])
-        sol = problem.solve()
+        sol = problem.solve(time_limit_s=0.3)
         self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
         errors = validate_solution(
             [4, 2],
@@ -134,7 +134,7 @@ class TestSST(unittest.TestCase):
             {"0": 0, "90": 0, "+45": 2, "-45": 0},
         ]
         problem = SSTProblem(T=[4, 2], locks=locks, targets=targets, rules=[rule])
-        sol = problem.solve()
+        sol = problem.solve(time_limit_s=0.3)
         self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
         errors = validate_solution(
             [4, 2],
@@ -212,8 +212,8 @@ class TestSST(unittest.TestCase):
         full = SSTProblem(
             T=[6], locks=locks, targets=targets, rules=rules, use_half_laminate=False
         )
-        sol_half = half.solve()
-        sol_full = full.solve()
+        sol_half = half.solve(time_limit_s=0.5)
+        sol_full = full.solve(time_limit_s=0.5)
         self.assertIn(sol_half.status, ("OPTIMAL", "FEASIBLE"))
         self.assertIn(sol_full.status, ("OPTIMAL", "FEASIBLE"))
         self.assertEqual(sol_half.grid, sol_full.grid)
@@ -259,8 +259,8 @@ class TestSST(unittest.TestCase):
             rules=rules,
             use_half_laminate=True,
         )
-        sol_full = full.solve(stage="polish")
-        sol_half = half.solve(stage="polish")
+        sol_full = full.solve(stage="polish", time_limit_s=0.5)
+        sol_half = half.solve(stage="polish", time_limit_s=0.5)
         self.assertIn(sol_full.status, ("OPTIMAL", "FEASIBLE"))
         self.assertIn(sol_half.status, ("OPTIMAL", "FEASIBLE"))
         self.assertEqual(sol_full.grid, sol_half.grid)
@@ -287,7 +287,7 @@ class TestSST(unittest.TestCase):
             num_search_workers=1,
             random_seed=4,
         )
-        sol = problem.solve()
+        sol = problem.solve(time_limit_s=0.3)
         self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
         self.assertEqual(validate_solution([5, 4], sol.grid, targets=targets), [])
         self.assertEqual(sol.grid[2][0], "90")
@@ -333,6 +333,6 @@ class TestSST(unittest.TestCase):
             {"0": 1, "90": 0, "+45": 0, "-45": 0},
         ]
         problem = SSTProblem(T=[3, 2, 1], locks=locks, targets=targets, rules=[rule])
-        sol = problem.solve()
+        sol = problem.solve(time_limit_s=0.3)
         self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
         self.assertEqual(sol.rule_report["DropOffUniform"]["count"], 2)

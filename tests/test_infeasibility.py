@@ -16,7 +16,7 @@ class TestInfeasibility(unittest.TestCase):
             targets=[{"0": 3, "90": 0, "+45": 0, "-45": 0}],
             rules=[rule],
         )
-        sol = problem.solve()
+        sol = problem.solve(time_limit_s=0.2)
         self.assertEqual(sol.status, "INFEASIBLE")
 
     def test_dropoff_package_rule_infeasible(self):
@@ -39,7 +39,7 @@ class TestInfeasibility(unittest.TestCase):
             targets=targets,
             rules=[rule],
         )
-        sol = problem.solve()
+        sol = problem.solve(time_limit_s=0.2)
         self.assertEqual(sol.status, "INFEASIBLE")
 
     def test_grouping_infeasible_assumptions(self):
@@ -53,6 +53,6 @@ class TestInfeasibility(unittest.TestCase):
             targets=[{"0": 3, "90": 0, "+45": 0, "-45": 0}],
             rules=[rule],
         )
-        sol = problem.solve()
+        sol = problem.solve(time_limit_s=0.2)
         self.assertEqual(sol.status, "INFEASIBLE")
         self.assertIn("hard_rule:MaxGrouping", sol.infeasible_assumptions)

@@ -1,0 +1,226 @@
+# Basic Mode API (UI-Ready)
+
+This API provides a stable entrypoint for Basic Mode. It validates a JSON-like input spec, runs the CP-SAT solver with a selected solve mode, and returns structured results for UI integration.
+
+## Entrypoint
+
+```python
+from sst.api.basic_mode_service import solve_basic_mode
+
+response = solve_basic_mode(request_dict)
+payload = response.to_dict()
+```
+
+## Request Schema
+
+Top-level fields:
+
+- `panels` (required, list): ordered thickest -> thinnest.
+- `rules` (optional, list): rule configs.
+- `solve` (required, object): solve mode config.
+- `artifacts` (optional, object): image/json artifact output.
+
+### Panels
+
+Each panel must include exact counts:
+
+```json
+{
+  "name": "P1",
+  "count0": 6,
+  "count90": 6,
+  "count45": 4,
+  "countm45": 4
+}
+```
+
+Semantics:
+
+- Counts are exact (Basic Mode only).
+- `0` means forbidden (no plies of that angle are allowed).
+- Thickness is derived: `T[p] = count0 + count90 + count45 + countm45`.
+- Panels must be listed in non-increasing thickness order (no silent reordering).
+
+### Rules
+
+Rules are configured as:
+
+```json
+{ "name": "Symmetry", "enabled": true, "mode": "HARD", "weight": 1, "params": {} }
+```
+
+Supported rule names correspond to the existing rule classes (e.g., `Symmetry`, `Balance`, `MaxGrouping`, `ExternalPlies`, `InterlaminarShear`, `RegularDistribution`, `DropOffUniform`, `DropOffPackage`, `DropOffSymmetry`, `DropOffPairing`, `SameAngleAdjacency`, `Coupling`, `BucklingPlacement`, `LateralBending`, `OrientationPercentage`).
+
+Warnings are returned when a rule is configured `SOFT` but is enforced `HARD` (e.g., `MaxGrouping`).
+
+### Solve Modes
+
+`solve.mode` must be one of:
+
+- `single_best`
+- `timed`
+- `n_best`
+
+Common options:
+
+- `deterministic` (bool): forces single-worker + fixed seed.
+- `num_search_workers` (int): solver workers.
+- `random_seed` (int): base seed.
+- `slice_time_s` (float): slice time used by the engine (default 1.0).
+
+Mode-specific options:
+
+`single_best`:
+- `time_limit_s` (float, optional)
+
+`timed`:
+- `total_time_budget_s` (float, required)
+- `per_attempt_cut_time_s` (float, optional)
+
+`n_best`:
+- `n_best` (int, required)
+- `total_time_budget_s` (float, optional)
+- `per_attempt_cut_time_s` (float, optional)
+- `max_attempts` (int, optional)
+- `stall_patience` (int, optional)
+
+### Artifacts (Optional)
+
+```json
+{
+  "render": true,
+  "output_dir": "artifacts/basic_mode_images",
+  "base_name": "basic_mode",
+  "include_all_solutions": false,
+  "include_json": true,
+  "symmetry_line": true,
+  "title": "Preview"
+}
+```
+
+When `render` is enabled, SST images are generated using the existing visualization helpers and referenced in the response.
+
+## Output Schema
+
+```json
+{
+  "status": "OK",
+  "api_version": "basic_mode_api_v1",
+  "errors": [],
+  "warnings": [],
+  "solutions": [
+    {
+      "status": "OPTIMAL",
+      "objective_value": 120,
+      "grid": [["0", "+45"], ["90", "DROP"]],
+      "rule_report": {"Balance": {"penalty": 0, "count": 0}},
+      "notes": {},
+      "stats": {},
+      "metrics": {
+        "panel_counts": [{"0": 1, "90": 0, "+45": 1, "-45": 0}],
+        "drop_monotonic": true,
+        "symmetric": true,
+        "balanced": true,
+        "max_contiguity": 2
+      },
+      "attempt": 0,
+      "seed": 1,
+      "stage": "final",
+      "time_s": 0.12
+    }
+  ],
+  "solver": {
+    "mode": "single_best",
+    "status": "OPTIMAL",
+    "elapsed_s": 0.22,
+    "deterministic": true,
+    "num_search_workers": 1,
+    "random_seed": 1,
+    "attempts": []
+  },
+  "artifacts": {
+    "rendered_images": ["artifacts/basic_mode_images/basic_mode.png"],
+    "summary_json": "artifacts/basic_mode_images/basic_mode.json"
+  }
+}
+```
+
+### Error Codes
+
+Common error codes returned by `errors`:
+
+- `PANEL_LIST_MISSING`
+- `PANEL_INVALID`
+- `PANEL_COUNT_MISSING`
+- `PANEL_COUNT_INVALID`
+- `PANEL_COUNT_NEGATIVE`
+- `PANEL_ORDER_INVALID`
+- `SYMMETRY_ODD_T_WITH_EVEN_R`
+- `SYMMETRY_PARITY_INVALID`
+- `SYMMETRY_MIDPLANE_INCONSISTENT`
+- `BALANCE_MISMATCH`
+- `RULE_NAME_MISSING`
+- `RULE_NAME_UNKNOWN`
+- `RULE_MODE_INVALID`
+- `RULE_WEIGHT_INVALID`
+- `RULE_PARAMS_INVALID`
+- `SOLVE_CONFIG_MISSING`
+- `SOLVE_MODE_INVALID`
+- `SOLVE_PARAM_INVALID`
+- `SOLVE_PARAM_MISSING`
+- `COUNTS_SEMANTICS_UNSUPPORTED`
+- `CONSTRAINT_INFEASIBLE`
+
+Common warning codes:
+
+- `RULE_SOFT_NOT_SUPPORTED`
+
+Warning objects include machine-readable metadata:
+
+- `rule_name`
+- `requested_mode`
+- `applied_mode`
+- `reason`
+
+## Example Request
+
+```json
+{
+  "panels": [
+    {"name": "P1", "count0": 1, "count90": 1, "count45": 1, "countm45": 1},
+    {"name": "P2", "count0": 1, "count90": 1, "count45": 0, "countm45": 0}
+  ],
+  "rules": [
+    {"name": "Symmetry", "mode": "HARD"},
+    {"name": "Balance", "mode": "SOFT", "weight": 5}
+  ],
+  "solve": {
+    "mode": "single_best",
+    "time_limit_s": 0.5,
+    "slice_time_s": 0.1,
+    "deterministic": true,
+    "num_search_workers": 1,
+    "random_seed": 2
+  }
+}
+```
+
+## UI Integration Notes
+
+- The response is JSON-serializable.
+- `grid` is a list of rows (top to bottom) with values in `{"0","90","+45","-45","DROP"}`.
+- Drop monotonicity and row-wise subset assumptions are enforced by the solver and reflected in the grid.
+- Use `artifacts.render=true` for preview images without a UI.
+
+## Reproduce Basic Mode Images
+
+```
+python tools/generate_basic_mode_images.py --out artifacts/basic_mode_images --time-per-table 60 --workers 8 --seed 1
+```
+
+## Tests / Quality Gate
+
+```
+python -m pytest -q -m "not gap and not slow"
+python tools/quality_gate.py --skip-gap
+```
