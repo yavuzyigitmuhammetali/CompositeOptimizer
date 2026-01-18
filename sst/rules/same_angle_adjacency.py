@@ -1,81 +1,79 @@
 from __future__ import annotations
 
-from sst.rules.base import Rule, _bool_and, _bool_or
+from sst.rules.base import Rule, _bool_and, _bool_eq
 
 
 class SameAngleAdjacencyRule(Rule):
     name = "SameAngleAdjacency"
 
-    def add_soft(self, model, vars, data):
-        angle_is = vars["angle_is"]
+    def _build_linear_violations(self, model, vars, data):
+        angle = vars["angle"]
         active = vars["active"]
-        next_is_k = vars.get("next_is_k")
         R = data["R"]
         R_full = data.get("R_full", R)
         row_map = data.get("row_map_full_to_model")
         band_k = data.get("adjacency_band_k")
         P = data["P"]
-        penalties = []
 
         def in_band(idx: int) -> bool:
             if band_k is None:
                 return True
             return idx < band_k or idx >= R_full - band_k
 
+        none_symbol = 4
+        violations = []
         for p in range(P):
-            if next_is_k is None:
-                for r in range(R - 1):
-                    pair_active = _bool_and(
+            prev_angle = [
+                model.NewIntVar(0, none_symbol, f"same_prev_angle_{p}_{i}")
+                for i in range(R_full + 1)
+            ]
+            prev_inband = [
+                model.NewBoolVar(f"same_prev_inband_{p}_{i}")
+                for i in range(R_full + 1)
+            ]
+            model.Add(prev_angle[0] == none_symbol)
+            model.Add(prev_inband[0] == 0)
+            for i in range(R_full):
+                r_idx = row_map[i] if row_map else i
+                kept = active[r_idx][p]
+                angle_i = angle[r_idx]
+
+                prev_has = model.NewBoolVar(f"same_prev_has_{p}_{i}")
+                model.Add(prev_angle[i] != none_symbol).OnlyEnforceIf(prev_has)
+                model.Add(prev_angle[i] == none_symbol).OnlyEnforceIf(prev_has.Not())
+
+                if in_band(i):
+                    should_check = _bool_and(
                         model,
-                        [active[r][p], active[r + 1][p]],
-                        f"same_angle_pair_active_{p}_{r}",
+                        [prev_has, prev_inband[i], kept],
+                        f"same_should_{p}_{i}",
                     )
-                    same_terms = []
-                    for a in range(4):
-                        same = _bool_and(
-                            model,
-                            [angle_is[r][a], angle_is[r + 1][a]],
-                            f"same_angle_{p}_{r}_{a}",
-                        )
-                        same_terms.append(same)
-                    same_any = _bool_or(
-                        model, same_terms, f"same_angle_any_{p}_{r}"
-                    )
-                    violation = _bool_and(
-                        model,
-                        [pair_active, same_any],
-                        f"same_angle_violation_{p}_{r}",
-                    )
-                    penalties.append((violation, self.config.weight))
-            else:
-                for r in range(R_full - 1):
-                    if not in_band(r):
-                        continue
-                    for k in range(r + 1, R_full):
-                        if not in_band(k):
-                            continue
-                        adj = next_is_k[r][k][p]
-                        if adj is None:
-                            continue
-                        r_idx = row_map[r] if row_map else r
-                        k_idx = row_map[k] if row_map else k
-                        same_terms = []
-                        for a in range(4):
-                            same = _bool_and(
-                                model,
-                                [angle_is[r_idx][a], angle_is[k_idx][a]],
-                                f"same_angle_{p}_{r}_{k}_{a}",
-                            )
-                            same_terms.append(same)
-                        same_any = _bool_or(
-                            model, same_terms, f"same_angle_any_{p}_{r}_{k}"
-                        )
-                        violation = _bool_and(
-                            model,
-                            [adj, same_any],
-                            f"same_angle_violation_{p}_{r}_{k}",
-                        )
-                        penalties.append((violation, self.config.weight))
+                else:
+                    should_check = model.NewBoolVar(f"same_should_{p}_{i}")
+                    model.Add(should_check == 0)
+
+                same = _bool_eq(model, prev_angle[i], angle_i, f"same_eq_{p}_{i}")
+                violation = model.NewBoolVar(f"same_violation_{p}_{i}")
+                model.Add(violation == 0).OnlyEnforceIf(should_check.Not())
+                model.Add(violation == same).OnlyEnforceIf(should_check)
+                violations.append(violation)
+
+                model.Add(prev_angle[i + 1] == angle_i).OnlyEnforceIf(kept)
+                if in_band(i):
+                    model.Add(prev_inband[i + 1] == 1).OnlyEnforceIf(kept)
+                else:
+                    model.Add(prev_inband[i + 1] == 0).OnlyEnforceIf(kept)
+                model.Add(prev_angle[i + 1] == prev_angle[i]).OnlyEnforceIf(kept.Not())
+                model.Add(prev_inband[i + 1] == prev_inband[i]).OnlyEnforceIf(
+                    kept.Not()
+                )
+        return violations
+
+    def add_soft(self, model, vars, data):
+        penalties = []
+        violations = self._build_linear_violations(model, vars, data)
+        for violation in violations:
+            penalties.append((violation, self.config.weight))
         return penalties
 
     def apply_hard(self, model, vars, data, assumption=None) -> None:
