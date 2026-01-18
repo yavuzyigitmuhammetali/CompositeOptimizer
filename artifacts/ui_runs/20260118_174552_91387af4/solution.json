@@ -1,0 +1,30 @@
+{
+  "status": "UNKNOWN",
+  "api_version": "basic_mode_api_v1",
+  "errors": [],
+  "warnings": [],
+  "solutions": [],
+  "solver": {
+    "mode": "single_best",
+    "status": "UNKNOWN",
+    "elapsed_s": 1801.4903776670108,
+    "deterministic": false,
+    "num_search_workers": 8,
+    "random_seed": 1,
+    "attempts": [
+      {
+        "attempt": 0,
+        "seed": 1,
+        "status": "UNKNOWN",
+        "runtime_s": 1801.4894440830103,
+        "objective_value": null,
+        "stage_reports": [],
+        "notes": {
+          "MaxGrouping": "Assumptions not supported for automaton constraints.",
+          "Symmetry": "Enforced by half-laminate formulation."
+        }
+      }
+    ]
+  },
+  "artifacts": {}
+}

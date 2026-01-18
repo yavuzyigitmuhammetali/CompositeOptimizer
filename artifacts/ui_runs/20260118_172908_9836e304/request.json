@@ -1,0 +1,127 @@
+{
+  "panels": [
+    {
+      "name": "P1",
+      "count0": 12,
+      "count90": 36,
+      "count45": 12,
+      "countm45": 12
+    },
+    {
+      "name": "P2",
+      "count0": 10,
+      "count90": 32,
+      "count45": 10,
+      "countm45": 10
+    },
+    {
+      "name": "P3",
+      "count0": 8,
+      "count90": 28,
+      "count45": 8,
+      "countm45": 8
+    }
+  ],
+  "rules": [
+    {
+      "name": "Symmetry",
+      "enabled": true,
+      "mode": "HARD",
+      "weight": 1,
+      "params": {}
+    },
+    {
+      "name": "Balance",
+      "enabled": true,
+      "mode": "SOFT",
+      "weight": 50,
+      "params": {}
+    },
+    {
+      "name": "GeneralDisorientation",
+      "enabled": true,
+      "mode": "SOFT",
+      "weight": 200,
+      "params": {
+        "max_delta_deg": 45
+      }
+    },
+    {
+      "name": "ExternalPlies",
+      "enabled": true,
+      "mode": "SOFT",
+      "weight": 40,
+      "params": {
+        "n_surface_plies": 2,
+        "both_surfaces": true,
+        "require_no_drop": true
+      }
+    },
+    {
+      "name": "MaxGrouping",
+      "enabled": true,
+      "mode": "HARD",
+      "weight": 1,
+      "params": {
+        "max_group": 3
+      }
+    },
+    {
+      "name": "DropOffUniform",
+      "enabled": true,
+      "mode": "HARD",
+      "weight": 1,
+      "params": {}
+    },
+    {
+      "name": "DropOffPackage",
+      "enabled": true,
+      "mode": "HARD",
+      "weight": 1,
+      "params": {}
+    },
+    {
+      "name": "DropOffSymmetry",
+      "enabled": true,
+      "mode": "HARD",
+      "weight": 1,
+      "params": {}
+    },
+    {
+      "name": "DropOffPairing",
+      "enabled": true,
+      "mode": "HARD",
+      "weight": 1,
+      "params": {}
+    },
+    {
+      "name": "BucklingPlacement",
+      "enabled": true,
+      "mode": "HARD",
+      "weight": 1,
+      "params": {}
+    },
+    {
+      "name": "LateralBending",
+      "enabled": true,
+      "mode": "HARD",
+      "weight": 1,
+      "params": {}
+    }
+  ],
+  "solve": {
+    "deterministic": false,
+    "num_search_workers": 8,
+    "random_seed": 1,
+    "mode": "single_best",
+    "slice_time_s": 1.0
+  },
+  "artifacts": {
+    "render": true,
+    "output_dir": "artifacts/ui_runs/20260118_172908_9836e304",
+    "base_name": "solution",
+    "include_all_solutions": true,
+    "include_json": true,
+    "symmetry_line": true
+  }
+}

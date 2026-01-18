@@ -80,3 +80,89 @@ Image legend:
 - `0`: red
 - `DROP`: blank/white
 - Symmetry line marks the laminate mid-plane when enabled.
+
+## Desktop UI (PySide6)
+
+### Run the UI (Development)
+
+```bash
+python -m sst.ui_main
+```
+
+Requirements:
+- PySide6: `pip install PySide6`
+- All other dependencies from `requirements.txt`
+
+### UI Features
+
+The Desktop UI provides a comprehensive interface for composite laminate optimization:
+
+**Left Sidebar:**
+- **Rule Set Panel**: Configure optimization rules (Symmetry, Balance, Disorientation, etc.)
+  - Preset configurations (Default TUSAŞ, Minimal, Strict)
+  - Enable/disable rules, set Hard/Soft mode, adjust weights
+  - Configure rule-specific parameters
+- **Basic Mode Panel**: Define panel specifications
+  - Set number of panels
+  - Configure ply counts per angle (0°, 90°, +45°, -45°)
+  - Live validation for panel order, symmetry parity, and balance
+- **Solve Mode Panel**: Choose solving strategy
+  - Single Best: Find one optimal solution
+  - Timed: Run multiple attempts within time budget
+  - N-Best: Find top N unique solutions
+  - Engine settings (workers, seed, deterministic mode)
+
+**Right Panel:**
+- **Preview**: Large solution visualization with zoom controls
+- **Thumbnails**: Quick access to all found solutions
+- **Details**: Solution metadata, metrics, and rule compliance
+- **Export**: Save results as JSON or PNG, open artifacts folder
+
+**Bottom Panel:**
+- **Log/Messages**: Real-time solve progress and status updates
+
+### How IPC Works
+
+The UI communicates with the solver via a subprocess using JSON-lines protocol over stdin/stdout.
+
+**Message Types:**
+
+1. **UI → Worker:**
+   ```json
+   {"type": "JOB", "job_id": "abc123", "payload": {...}}
+   {"type": "STOP", "job_id": "abc123"}
+   ```
+
+2. **Worker → UI:**
+   ```json
+   {"type": "ACK", "job_id": "abc123"}
+   {"type": "PROGRESS", "job_id": "abc123", "payload": {"stage": "solving", "msg": "...", "elapsed_s": 1.5}}
+   {"type": "SOLUTION", "job_id": "abc123", "rank": 1, "payload": {"summary": {...}, "grid": [...]}}
+   {"type": "DONE", "job_id": "abc123", "payload": {"status": "OK", "solution_count": 3}}
+   {"type": "ERROR", "job_id": "abc123", "error_code": "...", "message": "..."}
+   ```
+
+### Artifact Output Locations
+
+When a solve completes, artifacts are written to:
+
+```
+artifacts/ui_runs/<timestamp>_<job_id>/
+├── request.json          # The solve request
+├── solution.json         # Full response with all solutions
+├── solution_1.png        # First solution image
+├── solution_2.png        # Second solution image (if multiple)
+└── ...
+```
+
+### Internationalization (i18n)
+
+The UI uses Qt's translation mechanism. Translation files are in `i18n/`:
+- `sst_en_US.ts` - English (US) template
+
+To add a new language:
+1. Copy `sst_en_US.ts` to `sst_<locale>.ts`
+2. Translate strings using Qt Linguist
+3. Compile with `lrelease` to generate `.qm` files
+
+Currently shipping English-only.

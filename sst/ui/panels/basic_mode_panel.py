@@ -1,0 +1,475 @@
+"""
+Basic Mode panel for panel configuration.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from PySide6.QtCore import Signal, Qt
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+
+class ConfigurePanelsDialog(QDialog):
+    """Dialog for configuring panel specifications."""
+
+    def __init__(self, panels: List[Dict[str, Any]], parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._panels = [dict(p) for p in panels]  # Deep copy
+        self._setup_ui()
+        self._load_panels()
+
+    def _setup_ui(self) -> None:
+        """Set up the UI."""
+        self.setWindowTitle(self.tr("Configure Panels"))
+        self.setMinimumSize(600, 400)
+
+        layout = QVBoxLayout(self)
+
+        # Instructions
+        instructions = QLabel(self.tr(
+            "Configure the ply counts for each panel. The sum of all counts determines "
+            "the panel thickness. Panels must be ordered from thickest to thinnest."
+        ))
+        instructions.setWordWrap(True)
+        instructions.setStyleSheet("color: #666; margin-bottom: 8px;")
+        layout.addWidget(instructions)
+
+        # Table
+        self._table = QTableWidget()
+        self._table.setColumnCount(6)
+        self._table.setHorizontalHeaderLabels([
+            self.tr("Panel"),
+            self.tr("0\u00b0"),
+            self.tr("90\u00b0"),
+            self.tr("+45\u00b0"),
+            self.tr("-45\u00b0"),
+            self.tr("Total"),
+        ])
+        self._table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self._table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        self._table.setColumnWidth(0, 60)
+        self._table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
+        self._table.setColumnWidth(5, 60)
+        self._table.cellChanged.connect(self._on_cell_changed)
+        layout.addWidget(self._table)
+
+        # Validation summary
+        self._validation_label = QLabel()
+        self._validation_label.setStyleSheet("color: #666; font-size: 11px;")
+        layout.addWidget(self._validation_label)
+
+        # Buttons
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self._on_accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def _load_panels(self) -> None:
+        """Load panels into the table."""
+        self._table.blockSignals(True)
+        self._table.setRowCount(len(self._panels))
+
+        for row, panel in enumerate(self._panels):
+            # Panel name (read-only)
+            name_item = QTableWidgetItem(panel.get("name", f"P{row + 1}"))
+            name_item.setFlags(name_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            self._table.setItem(row, 0, name_item)
+
+            # Count columns
+            for col, field in enumerate(["count0", "count90", "count45", "countm45"]):
+                item = QTableWidgetItem(str(panel.get(field, 0)))
+                self._table.setItem(row, col + 1, item)
+
+            # Total (read-only)
+            total = self._calculate_total(panel)
+            total_item = QTableWidgetItem(str(total))
+            total_item.setFlags(total_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            total_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._table.setItem(row, 5, total_item)
+
+        self._table.blockSignals(False)
+        self._validate()
+
+    def _calculate_total(self, panel: Dict[str, Any]) -> int:
+        """Calculate total thickness for a panel."""
+        return (
+            panel.get("count0", 0) +
+            panel.get("count90", 0) +
+            panel.get("count45", 0) +
+            panel.get("countm45", 0)
+        )
+
+    def _on_cell_changed(self, row: int, col: int) -> None:
+        """Handle cell value change."""
+        if col < 1 or col > 4:
+            return
+
+        # Get the new value
+        item = self._table.item(row, col)
+        try:
+            value = int(item.text())
+            if value < 0:
+                value = 0
+                item.setText("0")
+        except ValueError:
+            value = 0
+            item.setText("0")
+
+        # Update the panel
+        field = ["count0", "count90", "count45", "countm45"][col - 1]
+        self._panels[row][field] = value
+
+        # Update total
+        total = self._calculate_total(self._panels[row])
+        total_item = self._table.item(row, 5)
+        if total_item:
+            total_item.setText(str(total))
+
+        self._validate()
+
+    def _validate(self) -> List[str]:
+        """Validate the panel configuration."""
+        errors = []
+
+        # Check for empty panels
+        for i, panel in enumerate(self._panels):
+            total = self._calculate_total(panel)
+            if total == 0:
+                errors.append(f"Panel {i + 1} has zero thickness")
+
+        # Check panel order (thickest to thinnest)
+        for i in range(len(self._panels) - 1):
+            t_left = self._calculate_total(self._panels[i])
+            t_right = self._calculate_total(self._panels[i + 1])
+            if t_left < t_right:
+                errors.append(f"Panel {i + 1} ({t_left}) is thinner than panel {i + 2} ({t_right})")
+
+        # Update validation label
+        if errors:
+            self._validation_label.setText("\u26a0 " + "; ".join(errors))
+            self._validation_label.setStyleSheet("color: #dc3545; font-size: 11px;")
+        else:
+            self._validation_label.setText("\u2713 Panel configuration is valid")
+            self._validation_label.setStyleSheet("color: #28a745; font-size: 11px;")
+
+        return errors
+
+    def _on_accept(self) -> None:
+        """Handle accept button."""
+        errors = self._validate()
+        if errors:
+            result = QMessageBox.warning(
+                self,
+                self.tr("Validation Warning"),
+                self.tr("The panel configuration has issues:\n\n") + "\n".join(errors) +
+                self.tr("\n\nDo you want to save anyway?"),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if result != QMessageBox.StandardButton.Yes:
+                return
+
+        self.accept()
+
+    def get_panels(self) -> List[Dict[str, Any]]:
+        """Get the configured panels."""
+        return self._panels
+
+
+class BasicModePanel(QGroupBox):
+    """Panel for Basic Mode configuration."""
+
+    panels_changed = Signal()
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._panels: List[Dict[str, Any]] = []
+        self._setup_ui()
+        self._set_default_panels(3)
+
+    def _setup_ui(self) -> None:
+        """Set up the UI."""
+        self.setTitle(self.tr("Basic Mode Inputs"))
+
+        layout = QVBoxLayout(self)
+        layout.setSpacing(8)
+
+        # Panel count
+        count_layout = QHBoxLayout()
+        count_label = QLabel(self.tr("Number of Panels:"))
+        count_layout.addWidget(count_label)
+
+        self._panel_count_spin = QSpinBox()
+        self._panel_count_spin.setRange(1, 20)
+        self._panel_count_spin.setValue(3)
+        self._panel_count_spin.valueChanged.connect(self._on_panel_count_changed)
+        count_layout.addWidget(self._panel_count_spin)
+
+        count_layout.addStretch()
+        layout.addLayout(count_layout)
+
+        # Configure button
+        self._configure_button = QPushButton(self.tr("Configure Panels..."))
+        self._configure_button.clicked.connect(self._on_configure_clicked)
+        layout.addWidget(self._configure_button)
+
+        # Summary label
+        self._summary_label = QLabel()
+        self._summary_label.setWordWrap(True)
+        self._summary_label.setStyleSheet("font-size: 11px; color: #666; background-color: #f8f9fa; padding: 8px; border-radius: 4px;")
+        layout.addWidget(self._summary_label)
+
+        # Validation indicators
+        self._validation_frame = QGroupBox(self.tr("Validation"))
+        validation_layout = QFormLayout(self._validation_frame)
+        validation_layout.setContentsMargins(8, 8, 8, 8)
+
+        self._order_indicator = QLabel()
+        validation_layout.addRow(self.tr("Panel Order:"), self._order_indicator)
+
+        self._symmetry_indicator = QLabel()
+        validation_layout.addRow(self.tr("Symmetry Parity:"), self._symmetry_indicator)
+
+        self._balance_indicator = QLabel()
+        validation_layout.addRow(self.tr("Balance:"), self._balance_indicator)
+
+        layout.addWidget(self._validation_frame)
+
+        self._update_summary()
+        self._update_validation()
+
+    def _set_default_panels(self, count: int) -> None:
+        """Set up default panels."""
+        self._panels = []
+        base_thickness = 72
+        for i in range(count):
+            # Decrease thickness for each panel
+            thickness = base_thickness - (i * 8)
+            if thickness < 4:
+                thickness = 4
+
+            # Distribute among angles (example)
+            count90 = thickness // 2
+            count0 = thickness // 6
+            remaining = thickness - count90 - count0
+            count45 = remaining // 2
+            countm45 = remaining - count45
+
+            self._panels.append({
+                "name": f"P{i + 1}",
+                "count0": count0,
+                "count90": count90,
+                "count45": count45,
+                "countm45": countm45,
+            })
+
+        self._update_summary()
+        self._update_validation()
+        self.panels_changed.emit()
+
+    def _on_panel_count_changed(self, count: int) -> None:
+        """Handle panel count change."""
+        current_count = len(self._panels)
+
+        if count > current_count:
+            # Add panels
+            for i in range(current_count, count):
+                # Get thickness from previous panel if available
+                if i > 0:
+                    prev_thickness = sum([
+                        self._panels[i - 1].get("count0", 0),
+                        self._panels[i - 1].get("count90", 0),
+                        self._panels[i - 1].get("count45", 0),
+                        self._panels[i - 1].get("countm45", 0),
+                    ])
+                    # Slightly thinner than previous
+                    new_thickness = max(4, prev_thickness - 8)
+                else:
+                    new_thickness = 40
+
+                count90 = new_thickness // 2
+                count0 = new_thickness // 6
+                remaining = new_thickness - count90 - count0
+                count45 = remaining // 2
+                countm45 = remaining - count45
+
+                self._panels.append({
+                    "name": f"P{i + 1}",
+                    "count0": count0,
+                    "count90": count90,
+                    "count45": count45,
+                    "countm45": countm45,
+                })
+        elif count < current_count:
+            # Remove panels
+            self._panels = self._panels[:count]
+
+        self._update_summary()
+        self._update_validation()
+        self.panels_changed.emit()
+
+    def _on_configure_clicked(self) -> None:
+        """Handle configure button click."""
+        dialog = ConfigurePanelsDialog(self._panels, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._panels = dialog.get_panels()
+            self._panel_count_spin.blockSignals(True)
+            self._panel_count_spin.setValue(len(self._panels))
+            self._panel_count_spin.blockSignals(False)
+            self._update_summary()
+            self._update_validation()
+            self.panels_changed.emit()
+
+    def _update_summary(self) -> None:
+        """Update the summary display."""
+        if not self._panels:
+            self._summary_label.setText(self.tr("No panels configured"))
+            return
+
+        lines = []
+        for panel in self._panels:
+            total = sum([
+                panel.get("count0", 0),
+                panel.get("count90", 0),
+                panel.get("count45", 0),
+                panel.get("countm45", 0),
+            ])
+            lines.append(
+                f"{panel['name']}: T={total} "
+                f"(0:{panel.get('count0', 0)} 90:{panel.get('count90', 0)} "
+                f"+45:{panel.get('count45', 0)} -45:{panel.get('countm45', 0)})"
+            )
+
+        self._summary_label.setText("\n".join(lines))
+
+    def _update_validation(self) -> None:
+        """Update validation indicators."""
+        # Panel order check
+        order_ok = True
+        for i in range(len(self._panels) - 1):
+            t_left = sum([
+                self._panels[i].get("count0", 0),
+                self._panels[i].get("count90", 0),
+                self._panels[i].get("count45", 0),
+                self._panels[i].get("countm45", 0),
+            ])
+            t_right = sum([
+                self._panels[i + 1].get("count0", 0),
+                self._panels[i + 1].get("count90", 0),
+                self._panels[i + 1].get("count45", 0),
+                self._panels[i + 1].get("countm45", 0),
+            ])
+            if t_left < t_right:
+                order_ok = False
+                break
+
+        self._set_indicator(self._order_indicator, order_ok)
+
+        # Symmetry parity check
+        symmetry_ok = True
+        if self._panels:
+            max_thickness = max(
+                sum([p.get("count0", 0), p.get("count90", 0), p.get("count45", 0), p.get("countm45", 0)])
+                for p in self._panels
+            )
+            for panel in self._panels:
+                t = sum([
+                    panel.get("count0", 0),
+                    panel.get("count90", 0),
+                    panel.get("count45", 0),
+                    panel.get("countm45", 0),
+                ])
+                if max_thickness % 2 == 0:
+                    # Even max: all must be even
+                    if t % 2 != 0:
+                        symmetry_ok = False
+                        break
+                    if (panel.get("count45", 0) % 2 != 0 or
+                            panel.get("countm45", 0) % 2 != 0):
+                        symmetry_ok = False
+                        break
+                else:
+                    # Odd max: +45/-45 must be even
+                    if (panel.get("count45", 0) % 2 != 0 or
+                            panel.get("countm45", 0) % 2 != 0):
+                        symmetry_ok = False
+                        break
+
+        self._set_indicator(self._symmetry_indicator, symmetry_ok)
+
+        # Balance check
+        balance_ok = True
+        for panel in self._panels:
+            if panel.get("count45", 0) != panel.get("countm45", 0):
+                balance_ok = False
+                break
+
+        self._set_indicator(self._balance_indicator, balance_ok)
+
+    def _set_indicator(self, label: QLabel, ok: bool) -> None:
+        """Set an indicator label."""
+        if ok:
+            label.setText("\u2713 OK")
+            label.setStyleSheet("color: #28a745; font-weight: bold;")
+        else:
+            label.setText("\u2717 Error")
+            label.setStyleSheet("color: #dc3545; font-weight: bold;")
+
+    def get_panels(self) -> List[Dict[str, Any]]:
+        """Get the panel configurations."""
+        return self._panels
+
+    def validate(self) -> Dict[str, Any]:
+        """Validate the panel configuration."""
+        errors = []
+
+        if not self._panels:
+            errors.append("No panels configured")
+
+        # Check for zero thickness
+        for i, panel in enumerate(self._panels):
+            total = sum([
+                panel.get("count0", 0),
+                panel.get("count90", 0),
+                panel.get("count45", 0),
+                panel.get("countm45", 0),
+            ])
+            if total == 0:
+                errors.append(f"Panel {i + 1} has zero thickness")
+
+        # Check panel order
+        for i in range(len(self._panels) - 1):
+            t_left = sum([
+                self._panels[i].get("count0", 0),
+                self._panels[i].get("count90", 0),
+                self._panels[i].get("count45", 0),
+                self._panels[i].get("countm45", 0),
+            ])
+            t_right = sum([
+                self._panels[i + 1].get("count0", 0),
+                self._panels[i + 1].get("count90", 0),
+                self._panels[i + 1].get("count45", 0),
+                self._panels[i + 1].get("countm45", 0),
+            ])
+            if t_left < t_right:
+                errors.append(
+                    f"Panel order invalid: P{i + 1} (T={t_left}) is thinner than P{i + 2} (T={t_right})"
+                )
+
+        return {"valid": len(errors) == 0, "errors": errors}

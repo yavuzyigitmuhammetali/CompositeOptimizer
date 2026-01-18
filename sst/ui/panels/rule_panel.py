@@ -1,0 +1,579 @@
+"""
+Rule Set configuration panel.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from PySide6.QtCore import Signal, Qt
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFormLayout,
+    QFrame,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QScrollArea,
+    QSlider,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+
+# Rule definitions with their properties
+# This maps to the backend's _RULES_REGISTRY
+RULE_DEFINITIONS = [
+    {
+        "name": "Symmetry",
+        "description": "Enforce laminate symmetry about mid-plane",
+        "supports_soft": True,
+        "supports_hard": True,
+        "default_mode": "HARD",
+        "default_weight": 1,
+        "default_enabled": True,
+        "params": [],
+    },
+    {
+        "name": "Balance",
+        "description": "Ensure equal +45/-45 ply counts per panel",
+        "supports_soft": True,
+        "supports_hard": True,
+        "default_mode": "SOFT",
+        "default_weight": 50,
+        "default_enabled": True,
+        "params": [],
+    },
+    {
+        "name": "GeneralDisorientation",
+        "description": "Limit angle change between adjacent plies",
+        "supports_soft": True,
+        "supports_hard": True,
+        "default_mode": "SOFT",
+        "default_weight": 200,
+        "default_enabled": True,
+        "params": [
+            {
+                "name": "max_delta_deg",
+                "label": "Max Delta (deg)",
+                "type": "int",
+                "default": 45,
+                "min": 0,
+                "max": 90,
+            },
+        ],
+    },
+    {
+        "name": "ExternalPlies",
+        "description": "Control surface ply angle requirements",
+        "supports_soft": True,
+        "supports_hard": True,
+        "default_mode": "SOFT",
+        "default_weight": 40,
+        "default_enabled": True,
+        "params": [
+            {
+                "name": "n_surface_plies",
+                "label": "Surface Plies",
+                "type": "int",
+                "default": 2,
+                "min": 1,
+                "max": 4,
+            },
+            {
+                "name": "both_surfaces",
+                "label": "Both Surfaces",
+                "type": "bool",
+                "default": True,
+            },
+            {
+                "name": "require_no_drop",
+                "label": "No Drop at Surface",
+                "type": "bool",
+                "default": True,
+            },
+        ],
+    },
+    {
+        "name": "MaxGrouping",
+        "description": "Limit consecutive same-angle plies",
+        "supports_soft": False,
+        "supports_hard": True,
+        "default_mode": "HARD",
+        "default_weight": 1,
+        "default_enabled": True,
+        "params": [
+            {
+                "name": "max_group",
+                "label": "Max Group Size",
+                "type": "int",
+                "default": 3,
+                "min": 1,
+                "max": 10,
+            },
+        ],
+    },
+    {
+        "name": "SameAngleAdjacency",
+        "description": "Penalize adjacent same-angle plies",
+        "supports_soft": True,
+        "supports_hard": False,
+        "default_mode": "SOFT",
+        "default_weight": 10,
+        "default_enabled": False,
+        "params": [],
+    },
+    {
+        "name": "InterlaminarShear",
+        "description": "Minimize interlaminar shear stress",
+        "supports_soft": True,
+        "supports_hard": False,
+        "default_mode": "SOFT",
+        "default_weight": 5,
+        "default_enabled": False,
+        "params": [],
+    },
+    {
+        "name": "Coupling",
+        "description": "Minimize coupling coefficients",
+        "supports_soft": True,
+        "supports_hard": False,
+        "default_mode": "SOFT",
+        "default_weight": 5,
+        "default_enabled": False,
+        "params": [],
+    },
+    {
+        "name": "RegularDistribution",
+        "description": "Promote uniform angle distribution",
+        "supports_soft": True,
+        "supports_hard": False,
+        "default_mode": "SOFT",
+        "default_weight": 5,
+        "default_enabled": False,
+        "params": [],
+    },
+    {
+        "name": "DropOffUniform",
+        "description": "Uniform drop-off distribution",
+        "supports_soft": False,
+        "supports_hard": True,
+        "default_mode": "HARD",
+        "default_weight": 1,
+        "default_enabled": False,
+        "params": [],
+    },
+    {
+        "name": "DropOffPackage",
+        "description": "Drop-off packaging constraints",
+        "supports_soft": False,
+        "supports_hard": True,
+        "default_mode": "HARD",
+        "default_weight": 1,
+        "default_enabled": False,
+        "params": [],
+    },
+    {
+        "name": "DropOffSymmetry",
+        "description": "Symmetric drop-off placement",
+        "supports_soft": False,
+        "supports_hard": True,
+        "default_mode": "HARD",
+        "default_weight": 1,
+        "default_enabled": False,
+        "params": [],
+    },
+    {
+        "name": "DropOffPairing",
+        "description": "Drop-off pairing constraints",
+        "supports_soft": False,
+        "supports_hard": True,
+        "default_mode": "HARD",
+        "default_weight": 1,
+        "default_enabled": False,
+        "params": [],
+    },
+    {
+        "name": "BucklingPlacement",
+        "description": "Buckling-aware ply placement",
+        "supports_soft": False,
+        "supports_hard": True,
+        "default_mode": "HARD",
+        "default_weight": 1,
+        "default_enabled": False,
+        "params": [],
+    },
+    {
+        "name": "LateralBending",
+        "description": "Lateral bending constraints",
+        "supports_soft": False,
+        "supports_hard": True,
+        "default_mode": "HARD",
+        "default_weight": 1,
+        "default_enabled": False,
+        "params": [],
+    },
+    {
+        "name": "OrientationPercentage",
+        "description": "Orientation percentage requirements",
+        "supports_soft": True,
+        "supports_hard": False,
+        "default_mode": "SOFT",
+        "default_weight": 5,
+        "default_enabled": False,
+        "params": [],
+    },
+]
+
+# Preset configurations
+PRESETS = {
+    "Default (TUSAŞ)": {
+        "Symmetry": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
+        "Balance": {"enabled": True, "mode": "SOFT", "weight": 50, "params": {}},
+        "GeneralDisorientation": {"enabled": True, "mode": "SOFT", "weight": 200, "params": {"max_delta_deg": 45}},
+        "ExternalPlies": {"enabled": True, "mode": "SOFT", "weight": 40, "params": {"n_surface_plies": 2, "both_surfaces": True, "require_no_drop": True}},
+        "MaxGrouping": {"enabled": True, "mode": "HARD", "weight": 1, "params": {"max_group": 3}},
+    },
+    "Minimal": {
+        "Symmetry": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
+        "Balance": {"enabled": True, "mode": "SOFT", "weight": 50, "params": {}},
+    },
+    "Strict": {
+        "Symmetry": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
+        "Balance": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
+        "GeneralDisorientation": {"enabled": True, "mode": "SOFT", "weight": 200, "params": {"max_delta_deg": 45}},
+        "ExternalPlies": {"enabled": True, "mode": "SOFT", "weight": 40, "params": {"n_surface_plies": 2, "both_surfaces": True, "require_no_drop": True}},
+        "MaxGrouping": {"enabled": True, "mode": "HARD", "weight": 1, "params": {"max_group": 3}},
+        "DropOffUniform": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
+        "DropOffSymmetry": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
+    },
+}
+
+
+class RuleWidget(QFrame):
+    """Widget for configuring a single rule."""
+
+    changed = Signal()
+
+    def __init__(self, rule_def: Dict[str, Any], parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._rule_def = rule_def
+        self._param_widgets: Dict[str, QWidget] = {}
+        self._setup_ui()
+
+    def _setup_ui(self) -> None:
+        """Set up the UI."""
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.setStyleSheet("QFrame { border: 1px solid #ddd; border-radius: 4px; padding: 4px; }")
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 6, 8, 6)
+        layout.setSpacing(4)
+
+        # Header row: checkbox + name + mode
+        header_layout = QHBoxLayout()
+        header_layout.setSpacing(8)
+
+        self._enabled_checkbox = QCheckBox(self._rule_def["name"])
+        self._enabled_checkbox.setChecked(self._rule_def["default_enabled"])
+        self._enabled_checkbox.setToolTip(self._rule_def["description"])
+        self._enabled_checkbox.stateChanged.connect(self._on_enabled_changed)
+        header_layout.addWidget(self._enabled_checkbox)
+
+        header_layout.addStretch()
+
+        # Mode selector
+        if self._rule_def["supports_hard"] and self._rule_def["supports_soft"]:
+            self._mode_combo = QComboBox()
+            self._mode_combo.addItem("Hard", "HARD")
+            self._mode_combo.addItem("Soft", "SOFT")
+            if self._rule_def["default_mode"] == "SOFT":
+                self._mode_combo.setCurrentIndex(1)
+            self._mode_combo.setFixedWidth(70)
+            self._mode_combo.currentIndexChanged.connect(self._on_mode_changed)
+            header_layout.addWidget(self._mode_combo)
+        elif self._rule_def["supports_hard"]:
+            self._mode_combo = None
+            mode_label = QLabel("Hard")
+            mode_label.setStyleSheet("color: #666; font-size: 11px;")
+            header_layout.addWidget(mode_label)
+        else:
+            self._mode_combo = None
+            mode_label = QLabel("Soft")
+            mode_label.setStyleSheet("color: #666; font-size: 11px;")
+            header_layout.addWidget(mode_label)
+
+        layout.addLayout(header_layout)
+
+        # Weight row (for soft rules)
+        if self._rule_def["supports_soft"]:
+            weight_layout = QHBoxLayout()
+            weight_layout.setContentsMargins(20, 0, 0, 0)
+
+            weight_label = QLabel(self.tr("Weight:"))
+            weight_label.setStyleSheet("font-size: 11px; color: #666;")
+            weight_layout.addWidget(weight_label)
+
+            self._weight_slider = QSlider(Qt.Orientation.Horizontal)
+            self._weight_slider.setRange(1, 500)
+            self._weight_slider.setValue(self._rule_def["default_weight"])
+            self._weight_slider.setFixedWidth(100)
+            self._weight_slider.valueChanged.connect(self._on_weight_changed)
+            weight_layout.addWidget(self._weight_slider)
+
+            self._weight_spin = QSpinBox()
+            self._weight_spin.setRange(1, 500)
+            self._weight_spin.setValue(self._rule_def["default_weight"])
+            self._weight_spin.setFixedWidth(60)
+            self._weight_spin.valueChanged.connect(self._on_weight_spin_changed)
+            weight_layout.addWidget(self._weight_spin)
+
+            weight_layout.addStretch()
+
+            self._weight_widget = QWidget()
+            self._weight_widget.setLayout(weight_layout)
+            layout.addWidget(self._weight_widget)
+            self._update_weight_visibility()
+        else:
+            self._weight_slider = None
+            self._weight_spin = None
+            self._weight_widget = None
+
+        # Parameters
+        if self._rule_def["params"]:
+            params_layout = QFormLayout()
+            params_layout.setContentsMargins(20, 4, 0, 0)
+
+            for param in self._rule_def["params"]:
+                widget = self._create_param_widget(param)
+                if widget:
+                    label = QLabel(param["label"] + ":")
+                    label.setStyleSheet("font-size: 11px; color: #666;")
+                    params_layout.addRow(label, widget)
+                    self._param_widgets[param["name"]] = widget
+
+            layout.addLayout(params_layout)
+
+        self._update_enabled_state()
+
+    def _create_param_widget(self, param: Dict[str, Any]) -> Optional[QWidget]:
+        """Create widget for a parameter."""
+        param_type = param["type"]
+
+        if param_type == "int":
+            widget = QSpinBox()
+            widget.setRange(param.get("min", 0), param.get("max", 100))
+            widget.setValue(param.get("default", 0))
+            widget.setFixedWidth(60)
+            widget.valueChanged.connect(lambda: self.changed.emit())
+            return widget
+        elif param_type == "bool":
+            widget = QCheckBox()
+            widget.setChecked(param.get("default", False))
+            widget.stateChanged.connect(lambda: self.changed.emit())
+            return widget
+        elif param_type == "float":
+            widget = QSpinBox()  # Simplified: use int spinbox for now
+            widget.setRange(int(param.get("min", 0)), int(param.get("max", 100)))
+            widget.setValue(int(param.get("default", 0)))
+            widget.setFixedWidth(60)
+            widget.valueChanged.connect(lambda: self.changed.emit())
+            return widget
+
+        return None
+
+    def _on_enabled_changed(self, state: int) -> None:
+        """Handle enabled checkbox change."""
+        self._update_enabled_state()
+        self.changed.emit()
+
+    def _on_mode_changed(self, index: int) -> None:
+        """Handle mode change."""
+        self._update_weight_visibility()
+        self.changed.emit()
+
+    def _on_weight_changed(self, value: int) -> None:
+        """Handle weight slider change."""
+        self._weight_spin.blockSignals(True)
+        self._weight_spin.setValue(value)
+        self._weight_spin.blockSignals(False)
+        self.changed.emit()
+
+    def _on_weight_spin_changed(self, value: int) -> None:
+        """Handle weight spin box change."""
+        self._weight_slider.blockSignals(True)
+        self._weight_slider.setValue(value)
+        self._weight_slider.blockSignals(False)
+        self.changed.emit()
+
+    def _update_enabled_state(self) -> None:
+        """Update widget enabled states based on enabled checkbox."""
+        enabled = self._enabled_checkbox.isChecked()
+        if self._mode_combo:
+            self._mode_combo.setEnabled(enabled)
+        if self._weight_widget:
+            self._weight_widget.setEnabled(enabled)
+        for widget in self._param_widgets.values():
+            widget.setEnabled(enabled)
+
+    def _update_weight_visibility(self) -> None:
+        """Update weight widget visibility based on mode."""
+        if self._weight_widget is None:
+            return
+
+        if self._mode_combo:
+            mode = self._mode_combo.currentData()
+            self._weight_widget.setVisible(mode == "SOFT")
+        else:
+            # For soft-only rules, always show weight
+            self._weight_widget.setVisible(self._rule_def["supports_soft"])
+
+    def get_config(self) -> Dict[str, Any]:
+        """Get the rule configuration."""
+        config = {
+            "name": self._rule_def["name"],
+            "enabled": self._enabled_checkbox.isChecked(),
+            "mode": "HARD",
+            "weight": 1,
+            "params": {},
+        }
+
+        # Mode
+        if self._mode_combo:
+            config["mode"] = self._mode_combo.currentData()
+        elif self._rule_def["supports_hard"]:
+            config["mode"] = "HARD"
+        else:
+            config["mode"] = "SOFT"
+
+        # Weight
+        if self._weight_spin:
+            config["weight"] = self._weight_spin.value()
+
+        # Parameters
+        for param in self._rule_def["params"]:
+            widget = self._param_widgets.get(param["name"])
+            if widget:
+                if isinstance(widget, QSpinBox):
+                    config["params"][param["name"]] = widget.value()
+                elif isinstance(widget, QCheckBox):
+                    config["params"][param["name"]] = widget.isChecked()
+
+        return config
+
+    def set_config(self, config: Dict[str, Any]) -> None:
+        """Set the rule configuration."""
+        self._enabled_checkbox.setChecked(config.get("enabled", self._rule_def["default_enabled"]))
+
+        if self._mode_combo:
+            mode = config.get("mode", self._rule_def["default_mode"])
+            index = 0 if mode == "HARD" else 1
+            self._mode_combo.setCurrentIndex(index)
+
+        if self._weight_spin:
+            weight = config.get("weight", self._rule_def["default_weight"])
+            self._weight_spin.setValue(weight)
+            self._weight_slider.setValue(weight)
+
+        params = config.get("params", {})
+        for param in self._rule_def["params"]:
+            widget = self._param_widgets.get(param["name"])
+            if widget and param["name"] in params:
+                if isinstance(widget, QSpinBox):
+                    widget.setValue(params[param["name"]])
+                elif isinstance(widget, QCheckBox):
+                    widget.setChecked(params[param["name"]])
+
+        self._update_enabled_state()
+        self._update_weight_visibility()
+
+
+class RuleSetPanel(QGroupBox):
+    """Panel for configuring the rule set."""
+
+    changed = Signal()
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._rule_widgets: Dict[str, RuleWidget] = {}
+        self._setup_ui()
+
+    def _setup_ui(self) -> None:
+        """Set up the UI."""
+        self.setTitle(self.tr("Rule Set"))
+
+        layout = QVBoxLayout(self)
+        layout.setSpacing(8)
+
+        # Preset selector
+        preset_layout = QHBoxLayout()
+        preset_label = QLabel(self.tr("Preset:"))
+        preset_layout.addWidget(preset_label)
+
+        self._preset_combo = QComboBox()
+        for preset_name in PRESETS.keys():
+            self._preset_combo.addItem(preset_name)
+        self._preset_combo.setCurrentIndex(0)
+        self._preset_combo.currentIndexChanged.connect(self._on_preset_changed)
+        preset_layout.addWidget(self._preset_combo, 1)
+
+        layout.addLayout(preset_layout)
+
+        # Rules scroll area
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setMaximumHeight(400)
+
+        rules_widget = QWidget()
+        rules_layout = QVBoxLayout(rules_widget)
+        rules_layout.setContentsMargins(0, 0, 0, 0)
+        rules_layout.setSpacing(4)
+
+        for rule_def in RULE_DEFINITIONS:
+            widget = RuleWidget(rule_def)
+            widget.changed.connect(self._on_rule_changed)
+            rules_layout.addWidget(widget)
+            self._rule_widgets[rule_def["name"]] = widget
+
+        rules_layout.addStretch()
+        scroll.setWidget(rules_widget)
+        layout.addWidget(scroll)
+
+        # Apply default preset
+        self._apply_preset("Default (TUSAŞ)")
+
+    def _on_preset_changed(self, index: int) -> None:
+        """Handle preset selection change."""
+        preset_name = self._preset_combo.currentText()
+        self._apply_preset(preset_name)
+
+    def _apply_preset(self, preset_name: str) -> None:
+        """Apply a preset configuration."""
+        preset = PRESETS.get(preset_name, {})
+
+        # Reset all rules to disabled
+        for widget in self._rule_widgets.values():
+            widget.set_config({"enabled": False})
+
+        # Apply preset settings
+        for rule_name, config in preset.items():
+            widget = self._rule_widgets.get(rule_name)
+            if widget:
+                widget.set_config(config)
+
+        self.changed.emit()
+
+    def _on_rule_changed(self) -> None:
+        """Handle rule configuration change."""
+        self.changed.emit()
+
+    def get_rules_config(self) -> List[Dict[str, Any]]:
+        """Get the rules configuration."""
+        rules = []
+        for widget in self._rule_widgets.values():
+            config = widget.get_config()
+            if config["enabled"]:
+                rules.append(config)
+        return rules
