@@ -396,6 +396,7 @@ def _write_summary(
         "targets": scenario.targets,
         "status": result.status,
         "best_solution_status": best.status if best else None,
+        "best_grid": best.grid if best and best.grid else None,
         "objective_value": best.objective_value if best else None,
         "rule_report": best.rule_report if best else {},
         "notes": best.notes if best else {},
