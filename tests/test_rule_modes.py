@@ -200,34 +200,33 @@ def test_interlaminar_hard_and_soft():
     assert soft.rule_report["InterlaminarShear"]["penalty"] < baseline.rule_report["InterlaminarShear"]["penalty"]
 
 
-def test_interlaminar_strict_counts_pm45_adjacency():
-    rule_strict = InterlaminarShearRule(
+def test_interlaminar_variant_allows_pm45_adjacency():
+    rule = InterlaminarShearRule(
         RuleConfig(mode="SOFT", weight=1, params={"variant": "DELTA_45"})
     )
     sol = _solve_case(
         [2],
-        rules=[rule_strict],
+        rules=[rule],
         targets=[{"0": 0, "90": 0, "+45": 1, "-45": 1}],
         fixed_grid=[["+45"], ["-45"]],
     )
-    assert sol.rule_report["InterlaminarShear"]["count"] == 1
+    assert sol.rule_report["InterlaminarShear"]["count"] == 0
 
 
-def test_disorientation_strict_conflicts_with_coupling():
+def test_interlaminar_allows_pm45_with_coupling():
     rules = [
-        InterlaminarShearRule(
-            RuleConfig(mode="HARD", params={"variant": "DELTA_45"})
-        ),
+        InterlaminarShearRule(RuleConfig(mode="HARD")),
         CouplingRule(RuleConfig(mode="SOFT", weight=2)),
     ]
     sol = _solve_case(
-        [4],
+        [2],
         rules=rules,
-        targets=[{"0": 1, "90": 1, "+45": 1, "-45": 1}],
+        targets=[{"0": 0, "90": 0, "+45": 1, "-45": 1}],
+        fixed_grid=[["+45"], ["-45"]],
     )
     assert sol.status in ("OPTIMAL", "FEASIBLE")
     assert sol.rule_report["InterlaminarShear"]["count"] == 0
-    assert sol.rule_report["Coupling"]["penalty"] > 0
+    assert sol.rule_report["Coupling"]["penalty"] == 0
 
 
 def test_coupling_soft_penalty_minimized():

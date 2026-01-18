@@ -128,7 +128,7 @@ RULE_DEFINITIONS = [
         "name": "InterlaminarShear",
         "description": "Minimize interlaminar shear stress",
         "supports_soft": True,
-        "supports_hard": False,
+        "supports_hard": True,
         "default_mode": "SOFT",
         "default_weight": 5,
         "default_enabled": False,

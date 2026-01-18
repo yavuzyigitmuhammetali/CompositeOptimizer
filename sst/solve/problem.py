@@ -701,7 +701,6 @@ class SSTProblem:
                 rule,
                 (
                     CouplingRule,
-                    InterlaminarShearRule,
                     SameAngleAdjacencyRule,
                 ),
             ):
