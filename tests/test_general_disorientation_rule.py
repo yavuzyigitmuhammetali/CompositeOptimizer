@@ -1,6 +1,6 @@
 import pytest
 
-from sst_cp_sat import GeneralDisorientationRule, RuleConfig, SSTProblem
+from sst_cp_sat import CouplingRule, GeneralDisorientationRule, RuleConfig, SSTProblem
 
 
 pytestmark = pytest.mark.unit
@@ -85,3 +85,33 @@ def test_general_disorientation_soft_counts_violations_across_panels():
     )
     assert sol.status in ("OPTIMAL", "FEASIBLE")
     assert sol.rule_report["GeneralDisorientation"]["count"] == 2
+
+
+def test_general_disorientation_does_not_require_adjacency():
+    rule = GeneralDisorientationRule(
+        RuleConfig(mode="SOFT", weight=1, params={"max_delta_deg": 45})
+    )
+    coupling = CouplingRule(RuleConfig(mode="SOFT"))
+    problem = SSTProblem(
+        T=[1],
+        targets=[{"0": 1, "90": 0, "+45": 0, "-45": 0}],
+        rules=[rule],
+        num_search_workers=1,
+        random_seed=1,
+    )
+    assert problem._needs_adjacency([rule]) is False
+    assert problem._needs_adjacency([coupling]) is True
+
+
+def test_general_disorientation_soft_allows_bad_pair():
+    rule = GeneralDisorientationRule(
+        RuleConfig(mode="SOFT", weight=1, params={"max_delta_deg": 45})
+    )
+    sol = _solve_case(
+        [2],
+        rules=[rule],
+        targets=[{"0": 1, "90": 1, "+45": 0, "-45": 0}],
+        fixed_grid=None,
+    )
+    assert sol.status in ("OPTIMAL", "FEASIBLE")
+    assert sol.rule_report["GeneralDisorientation"]["count"] > 0

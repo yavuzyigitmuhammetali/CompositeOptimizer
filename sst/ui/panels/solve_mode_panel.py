@@ -84,6 +84,13 @@ class SolveModePanel(QGroupBox):
         self._single_time_limit.setSuffix(" s")
         single_layout.addRow(self.tr("Time Limit:"), self._single_time_limit)
 
+        self._single_slice = QDoubleSpinBox()
+        self._single_slice.setRange(0.1, 60)
+        self._single_slice.setDecimals(1)
+        self._single_slice.setValue(1.0)
+        self._single_slice.setSuffix(" s")
+        single_layout.addRow(self.tr("Slice Time:"), self._single_slice)
+
         self._params_stack.addWidget(single_widget)
 
         # Timed params
@@ -139,6 +146,13 @@ class SolveModePanel(QGroupBox):
         self._nbest_per_attempt.setValue(5)
         self._nbest_per_attempt.setSuffix(" s")
         nbest_layout.addRow(self.tr("Per-Attempt Cut:"), self._nbest_per_attempt)
+
+        self._nbest_slice = QDoubleSpinBox()
+        self._nbest_slice.setRange(0.1, 60)
+        self._nbest_slice.setDecimals(1)
+        self._nbest_slice.setValue(1.0)
+        self._nbest_slice.setSuffix(" s")
+        nbest_layout.addRow(self.tr("Slice Time:"), self._nbest_slice)
 
         self._nbest_patience = QSpinBox()
         self._nbest_patience.setRange(0, 100)
@@ -226,7 +240,7 @@ class SolveModePanel(QGroupBox):
             time_limit = self._single_time_limit.value()
             if time_limit > 0:
                 config["time_limit_s"] = time_limit
-            config["slice_time_s"] = 1.0
+            config["slice_time_s"] = self._single_slice.value()
         elif mode_id == 1:  # Timed
             config["mode"] = "timed"
             config["total_time_budget_s"] = self._timed_budget.value()
@@ -246,6 +260,6 @@ class SolveModePanel(QGroupBox):
             patience = self._nbest_patience.value()
             if patience > 0:
                 config["stall_patience"] = patience
-            config["slice_time_s"] = 1.0
+            config["slice_time_s"] = self._nbest_slice.value()
 
         return config

@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import List, Set, Tuple
 
 from sst.model.types import ANGLE_INDEX
-from sst.rules.base import Rule, _bool_and, _bool_or, _enforce_if, _normalize_angle_value
+from sst.rules.base import Rule, _bool_and, _enforce_if, _normalize_angle_value
 
 
 _ANGLE_DEGREES = {
@@ -27,6 +27,77 @@ def _disorientation_deg(a_deg: float, b_deg: float) -> float:
 
 class GeneralDisorientationRule(Rule):
     name = "GeneralDisorientation"
+
+    def _build_linear_violations(self, model, vars, data):
+        angle = vars["angle"]
+        active = vars["active"]
+        R = data["R"]
+        R_full = data.get("R_full", R)
+        row_map = data.get("row_map_full_to_model")
+        band_k = data.get("adjacency_band_k")
+        P = data["P"]
+        bad_pairs = self._bad_pairs()
+        if not bad_pairs:
+            return []
+        allowed_pairs = sorted(self._allowed_pairs())
+
+        def in_band(idx: int) -> bool:
+            if band_k is None:
+                return True
+            return idx < band_k or idx >= R_full - band_k
+
+        none_symbol = 4
+        violations = []
+        for p in range(P):
+            prev_angle = [
+                model.NewIntVar(0, none_symbol, f"disorient_prev_angle_{p}_{i}")
+                for i in range(R_full + 1)
+            ]
+            prev_inband = [
+                model.NewBoolVar(f"disorient_prev_inband_{p}_{i}")
+                for i in range(R_full + 1)
+            ]
+            model.Add(prev_angle[0] == none_symbol)
+            model.Add(prev_inband[0] == 0)
+            for i in range(R_full):
+                r_idx = row_map[i] if row_map else i
+                kept = active[r_idx][p]
+                angle_i = angle[r_idx]
+
+                prev_has = model.NewBoolVar(f"disorient_prev_has_{p}_{i}")
+                model.Add(prev_angle[i] != none_symbol).OnlyEnforceIf(prev_has)
+                model.Add(prev_angle[i] == none_symbol).OnlyEnforceIf(prev_has.Not())
+
+                if in_band(i):
+                    should_check = _bool_and(
+                        model,
+                        [prev_has, prev_inband[i], kept],
+                        f"disorient_should_{p}_{i}",
+                    )
+                else:
+                    should_check = model.NewBoolVar(f"disorient_should_{p}_{i}")
+                    model.Add(should_check == 0)
+
+                violation = model.NewBoolVar(f"disorient_violation_{p}_{i}")
+                model.Add(violation == 0).OnlyEnforceIf(should_check.Not())
+                model.AddAllowedAssignments(
+                    [prev_angle[i], angle_i], bad_pairs
+                ).OnlyEnforceIf([should_check, violation])
+                model.AddAllowedAssignments(
+                    [prev_angle[i], angle_i], allowed_pairs
+                ).OnlyEnforceIf([should_check, violation.Not()])
+                violations.append(violation)
+
+                model.Add(prev_angle[i + 1] == angle_i).OnlyEnforceIf(kept)
+                if in_band(i):
+                    model.Add(prev_inband[i + 1] == 1).OnlyEnforceIf(kept)
+                else:
+                    model.Add(prev_inband[i + 1] == 0).OnlyEnforceIf(kept)
+                model.Add(prev_angle[i + 1] == prev_angle[i]).OnlyEnforceIf(kept.Not())
+                model.Add(prev_inband[i + 1] == prev_inband[i]).OnlyEnforceIf(
+                    kept.Not()
+                )
+        return violations
 
     def _allowed_pairs(self) -> Set[Tuple[int, int]]:
         cached = getattr(self, "_allowed_pairs_cache", None)
@@ -116,155 +187,16 @@ class GeneralDisorientationRule(Rule):
         return bad_pairs
 
     def apply_hard(self, model, vars, data, assumption=None) -> None:
-        angle_is = vars["angle_is"]
-        active = vars["active"]
-        next_is_k = vars.get("next_is_k")
-        R = data["R"]
-        R_full = data.get("R_full", R)
-        row_map = data.get("row_map_full_to_model")
-        band_k = data.get("adjacency_band_k")
-        P = data["P"]
-        bad_pairs = self._bad_pairs()
-
-        if not bad_pairs:
+        violations = self._build_linear_violations(model, vars, data)
+        if not violations:
             return None
-
-        def in_band(idx: int) -> bool:
-            if band_k is None:
-                return True
-            return idx < band_k or idx >= R_full - band_k
-
-        for p in range(P):
-            if next_is_k is None:
-                for r in range(R - 1):
-                    pair_active = _bool_and(
-                        model,
-                        [active[r][p], active[r + 1][p]],
-                        f"disorient_pair_active_h_{p}_{r}",
-                    )
-                    bad_terms = []
-                    for a, b in bad_pairs:
-                        bad_terms.append(
-                            _bool_and(
-                                model,
-                                [angle_is[r][a], angle_is[r + 1][b]],
-                                f"disorient_bad_{p}_{r}_{a}_{b}",
-                            )
-                        )
-                    bad = _bool_or(model, bad_terms, f"disorient_bad_any_{p}_{r}")
-                    violation = _bool_and(
-                        model,
-                        [pair_active, bad],
-                        f"disorient_violation_{p}_{r}",
-                    )
-                    _enforce_if(model.Add(violation == 0), assumption)
-            else:
-                for r in range(R_full - 1):
-                    if not in_band(r):
-                        continue
-                    for k in range(r + 1, R_full):
-                        if not in_band(k):
-                            continue
-                        adj = next_is_k[r][k][p]
-                        if adj is None:
-                            continue
-                        r_idx = row_map[r] if row_map else r
-                        k_idx = row_map[k] if row_map else k
-                        bad_terms = []
-                        for a, b in bad_pairs:
-                            bad_terms.append(
-                                _bool_and(
-                                    model,
-                                    [angle_is[r_idx][a], angle_is[k_idx][b]],
-                                    f"disorient_bad_{p}_{r}_{k}_{a}_{b}",
-                                )
-                            )
-                        bad = _bool_or(
-                            model, bad_terms, f"disorient_bad_any_{p}_{r}_{k}"
-                        )
-                        violation = _bool_and(
-                            model,
-                            [adj, bad],
-                            f"disorient_violation_{p}_{r}_{k}",
-                        )
-                        _enforce_if(model.Add(violation == 0), assumption)
+        _enforce_if(model.Add(sum(violations) == 0), assumption)
 
     def add_soft(self, model, vars, data):
-        angle_is = vars["angle_is"]
-        active = vars["active"]
-        next_is_k = vars.get("next_is_k")
-        R = data["R"]
-        R_full = data.get("R_full", R)
-        row_map = data.get("row_map_full_to_model")
-        band_k = data.get("adjacency_band_k")
-        P = data["P"]
-        bad_pairs = self._bad_pairs()
         penalties = []
-
-        if not bad_pairs:
-            return penalties
-
-        def in_band(idx: int) -> bool:
-            if band_k is None:
-                return True
-            return idx < band_k or idx >= R_full - band_k
-
-        for p in range(P):
-            if next_is_k is None:
-                for r in range(R - 1):
-                    pair_active = _bool_and(
-                        model,
-                        [active[r][p], active[r + 1][p]],
-                        f"disorient_pair_active_s_{p}_{r}",
-                    )
-                    bad_terms = []
-                    for a, b in bad_pairs:
-                        bad_terms.append(
-                            _bool_and(
-                                model,
-                                [angle_is[r][a], angle_is[r + 1][b]],
-                                f"disorient_bad_s_{p}_{r}_{a}_{b}",
-                            )
-                        )
-                    bad = _bool_or(
-                        model, bad_terms, f"disorient_bad_any_s_{p}_{r}"
-                    )
-                    violation = _bool_and(
-                        model,
-                        [pair_active, bad],
-                        f"disorient_violation_s_{p}_{r}",
-                    )
-                    penalties.append((violation, self.config.weight))
-            else:
-                for r in range(R_full - 1):
-                    if not in_band(r):
-                        continue
-                    for k in range(r + 1, R_full):
-                        if not in_band(k):
-                            continue
-                        adj = next_is_k[r][k][p]
-                        if adj is None:
-                            continue
-                        r_idx = row_map[r] if row_map else r
-                        k_idx = row_map[k] if row_map else k
-                        bad_terms = []
-                        for a, b in bad_pairs:
-                            bad_terms.append(
-                                _bool_and(
-                                    model,
-                                    [angle_is[r_idx][a], angle_is[k_idx][b]],
-                                    f"disorient_bad_s_{p}_{r}_{k}_{a}_{b}",
-                                )
-                            )
-                        bad = _bool_or(
-                            model, bad_terms, f"disorient_bad_any_s_{p}_{r}_{k}"
-                        )
-                        violation = _bool_and(
-                            model,
-                            [adj, bad],
-                            f"disorient_violation_s_{p}_{r}_{k}",
-                        )
-                        penalties.append((violation, self.config.weight))
+        violations = self._build_linear_violations(model, vars, data)
+        for violation in violations:
+            penalties.append((violation, self.config.weight))
         return penalties
 
 
