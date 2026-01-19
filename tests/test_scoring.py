@@ -69,9 +69,59 @@ class TestScoringEvaluator(unittest.TestCase):
             ["90"],
         ]
         metrics = score_sst(grid, band_k=None, same_angle_weight=5)
-        self.assertEqual(metrics.same_angle_adj_total, 2)
-        self.assertEqual(metrics.same_angle_adj_inband, 2)
-        self.assertEqual(metrics.same_angle_adj_penalty, 10)
+        self.assertEqual(metrics.same_angle_adj_total, 4)
+        self.assertEqual(metrics.same_angle_adj_inband, 4)
+        self.assertEqual(metrics.same_angle_adj_penalty, 20)
+
+    def test_scoring_same_angle_ordering(self):
+        from sst_scoring import score_sst
+
+        grid_a = [
+            ["90"],
+            ["90"],
+            ["90"],
+            ["+45"],
+            ["90"],
+            ["+45"],
+            ["0"],
+        ]
+        grid_b = [
+            ["90"],
+            ["90"],
+            ["+45"],
+            ["90"],
+            ["90"],
+            ["+45"],
+            ["0"],
+        ]
+        metrics_a = score_sst(grid_a, band_k=None)
+        metrics_b = score_sst(grid_b, band_k=None)
+        self.assertEqual(metrics_a.same_angle_adj_total, 4)
+        self.assertEqual(metrics_b.same_angle_adj_total, 2)
+        self.assertLess(metrics_b.same_angle_adj_total, metrics_a.same_angle_adj_total)
+
+    def test_scoring_same_angle_run_length_sanity(self):
+        from sst_scoring import score_sst
+
+        grid_2 = [["90"], ["90"]]
+        grid_3 = [["90"], ["90"], ["90"]]
+        grid_two_runs = [["90"], ["90"], ["+45"], ["90"], ["90"]]
+        metrics_2 = score_sst(grid_2, band_k=None)
+        metrics_3 = score_sst(grid_3, band_k=None)
+        metrics_two_runs = score_sst(grid_two_runs, band_k=None)
+        self.assertEqual(metrics_2.same_angle_adj_total, 1)
+        self.assertEqual(metrics_3.same_angle_adj_total, 4)
+        self.assertEqual(metrics_two_runs.same_angle_adj_total, 2)
+
+    def test_scoring_same_angle_drop_aware(self):
+        from sst_scoring import score_sst
+
+        grid_skip = [["90"], ["DROP"], ["90"]]
+        grid_reset = [["90"], ["DROP"], ["+45"], ["+45"]]
+        metrics_skip = score_sst(grid_skip, band_k=None)
+        metrics_reset = score_sst(grid_reset, band_k=None)
+        self.assertEqual(metrics_skip.same_angle_adj_total, 1)
+        self.assertEqual(metrics_reset.same_angle_adj_total, 1)
 
     def test_scoring_dropoff_excess(self):
         from sst_scoring import score_sst

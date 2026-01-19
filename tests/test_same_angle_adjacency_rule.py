@@ -58,7 +58,7 @@ def test_same_angle_penalty_ordering():
         targets=[{"0": 1, "90": 1, "+45": 0, "-45": 1}],
         fixed_grid=[["90"], ["-45"], ["0"]],
     )
-    assert case_a.rule_report["SameAngleAdjacency"]["count"] == 2
+    assert case_a.rule_report["SameAngleAdjacency"]["count"] == 4
     assert case_b.rule_report["SameAngleAdjacency"]["count"] == 1
     assert case_c.rule_report["SameAngleAdjacency"]["count"] == 0
 

@@ -93,6 +93,9 @@ def score_sst(
     reg_cluster_k: int = 2,
     reg_cluster_weight: int = 1,
     same_angle_weight: Optional[int] = None,
+    same_angle_w2: Optional[int] = None,
+    same_angle_w3: Optional[int] = None,
+    same_angle_w4: Optional[int] = None,
 ) -> ScoreMetrics:
     if not grid:
         raise ValueError("grid is empty")
@@ -110,22 +113,44 @@ def score_sst(
     adjacency_pairs_total: List[Tuple[int, int, int, str, str, bool]] = []
     adjacency_pairs_inband: List[Tuple[int, int, int, str, str, bool]] = []
 
+    w2 = 1 if same_angle_w2 is None else int(same_angle_w2)
+    w3 = 3 if same_angle_w3 is None else int(same_angle_w3)
+    w4 = 5 if same_angle_w4 is None else int(same_angle_w4)
+
+    def _same_angle_weight(run_len: int) -> int:
+        if run_len == 2:
+            return w2
+        if run_len == 3:
+            return w3
+        if run_len == 4:
+            return w4
+        if run_len >= 5:
+            return 2 * run_len - 3
+        return 0
+
     for p in range(P):
         pairs = _adjacent_pairs(grid, p)
         run = 1
         best_run = 1
         prev_angle = None
+        prev_row = None
         active_rows = _active_rows(grid, p)
         for idx, r in enumerate(active_rows):
             angle = grid[r][p]
             if idx == 0:
                 prev_angle = angle
+                prev_row = r
                 continue
             if angle == prev_angle:
                 run += 1
+                penalty = _same_angle_weight(run)
+                same_angle_adj_total += penalty
+                if _in_band(prev_row, band_k, R) and _in_band(r, band_k, R):
+                    same_angle_adj_inband += penalty
             else:
                 run = 1
             prev_angle = angle
+            prev_row = r
             best_run = max(best_run, run)
         if not active_rows:
             best_run = 0
@@ -151,11 +176,6 @@ def score_sst(
                     coupling_good_inband += 1
                 else:
                     coupling_bad_inband += 1
-            if a == b:
-                same_angle_adj_total += 1
-                if in_band:
-                    same_angle_adj_inband += 1
-
     external_violations = 0
     external_preference_miss = 0
     for p in range(P):
