@@ -33,7 +33,18 @@ RULE_DEFINITIONS = [
         "default_mode": "HARD",
         "default_weight": 1,
         "default_enabled": True,
-        "params": [],
+        "params": [
+            {
+                "name": "gate_angle_on_joint_activity",
+                "label": "Gate angle penalty on joint activity",
+                "checkbox_label": "Gate",
+                "layout": "inline_checkbox",
+                "type": "bool",
+                "default": False,
+                "show_on_soft_only": True,
+                "tooltip": "Only penalize mirrored angle mismatch when both rows are active in at least one panel.",
+            },
+        ],
     },
     {
         "name": "Balance",
@@ -260,6 +271,7 @@ class RuleWidget(QFrame):
         super().__init__(parent)
         self._rule_def = rule_def
         self._param_widgets: Dict[str, QWidget] = {}
+        self._param_rows: Dict[str, Dict[str, QWidget]] = {}
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -348,14 +360,32 @@ class RuleWidget(QFrame):
             for param in self._rule_def["params"]:
                 widget = self._create_param_widget(param)
                 if widget:
-                    label = QLabel(param["label"] + ":")
-                    label.setStyleSheet("font-size: 11px; color: #666;")
-                    params_layout.addRow(label, widget)
+                    if param.get("layout") == "inline_checkbox":
+                        row_widget = QWidget()
+                        row_layout = QHBoxLayout(row_widget)
+                        row_layout.setContentsMargins(0, 0, 0, 0)
+                        row_layout.setSpacing(6)
+                        row_layout.addWidget(widget)
+                        row_layout.addStretch()
+                        params_layout.addRow(row_widget)
+                        self._param_rows[param["name"]] = {
+                            "container": row_widget,
+                            "widget": widget,
+                        }
+                    else:
+                        label = QLabel(param["label"] + ":")
+                        label.setStyleSheet("font-size: 11px; color: #666;")
+                        params_layout.addRow(label, widget)
+                        self._param_rows[param["name"]] = {
+                            "label": label,
+                            "widget": widget,
+                        }
                     self._param_widgets[param["name"]] = widget
 
             layout.addLayout(params_layout)
 
         self._update_enabled_state()
+        self._update_param_visibility()
 
     def _create_param_widget(self, param: Dict[str, Any]) -> Optional[QWidget]:
         """Create widget for a parameter."""
@@ -370,7 +400,14 @@ class RuleWidget(QFrame):
             return widget
         elif param_type == "bool":
             widget = QCheckBox()
+            checkbox_label = param.get("checkbox_label")
+            if checkbox_label:
+                widget.setText(checkbox_label)
+                widget.setStyleSheet("font-size: 11px; color: #444;")
             widget.setChecked(param.get("default", False))
+            tooltip = param.get("tooltip")
+            if tooltip:
+                widget.setToolTip(tooltip)
             widget.stateChanged.connect(lambda: self.changed.emit())
             return widget
         elif param_type == "float":
@@ -391,6 +428,7 @@ class RuleWidget(QFrame):
     def _on_mode_changed(self, index: int) -> None:
         """Handle mode change."""
         self._update_weight_visibility()
+        self._update_param_visibility()
         self.changed.emit()
 
     def _on_weight_changed(self, value: int) -> None:
@@ -428,6 +466,26 @@ class RuleWidget(QFrame):
         else:
             # For soft-only rules, always show weight
             self._weight_widget.setVisible(self._rule_def["supports_soft"])
+
+    def _update_param_visibility(self) -> None:
+        """Update parameter visibility based on mode."""
+        if not self._param_rows:
+            return
+        if self._mode_combo:
+            mode = self._mode_combo.currentData()
+        elif self._rule_def["supports_hard"]:
+            mode = "HARD"
+        else:
+            mode = "SOFT"
+        for param in self._rule_def["params"]:
+            if not param.get("show_on_soft_only"):
+                continue
+            visible = mode == "SOFT"
+            row = self._param_rows.get(param["name"], {})
+            for key in ("container", "label", "widget"):
+                widget = row.get(key)
+                if widget:
+                    widget.setVisible(visible)
 
     def get_config(self) -> Dict[str, Any]:
         """Get the rule configuration."""

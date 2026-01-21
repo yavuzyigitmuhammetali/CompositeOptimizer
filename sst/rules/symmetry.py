@@ -26,6 +26,7 @@ class SymmetryRule(Rule):
         active = vars["active"]
         R = data["R"]
         P = data["P"]
+        gate_angle = bool(self.config.params.get("gate_angle_on_joint_activity", False))
         penalties = []
         for r in range(R):
             mirror = R - 1 - r
@@ -35,7 +36,34 @@ class SymmetryRule(Rule):
             angle_mismatch = _bool_neq(
                 model, angle[r], angle[mirror], f"sym_angle_mismatch_{r}"
             )
-            penalties.append((angle_mismatch, self.config.weight * dist_weight))
+            if gate_angle:
+                both_active = []
+                for p in range(P):
+                    pair_active = model.NewBoolVar(f"sym_both_active_{r}_{p}")
+                    model.Add(pair_active <= active[r][p])
+                    model.Add(pair_active <= active[mirror][p])
+                    model.Add(pair_active >= active[r][p] + active[mirror][p] - 1)
+                    both_active.append(pair_active)
+
+                pair_active_any = model.NewBoolVar(f"sym_pair_active_any_{r}")
+                if both_active:
+                    model.Add(pair_active_any <= sum(both_active))
+                    for lit in both_active:
+                        model.Add(pair_active_any >= lit)
+                else:
+                    model.Add(pair_active_any == 0)
+
+                angle_mismatch_effective = model.NewBoolVar(
+                    f"sym_angle_mismatch_eff_{r}"
+                )
+                model.Add(angle_mismatch_effective <= angle_mismatch)
+                model.Add(angle_mismatch_effective <= pair_active_any)
+                model.Add(angle_mismatch_effective >= angle_mismatch + pair_active_any - 1)
+                penalties.append(
+                    (angle_mismatch_effective, self.config.weight * dist_weight)
+                )
+            else:
+                penalties.append((angle_mismatch, self.config.weight * dist_weight))
             for p in range(P):
                 active_mismatch = _bool_neq(
                     model,
