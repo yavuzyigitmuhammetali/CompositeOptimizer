@@ -89,11 +89,20 @@
       "params": {
         "n_surface_plies": 2,
         "both_surfaces": true,
-        "require_no_drop": true,
-        "allowed_surface_angles": [
-          "+45",
-          "-45"
+        "allowed_orders": [
+          "+45/-45",
+          "-45/+45"
         ]
+      }
+    },
+    {
+      "name": "NoSurfaceDrop",
+      "enabled": true,
+      "mode": "HARD",
+      "weight": 5,
+      "params": {
+        "n_surface": 2,
+        "profile": "linear"
       }
     },
     {

@@ -92,7 +92,8 @@ def test_basic_mode_surface_plies_infeasible_thickness():
             "params": {
                 "n_surface_plies": 2,
                 "both_surfaces": True,
-                "require_no_drop": True,
+                "order_plus_minus": True,
+                "order_minus_plus": True,
             },
         }
     ]

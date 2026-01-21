@@ -15,29 +15,40 @@ def surface_plies_ok(
     n_surface: int = 2,
     both_surfaces: bool = True,
     require_no_drop: bool = True,
-    allowed=None,
+    allowed_orders=None,
 ):
     if not grid:
         return True
     if n_surface <= 0:
         return True
-    allowed = allowed or {"+45", "-45"}
+    if allowed_orders is None:
+        allowed_orders = {"+45/-45", "-45/+45"}
+    if isinstance(allowed_orders, str):
+        allowed_orders = {allowed_orders}
     rows = len(grid)
     panels = len(grid[0])
+
+    def _order_key(a: str, b: str):
+        if a == "+45" and b == "-45":
+            return "+45/-45"
+        if a == "-45" and b == "+45":
+            return "-45/+45"
+        return None
+
     for p in range(panels):
         active_rows = [r for r in range(rows) if grid[r][p] != "DROP"]
         if require_no_drop and len(active_rows) < n_surface:
             return False
         if both_surfaces and require_no_drop and len(active_rows) < 2 * n_surface:
             return False
-        top_rows = active_rows[:n_surface]
-        for r in top_rows:
-            if grid[r][p] not in allowed:
+        if len(active_rows) >= 2:
+            key = _order_key(grid[active_rows[0]][p], grid[active_rows[1]][p])
+            if key not in allowed_orders:
                 return False
         if both_surfaces:
-            bottom_rows = active_rows[-n_surface:]
-            for r in bottom_rows:
-                if grid[r][p] not in allowed:
+            if len(active_rows) >= 2:
+                key = _order_key(grid[active_rows[-1]][p], grid[active_rows[-2]][p])
+                if key not in allowed_orders:
                     return False
     return True
 
@@ -118,8 +129,14 @@ def test_basic_mode_regression_table_rules_fast_subset():
     ext_params = rules_by_name["ExternalPlies"].get("params", {})
     assert ext_params.get("n_surface_plies") == 2
     assert ext_params.get("both_surfaces") is True
-    assert ext_params.get("require_no_drop") is True
-    assert set(ext_params.get("allowed_surface_angles", [])) == {"+45", "-45"}
+    if "require_no_drop" in ext_params:
+        assert ext_params.get("require_no_drop") is True
+    else:
+        assert "NoSurfaceDrop" in rules_by_name
+    if ext_params.get("allowed_orders") is not None:
+        assert set(ext_params.get("allowed_orders", [])) >= {"+45/-45", "-45/+45"}
+    else:
+        assert set(ext_params.get("allowed_surface_angles", [])) == {"+45", "-45"}
     targets = table["targets"][-1:]
     panels = []
     for idx, counts in enumerate(targets):
@@ -156,7 +173,7 @@ def test_basic_mode_regression_table_rules_fast_subset():
             n_surface=2,
             both_surfaces=True,
             require_no_drop=True,
-            allowed={"+45", "-45"},
+            allowed_orders={"+45/-45", "-45/+45"},
         )
     if rules_by_name["GeneralDisorientation"].get("mode", "").upper() == "HARD":
         assert disorientation_ok(grid, max_delta=45)
@@ -180,8 +197,14 @@ def test_basic_mode_regression_table2_rules_fast_subset():
     ext_params = rules_by_name["ExternalPlies"].get("params", {})
     assert ext_params.get("n_surface_plies") == 2
     assert ext_params.get("both_surfaces") is True
-    assert ext_params.get("require_no_drop") is True
-    assert set(ext_params.get("allowed_surface_angles", [])) == {"+45", "-45"}
+    if "require_no_drop" in ext_params:
+        assert ext_params.get("require_no_drop") is True
+    else:
+        assert "NoSurfaceDrop" in rules_by_name
+    if ext_params.get("allowed_orders") is not None:
+        assert set(ext_params.get("allowed_orders", [])) >= {"+45/-45", "-45/+45"}
+    else:
+        assert set(ext_params.get("allowed_surface_angles", [])) == {"+45", "-45"}
     assert table.get("status") in {"FEASIBLE", "OPTIMAL"}
     assert table.get("best_solution_status") in {"FEASIBLE", "OPTIMAL"}
     assert table.get("solutions_in_pool", 0) >= 1
@@ -213,7 +236,7 @@ def test_basic_mode_regression_table2_rules_fast_subset():
             n_surface=2,
             both_surfaces=True,
             require_no_drop=True,
-            allowed={"+45", "-45"},
+            allowed_orders={"+45/-45", "-45/+45"},
         )
     if rules_by_name["GeneralDisorientation"].get("mode", "").upper() == "HARD":
         assert disorientation_ok(grid, max_delta=45)
@@ -231,11 +254,16 @@ def test_basic_mode_smoke_boeing_rules_fast():
             "params": {
                 "n_surface_plies": 2,
                 "both_surfaces": True,
-                "require_no_drop": True,
-                "allowed_surface_angles": ["+45", "-45"],
+                "order_plus_minus": True,
+                "order_minus_plus": True,
             },
         },
-        {"name": "GeneralDisorientation", "mode": "HARD", "params": {"max_delta": 45}},
+        {
+            "name": "NoSurfaceDrop",
+            "mode": "HARD",
+            "params": {"n_surface": 2, "profile": "linear"},
+        },
+        {"name": "GeneralDisorientation", "mode": "HARD", "params": {"max_delta_deg": 90}},
     ]
     request = {
         "panels": panels,
@@ -262,6 +290,6 @@ def test_basic_mode_smoke_boeing_rules_fast():
         n_surface=2,
         both_surfaces=True,
         require_no_drop=True,
-        allowed={"+45", "-45"},
+        allowed_orders={"+45/-45", "-45/+45"},
     )
-    assert disorientation_ok(grid, max_delta=45)
+    assert disorientation_ok(grid, max_delta=90)

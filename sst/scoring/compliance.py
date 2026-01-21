@@ -10,28 +10,45 @@ def surface_plies_ok(
     both_surfaces: bool = True,
     require_no_drop: bool = True,
     allowed: Optional[Set[str]] = None,
+    allowed_orders: Optional[Set[str]] = None,
 ) -> bool:
     if not grid:
         return True
     if n_surface <= 0:
         return True
-    allowed = allowed or {"+45", "-45"}
+    if allowed_orders is None:
+        allowed_orders = {"+45/-45", "-45/+45"}
+    if isinstance(allowed_orders, str):
+        allowed_orders = {allowed_orders}
+    allowed_orders = {str(val).strip() for val in allowed_orders if val}
     R = len(grid)
     P = len(grid[0])
+
+    def _order_key(a: str, b: str) -> Optional[str]:
+        if a == "+45" and b == "-45":
+            return "+45/-45"
+        if a == "-45" and b == "+45":
+            return "-45/+45"
+        return None
+
     for p in range(P):
         active_rows = [r for r in range(R) if grid[r][p] != "DROP"]
         if require_no_drop and len(active_rows) < n_surface:
             return False
         if both_surfaces and require_no_drop and len(active_rows) < 2 * n_surface:
             return False
-        top_rows = active_rows[:n_surface]
-        for r in top_rows:
-            if grid[r][p] not in allowed:
+        if len(active_rows) >= 2:
+            a = grid[active_rows[0]][p]
+            b = grid[active_rows[1]][p]
+            key = _order_key(a, b)
+            if key is None or key not in allowed_orders:
                 return False
         if both_surfaces:
-            bottom_rows = active_rows[-n_surface:]
-            for r in bottom_rows:
-                if grid[r][p] not in allowed:
+            if len(active_rows) >= 2:
+                a = grid[active_rows[-1]][p]
+                b = grid[active_rows[-2]][p]
+                key = _order_key(a, b)
+                if key is None or key not in allowed_orders:
                     return False
     return True
 

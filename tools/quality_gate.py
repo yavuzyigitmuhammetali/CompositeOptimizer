@@ -10,6 +10,10 @@ import time
 import tracemalloc
 from typing import Dict, List, Optional, Tuple
 
+ROOT_DIR = os.path.dirname(os.path.dirname(__file__))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
+
 from sst_cp_sat import (
     BalanceRule,
     BucklingPlacementRule,
@@ -21,6 +25,7 @@ from sst_cp_sat import (
     GeneralDisorientationRule,
     LateralBendingRule,
     MaxGroupingRule,
+    NoSurfaceDropRule,
     OrientationPercentageRule,
     RuleConfig,
     SSTProblem,
@@ -172,12 +177,12 @@ def _external_plies_ok(grid: List[List[str]]) -> bool:
     R = len(grid)
     P = len(grid[0])
     for p in range(P):
-        surface = None
-        for r in range(R):
-            if grid[r][p] != "DROP":
-                surface = grid[r][p]
-                break
-        if surface not in ("+45", "-45"):
+        active_rows = [r for r in range(R) if grid[r][p] != "DROP"]
+        if len(active_rows) < 2:
+            return False
+        a = grid[active_rows[0]][p]
+        b = grid[active_rows[1]][p]
+        if not ((a == "+45" and b == "-45") or (a == "-45" and b == "+45")):
             return False
     return True
 
@@ -342,7 +347,12 @@ def _build_rules(include_adjacency: bool) -> List[object]:
         SymmetryRule(RuleConfig(mode="HARD")),
         BalanceRule(RuleConfig(mode="HARD")),
         MaxGroupingRule(RuleConfig(mode="HARD", params={"max_group": 3})),
-        ExternalPliesRule(RuleConfig(mode="HARD")),
+        ExternalPliesRule(
+            RuleConfig(
+                mode="HARD",
+                params={"n_surface_plies": 2, "allowed_orders": ["+45/-45", "-45/+45"]},
+            )
+        ),
         OrientationPercentageRule(
             RuleConfig(
                 mode="HARD",
@@ -361,10 +371,12 @@ def _build_rules(include_adjacency: bool) -> List[object]:
                     params={
                         "n_surface_plies": 2,
                         "both_surfaces": True,
-                        "require_no_drop": True,
-                        "allowed_surface_angles": ["+45", "-45"],
+                        "allowed_orders": ["+45/-45", "-45/+45"],
                     },
                 )
+            ),
+            NoSurfaceDropRule(
+                RuleConfig(mode="HARD", params={"n_surface": 2, "profile": "linear"})
             ),
             GeneralDisorientationRule(
                 RuleConfig(mode="HARD", params={"max_delta_deg": 45})
@@ -411,7 +423,7 @@ def _compliance_summary(
             n_surface=2,
             both_surfaces=True,
             require_no_drop=True,
-            allowed={"+45", "-45"},
+            allowed_orders={"+45/-45", "-45/+45"},
         )
         if enforce_surface_plies
         else True,
@@ -580,6 +592,71 @@ def _run_rule_exercises(
         enforce_disorientation=False,
     )
     return {"dropoff_quality": drop_result, "placement_preferences": placement_result}
+
+
+def _surface_rules_benchmark(seed: int) -> Dict[str, object]:
+    T = [80, 76, 72, 68, 64, 60, 56, 52, 48, 44]
+
+    def _targets_for_t(t: int) -> Dict[str, int]:
+        quarter = t // 4
+        return {
+            "0": quarter,
+            "90": quarter,
+            "+45": quarter,
+            "-45": t - 3 * quarter,
+        }
+
+    targets = [_targets_for_t(t) for t in T]
+    rules = [
+        ExternalPliesRule(
+            RuleConfig(
+                mode="SOFT",
+                weight=5,
+                params={"allowed_orders": ["+45/-45", "-45/+45"], "n_surface_plies": 2},
+            )
+        ),
+        NoSurfaceDropRule(
+            RuleConfig(mode="SOFT", weight=3, params={"n_surface": 2, "profile": "linear"})
+        ),
+    ]
+
+    def _run_case(workers: int, deterministic: bool) -> Dict[str, object]:
+        problem = SSTProblem(
+            T=T,
+            targets=targets,
+            rules=rules,
+            num_search_workers=workers,
+            random_seed=seed,
+        )
+        result = solve_timed(
+            problem,
+            total_time_budget_s=4.0,
+            per_attempt_cut_time_s=2.0,
+            slice_time_s=0.5,
+            num_search_workers=workers,
+            base_seed=seed,
+            deterministic=deterministic,
+        )
+        best = result.best_solution
+        report = best.rule_report if best else {}
+        return {
+            "workers": workers,
+            "deterministic": deterministic,
+            "status": result.status,
+            "elapsed_s": result.elapsed_s,
+            "best_objective": best.objective_value if best else None,
+            "solutions": len(result.solutions_pool),
+            "rule_report": {
+                "ExternalPlies": report.get("ExternalPlies"),
+                "NoSurfaceDrop": report.get("NoSurfaceDrop"),
+            },
+        }
+
+    return {
+        "instance": {"P": len(T), "R": max(T), "T": T},
+        "deterministic": _run_case(workers=1, deterministic=True),
+        "speed": _run_case(workers=8, deterministic=False),
+    }
 
 
 def _random_targets(
@@ -1091,6 +1168,19 @@ def main() -> int:
             f"drop_pair={result['rule_report'].get('DropOffPairing', {}).get('count', 0)}"
         )
 
+    print("Surface Rules Benchmark")
+    surface_benchmark = _surface_rules_benchmark(seed=args.seed)
+    det = surface_benchmark["deterministic"]
+    spd = surface_benchmark["speed"]
+    print(
+        f"- deterministic: status={det['status']} elapsed={det['elapsed_s']:.2f}s "
+        f"obj={det['best_objective']}"
+    )
+    print(
+        f"- speed: status={spd['status']} elapsed={spd['elapsed_s']:.2f}s "
+        f"obj={spd['best_objective']}"
+    )
+
     summary = {
         "env": {
             "seed": args.seed,
@@ -1121,6 +1211,7 @@ def main() -> int:
         "solve_modes": mode_summary,
         "basic_mode_api": api_summary,
         "rule_exercises": rule_exercises,
+        "surface_rules_benchmark": surface_benchmark,
     }
 
     os.makedirs("artifacts/quality_gate", exist_ok=True)
@@ -1129,6 +1220,11 @@ def main() -> int:
     )
     with open(summary_path, "w", encoding="utf-8") as handle:
         json.dump(summary, handle, indent=2)
+    surface_path = os.path.join(
+        "artifacts", "quality_gate", "surface_rules_benchmark.json"
+    )
+    with open(surface_path, "w", encoding="utf-8") as handle:
+        json.dump(surface_benchmark, handle, indent=2)
     print(f"JSON artifact: {summary_path}")
 
     determinism_failed = (

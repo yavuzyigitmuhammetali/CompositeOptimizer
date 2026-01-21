@@ -51,7 +51,7 @@ Rules are configured as:
 { "name": "Symmetry", "enabled": true, "mode": "HARD", "weight": 1, "params": {} }
 ```
 
-Supported rule names correspond to the existing rule classes (e.g., `Symmetry`, `Balance`, `MaxGrouping`, `ExternalPlies`, `GeneralDisorientation`, `InterlaminarShear`, `RegularDistribution`, `DropOffUniform`, `DropOffPackage`, `DropOffSymmetry`, `DropOffPairing`, `SameAngleAdjacency`, `Coupling`, `BucklingPlacement`, `LateralBending`, `OrientationPercentage`).
+Supported rule names correspond to the existing rule classes (e.g., `Symmetry`, `Balance`, `MaxGrouping`, `ExternalPlies`, `NoSurfaceDrop`, `GeneralDisorientation`, `InterlaminarShear`, `RegularDistribution`, `DropOffUniform`, `DropOffPackage`, `DropOffSymmetry`, `DropOffPairing`, `SameAngleAdjacency`, `Coupling`, `BucklingPlacement`, `LateralBending`, `OrientationPercentage`).
 
 Key rule params used in Basic Mode:
 
@@ -59,12 +59,14 @@ Key rule params used in Basic Mode:
   - `max_delta_deg` (default `45`)
   - `allow_same_angle` (default `true`)
   - `allowed_pairs` / `allow_matrix` (optional overrides for future use)
-- `ExternalPlies` (surface plies rule):
-  - `n_surface_plies` (default `1`)
+- `ExternalPlies` (first two external plies):
+  - `n_surface_plies` (must be `2`)
   - `both_surfaces` (default `false`)
-  - `require_no_drop` (default `false`)
-  - `allowed_surface_angles` (default `["+45", "-45"]`)
-  - `forbid_surface_0_90` (default `true`)
+  - `allowed_orders` (list, one or both of `["+45/-45", "-45/+45"]`; default allows both)
+  - Legacy params `require_no_drop`, `allowed_surface_angles`, `forbid_surface_0_90` are deprecated and ignored; use `NoSurfaceDrop` for drop control.
+- `NoSurfaceDrop` (drop-only surface rule):
+  - `n_surface` (default `1`)
+  - `profile` (`"linear"` default or `"flat"`)
 
 Warnings are returned when a rule is configured `SOFT` but is enforced `HARD` (e.g., `MaxGrouping`).
 

@@ -180,17 +180,24 @@ def score_sst(
     external_preference_miss = 0
     for p in range(P):
         active_rows = _active_rows(grid, p)
-        if not active_rows:
+        if len(active_rows) < 2:
             external_violations += 1
             continue
-        r = active_rows[0]
-        surface_angle = grid[r][p]
-        surface_pm = surface_angle in ("+45", "-45")
-        if not surface_pm:
+        a = grid[active_rows[0]][p]
+        b = grid[active_rows[1]][p]
+        a_pm = a in ("+45", "-45")
+        b_pm = b in ("+45", "-45")
+        if not a_pm:
             external_violations += 1
-        if len(active_rows) > 1:
-            k = active_rows[1]
-            if surface_pm and not (surface_angle == "+45" and grid[k][p] == "-45"):
+        if not b_pm:
+            external_violations += 1
+        if a_pm and b_pm:
+            order_key = None
+            if a == "+45" and b == "-45":
+                order_key = "+45/-45"
+            elif a == "-45" and b == "+45":
+                order_key = "-45/+45"
+            if order_key not in {"+45/-45", "-45/+45"}:
                 external_preference_miss += 1
                 external_violations += 1
 

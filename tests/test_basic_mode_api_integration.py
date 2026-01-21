@@ -77,15 +77,15 @@ def test_basic_mode_n_best_happy():
 def test_basic_mode_general_disorientation_and_surface_plies_hard():
     request = {
         "panels": [
-            {"name": "P1", "count0": 0, "count90": 0, "count45": 6, "countm45": 0},
-            {"name": "P2", "count0": 0, "count90": 0, "count45": 4, "countm45": 0},
+            {"name": "P1", "count0": 0, "count90": 0, "count45": 4, "countm45": 2},
+            {"name": "P2", "count0": 0, "count90": 0, "count45": 2, "countm45": 2},
         ],
         "rules": [
             {"name": "Symmetry", "mode": "HARD"},
             {
                 "name": "GeneralDisorientation",
                 "mode": "HARD",
-                "params": {"max_delta_deg": 45},
+                "params": {"max_delta_deg": 90},
             },
             {
                 "name": "ExternalPlies",
@@ -93,8 +93,14 @@ def test_basic_mode_general_disorientation_and_surface_plies_hard():
                 "params": {
                     "n_surface_plies": 2,
                     "both_surfaces": True,
-                    "require_no_drop": True,
+                    "order_plus_minus": True,
+                    "order_minus_plus": True,
                 },
+            },
+            {
+                "name": "NoSurfaceDrop",
+                "mode": "HARD",
+                "params": {"n_surface": 2, "profile": "linear"},
             },
         ],
         "solve": {
@@ -114,10 +120,14 @@ def test_basic_mode_general_disorientation_and_surface_plies_hard():
     assert is_symmetric(grid)
     panel_counts = counts_per_panel(grid)
     assert panel_counts == [
-        {"0": 0, "90": 0, "+45": 6, "-45": 0},
-        {"0": 0, "90": 0, "+45": 4, "-45": 0},
+        {"0": 0, "90": 0, "+45": 4, "-45": 2},
+        {"0": 0, "90": 0, "+45": 2, "-45": 2},
     ]
     assert surface_plies_ok(
-        grid, n_surface=2, both_surfaces=True, require_no_drop=True, allowed={"+45", "-45"}
+        grid,
+        n_surface=2,
+        both_surfaces=True,
+        require_no_drop=True,
+        allowed_orders={"+45/-45", "-45/+45"},
     )
-    assert disorientation_ok(grid, max_delta=45)
+    assert disorientation_ok(grid, max_delta=90)

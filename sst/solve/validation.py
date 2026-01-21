@@ -12,6 +12,7 @@ from sst.model.types import (
 from sst.rules.balance import BalanceRule
 from sst.rules.dropoff_pairing import DropOffPairingRule
 from sst.rules.external_plies import ExternalPliesRule
+from sst.rules.no_surface_drop import NoSurfaceDropRule
 from sst.rules.base import _normalize_angle_value, _pct_to_fraction
 from sst.rules.orientation_percentage import OrientationPercentageRule
 from sst.rules.symmetry import SymmetryRule
@@ -363,11 +364,12 @@ class InputValidator:
             if not rule.config.enabled:
                 continue
             try:
-                n_surface = int(rule.config.params.get("n_surface_plies", 1))
+                n_surface = int(rule.config.params.get("n_surface_plies", 2))
             except (TypeError, ValueError):
                 errors.append("ExternalPlies n_surface_plies must be an integer.")
                 continue
-            if n_surface <= 0:
+            if n_surface != 2:
+                errors.append("ExternalPlies requires n_surface_plies=2.")
                 continue
             both_surfaces = bool(rule.config.params.get("both_surfaces", False))
             required_min = n_surface * (2 if both_surfaces else 1)
@@ -375,6 +377,51 @@ class InputValidator:
                 if t < required_min:
                     errors.append(
                         f"Panel {p} thickness {t} below surface ply requirement {required_min}."
+                    )
+            allowed_orders = rule.config.params.get("allowed_orders")
+            if allowed_orders is not None:
+                if isinstance(allowed_orders, str):
+                    allowed_orders = [allowed_orders]
+                if not isinstance(allowed_orders, (list, tuple)) or not allowed_orders:
+                    errors.append("ExternalPlies allowed_orders must be a non-empty list.")
+                else:
+                    valid = {"+45/-45", "-45/+45"}
+                    if not any(str(val).strip() in valid for val in allowed_orders):
+                        errors.append("ExternalPlies allowed_orders must include +45/-45 or -45/+45.")
+            legacy_allowed = rule.config.params.get("allowed_surface_angles")
+            if legacy_allowed is not None:
+                if not isinstance(legacy_allowed, (list, tuple)) or not legacy_allowed:
+                    errors.append("ExternalPlies allowed_surface_angles must be a non-empty list.")
+                else:
+                    for value in legacy_allowed:
+                        try:
+                            idx = _normalize_angle_value(value)
+                        except ValueError as exc:
+                            errors.append(str(exc))
+                            continue
+                        if idx in (ANGLE_INDEX["0"], ANGLE_INDEX["90"]):
+                            errors.append("ExternalPlies does not allow 0/90 in allowed_surface_angles.")
+            if rule.config.params.get("forbid_surface_0_90") is False:
+                errors.append("ExternalPlies does not allow forbid_surface_0_90=false.")
+
+        for rule in rules:
+            if not isinstance(rule, NoSurfaceDropRule):
+                continue
+            if not rule.config.enabled:
+                continue
+            if rule.config.mode.upper() != "HARD":
+                continue
+            try:
+                n_surface = int(rule.config.params.get("n_surface", 1))
+            except (TypeError, ValueError):
+                errors.append("NoSurfaceDrop n_surface must be an integer.")
+                continue
+            if n_surface <= 0:
+                continue
+            for p, t in enumerate(T_list):
+                if t < n_surface:
+                    errors.append(
+                        f"Panel {p} thickness {t} below NoSurfaceDrop requirement {n_surface}."
                     )
 
         drop_pairing_rules = [

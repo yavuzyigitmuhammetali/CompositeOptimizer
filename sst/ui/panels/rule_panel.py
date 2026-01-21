@@ -77,7 +77,7 @@ RULE_DEFINITIONS = [
     },
     {
         "name": "ExternalPlies",
-        "description": "Control surface ply angle requirements",
+        "description": "First two external plies must be +/-45 in an allowed order",
         "supports_soft": True,
         "supports_hard": True,
         "default_mode": "SOFT",
@@ -85,24 +85,51 @@ RULE_DEFINITIONS = [
         "default_enabled": True,
         "params": [
             {
-                "name": "n_surface_plies",
-                "label": "Surface Plies",
+                "name": "order_plus_minus",
+                "label": "Allow +45/-45",
+                "checkbox_label": "+45 / -45",
+                "type": "bool",
+                "default": True,
+                "layout": "inline_checkbox",
+                "tooltip": "First external ply +45, second -45. At least one order must be selected.",
+            },
+            {
+                "name": "order_minus_plus",
+                "label": "Allow -45/+45",
+                "checkbox_label": "-45 / +45",
+                "type": "bool",
+                "default": True,
+                "layout": "inline_checkbox",
+                "tooltip": "First external ply -45, second +45. At least one order must be selected.",
+            },
+        ],
+    },
+    {
+        "name": "NoSurfaceDrop",
+        "description": "Prefer or enforce no drops in the first N surface rows",
+        "supports_soft": True,
+        "supports_hard": True,
+        "default_mode": "HARD",
+        "default_weight": 5,
+        "default_enabled": True,
+        "params": [
+            {
+                "name": "n_surface",
+                "label": "Surface Rows",
                 "type": "int",
                 "default": 2,
                 "min": 1,
-                "max": 4,
+                "max": 10,
             },
             {
-                "name": "both_surfaces",
-                "label": "Both Surfaces",
-                "type": "bool",
-                "default": True,
-            },
-            {
-                "name": "require_no_drop",
-                "label": "No Drop at Surface",
-                "type": "bool",
-                "default": True,
+                "name": "profile",
+                "label": "Profile",
+                "type": "choice",
+                "default": "linear",
+                "options": [
+                    {"label": "Linear", "value": "linear"},
+                    {"label": "Flat", "value": "flat"},
+                ],
             },
         ],
     },
@@ -243,7 +270,8 @@ PRESETS = {
         "Symmetry": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
         "Balance": {"enabled": True, "mode": "SOFT", "weight": 50, "params": {}},
         "GeneralDisorientation": {"enabled": True, "mode": "SOFT", "weight": 200, "params": {"max_delta_deg": 45}},
-        "ExternalPlies": {"enabled": True, "mode": "SOFT", "weight": 40, "params": {"n_surface_plies": 2, "both_surfaces": True, "require_no_drop": True}},
+        "ExternalPlies": {"enabled": True, "mode": "SOFT", "weight": 40, "params": {"order_plus_minus": True, "order_minus_plus": True}},
+        "NoSurfaceDrop": {"enabled": True, "mode": "HARD", "weight": 5, "params": {"n_surface": 2, "profile": "linear"}},
         "MaxGrouping": {"enabled": True, "mode": "HARD", "weight": 1, "params": {"max_group": 3}},
     },
     "Minimal": {
@@ -254,7 +282,8 @@ PRESETS = {
         "Symmetry": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
         "Balance": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
         "GeneralDisorientation": {"enabled": True, "mode": "SOFT", "weight": 200, "params": {"max_delta_deg": 45}},
-        "ExternalPlies": {"enabled": True, "mode": "SOFT", "weight": 40, "params": {"n_surface_plies": 2, "both_surfaces": True, "require_no_drop": True}},
+        "ExternalPlies": {"enabled": True, "mode": "SOFT", "weight": 40, "params": {"order_plus_minus": True, "order_minus_plus": True}},
+        "NoSurfaceDrop": {"enabled": True, "mode": "HARD", "weight": 5, "params": {"n_surface": 2, "profile": "linear"}},
         "MaxGrouping": {"enabled": True, "mode": "HARD", "weight": 1, "params": {"max_group": 3}},
         "DropOffUniform": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
         "DropOffSymmetry": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
@@ -384,8 +413,27 @@ class RuleWidget(QFrame):
 
             layout.addLayout(params_layout)
 
+        self._setup_param_constraints()
         self._update_enabled_state()
         self._update_param_visibility()
+
+    def _setup_param_constraints(self) -> None:
+        if self._rule_def["name"] != "ExternalPlies":
+            return
+        plus = self._param_widgets.get("order_plus_minus")
+        minus = self._param_widgets.get("order_minus_plus")
+        if not isinstance(plus, QCheckBox) or not isinstance(minus, QCheckBox):
+            return
+
+        def _ensure_one_selected() -> None:
+            if not plus.isChecked() and not minus.isChecked():
+                plus.blockSignals(True)
+                plus.setChecked(True)
+                plus.blockSignals(False)
+
+        plus.stateChanged.connect(lambda _=None: _ensure_one_selected())
+        minus.stateChanged.connect(lambda _=None: _ensure_one_selected())
+        _ensure_one_selected()
 
     def _create_param_widget(self, param: Dict[str, Any]) -> Optional[QWidget]:
         """Create widget for a parameter."""
@@ -416,6 +464,19 @@ class RuleWidget(QFrame):
             widget.setValue(int(param.get("default", 0)))
             widget.setFixedWidth(60)
             widget.valueChanged.connect(lambda: self.changed.emit())
+            return widget
+        elif param_type == "choice":
+            widget = QComboBox()
+            options = param.get("options", [])
+            for option in options:
+                widget.addItem(option.get("label", str(option.get("value"))), option.get("value"))
+            default_value = param.get("default")
+            if default_value is not None:
+                for idx in range(widget.count()):
+                    if widget.itemData(idx) == default_value:
+                        widget.setCurrentIndex(idx)
+                        break
+            widget.currentIndexChanged.connect(lambda: self.changed.emit())
             return widget
 
         return None
@@ -517,6 +578,15 @@ class RuleWidget(QFrame):
                     config["params"][param["name"]] = widget.value()
                 elif isinstance(widget, QCheckBox):
                     config["params"][param["name"]] = widget.isChecked()
+                elif isinstance(widget, QComboBox):
+                    config["params"][param["name"]] = widget.currentData()
+
+        if self._rule_def["name"] == "ExternalPlies":
+            if not (
+                config["params"].get("order_plus_minus")
+                or config["params"].get("order_minus_plus")
+            ):
+                config["params"]["order_plus_minus"] = True
 
         return config
 
@@ -542,6 +612,12 @@ class RuleWidget(QFrame):
                     widget.setValue(params[param["name"]])
                 elif isinstance(widget, QCheckBox):
                     widget.setChecked(params[param["name"]])
+                elif isinstance(widget, QComboBox):
+                    value = params[param["name"]]
+                    for idx in range(widget.count()):
+                        if widget.itemData(idx) == value:
+                            widget.setCurrentIndex(idx)
+                            break
 
         self._update_enabled_state()
         self._update_weight_visibility()

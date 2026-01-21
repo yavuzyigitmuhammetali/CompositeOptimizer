@@ -17,6 +17,7 @@ from sst.rules import (
     ExternalPliesRule,
     GeneralDisorientationRule,
     MaxGroupingRule,
+    NoSurfaceDropRule,
     RegularDistributionRule,
     SymmetryRule,
 )
@@ -75,10 +76,12 @@ def _table1_presets() -> List[Tuple[str, List[object]]]:
                     params={
                         "n_surface_plies": 2,
                         "both_surfaces": True,
-                        "require_no_drop": True,
-                        "allowed_surface_angles": ["+45", "-45"],
+                        "allowed_orders": ["+45/-45", "-45/+45"],
                     },
                 )
+            ),
+            NoSurfaceDropRule(
+                RuleConfig(mode="HARD", params={"n_surface": 2, "profile": "linear"})
             ),
             MaxGroupingRule(
                 RuleConfig(
@@ -170,10 +173,12 @@ def _table2_presets() -> List[Tuple[str, List[object]]]:
                     params={
                         "n_surface_plies": 2,
                         "both_surfaces": True,
-                        "require_no_drop": True,
-                        "allowed_surface_angles": ["+45", "-45"],
+                        "allowed_orders": ["+45/-45", "-45/+45"],
                     },
                 )
+            ),
+            NoSurfaceDropRule(
+                RuleConfig(mode="HARD", params={"n_surface": 2, "profile": "linear"})
             ),
             MaxGroupingRule(
                 RuleConfig(

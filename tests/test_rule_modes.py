@@ -152,11 +152,10 @@ def test_external_plies_two_surface_layers_hard():
     sol = _solve_case(
         [4],
         rules=[rule],
-        targets=[{"0": 1, "90": 1, "+45": 1, "-45": 1}],
+        targets=[{"0": 0, "90": 0, "+45": 2, "-45": 2}],
     )
     assert sol.status in ("OPTIMAL", "FEASIBLE")
-    assert sol.grid[0][0] in ("+45", "-45")
-    assert sol.grid[1][0] in ("+45", "-45")
+    assert external_plies_ok(sol.grid)
 
 
 def test_external_plies_both_surfaces_hard():
@@ -166,11 +165,10 @@ def test_external_plies_both_surfaces_hard():
     sol = _solve_case(
         [4],
         rules=[rule],
-        targets=[{"0": 1, "90": 1, "+45": 1, "-45": 1}],
+        targets=[{"0": 0, "90": 0, "+45": 2, "-45": 2}],
     )
     assert sol.status in ("OPTIMAL", "FEASIBLE")
-    assert sol.grid[0][0] in ("+45", "-45")
-    assert sol.grid[3][0] in ("+45", "-45")
+    assert external_plies_ok(sol.grid, both_surfaces=True)
 
 
 def test_interlaminar_hard_and_soft():

@@ -39,7 +39,11 @@ def test_basic_mode_golden_summary_table2():
     assert _targets_from_request(request) == golden["targets"]
     assert [sum(t.values()) for t in golden["targets"]] == golden["panels"]
 
-    req_rules = [rule.get("name") for rule in request.get("rules", [])]
+    req_rules = [
+        rule.get("name")
+        for rule in request.get("rules", [])
+        if rule.get("name") != "NoSurfaceDrop"
+    ]
     golden_rules = [rule.get("name") for rule in golden.get("rules", [])]
     assert req_rules == golden_rules
 

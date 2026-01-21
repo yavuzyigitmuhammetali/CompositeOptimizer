@@ -88,3 +88,5 @@ artifacts/quality_gate/
 artifacts/quality_gate/**
 artifacts/ui_runs/
 artifacts/ui_runs/**
+sst/artifacts/
+sst/artifacts/**

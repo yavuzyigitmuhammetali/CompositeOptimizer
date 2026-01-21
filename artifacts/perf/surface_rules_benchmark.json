@@ -1,0 +1,10 @@
+{
+  "P": 10,
+  "R": 80,
+  "time_budget_s": 4.0,
+  "elapsed_s": 4.565916999999899,
+  "status": "UNKNOWN",
+  "best_objective": null,
+  "pool_size": 0,
+  "rule_report": {}
+}

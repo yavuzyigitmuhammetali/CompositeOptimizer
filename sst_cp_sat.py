@@ -34,6 +34,7 @@ from sst.rules.general_disorientation import GeneralDisorientationRule
 from sst.rules.interlaminar import InterlaminarShearRule
 from sst.rules.lateral_bending import LateralBendingRule
 from sst.rules.max_grouping import MaxGroupingRule
+from sst.rules.no_surface_drop import NoSurfaceDropRule
 from sst.rules.orientation_percentage import OrientationPercentageRule
 from sst.rules.regular_distribution import RegularDistributionRule
 from sst.rules.same_angle_adjacency import SameAngleAdjacencyRule

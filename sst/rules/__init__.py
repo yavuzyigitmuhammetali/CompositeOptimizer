@@ -20,6 +20,7 @@ from .general_disorientation import GeneralDisorientationRule
 from .interlaminar import InterlaminarShearRule
 from .lateral_bending import LateralBendingRule
 from .max_grouping import MaxGroupingRule
+from .no_surface_drop import NoSurfaceDropRule
 from .orientation_percentage import OrientationPercentageRule
 from .regular_distribution import RegularDistributionRule
 from .same_angle_adjacency import SameAngleAdjacencyRule
@@ -46,6 +47,7 @@ __all__ = [
     "InterlaminarShearRule",
     "LateralBendingRule",
     "MaxGroupingRule",
+    "NoSurfaceDropRule",
     "OrientationPercentageRule",
     "RegularDistributionRule",
     "SameAngleAdjacencyRule",

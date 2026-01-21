@@ -19,6 +19,7 @@ from sst.rules import (
     InterlaminarShearRule,
     LateralBendingRule,
     MaxGroupingRule,
+    NoSurfaceDropRule,
     OrientationPercentageRule,
     RegularDistributionRule,
     SameAngleAdjacencyRule,
@@ -52,6 +53,7 @@ _RULES_REGISTRY = {
         InterlaminarShearRule,
         LateralBendingRule,
         MaxGroupingRule,
+        NoSurfaceDropRule,
         OrientationPercentageRule,
         RegularDistributionRule,
         SameAngleAdjacencyRule,
@@ -214,6 +216,8 @@ def _parse_rules(
         )
         return []
     rules: List[Any] = []
+    seen_no_surface_drop = False
+    pending_no_surface = 0
     for idx, entry in enumerate(rules_cfg):
         if isinstance(entry, Rule):
             rules.append(entry)
@@ -247,6 +251,8 @@ def _parse_rules(
                 )
             )
             continue
+        if _rule_key(name) == _rule_key("NoSurfaceDrop"):
+            seen_no_surface_drop = True
         enabled = bool(entry.get("enabled", True))
         mode = str(entry.get("mode", "SOFT")).upper()
         if mode not in ("HARD", "SOFT"):
@@ -321,6 +327,25 @@ def _parse_rules(
                     )
                     continue
                 params["max_group"] = max_group
+        if _rule_key(name) == _rule_key("ExternalPlies"):
+            if params.get("require_no_drop") and enabled:
+                try:
+                    n_surface = _coerce_int(params.get("n_surface_plies", 2))
+                except (TypeError, ValueError):
+                    n_surface = 2
+                pending_no_surface = max(pending_no_surface, n_surface)
+                warnings.append(
+                    ValidationIssue(
+                        code="RULE_PARAM_DEPRECATED",
+                        message=(
+                            "ExternalPlies require_no_drop is deprecated; "
+                            "migrated to NoSurfaceDrop HARD."
+                        ),
+                        field_path=f"rules[{idx}].params.require_no_drop",
+                        rule_name="ExternalPlies",
+                        reason="migrated_to_no_surface_drop",
+                    )
+                )
         config = RuleConfig(enabled=enabled, mode=mode, weight=weight, params=params)
         rule = rule_cls(config)
         if (
@@ -340,6 +365,17 @@ def _parse_rules(
                 )
             )
         rules.append(rule)
+    if pending_no_surface > 0 and not seen_no_surface_drop:
+        rules.append(
+            NoSurfaceDropRule(
+                RuleConfig(
+                    enabled=True,
+                    mode="HARD",
+                    weight=1,
+                    params={"n_surface": pending_no_surface, "profile": "linear"},
+                )
+            )
+        )
     return rules
 
 
@@ -612,7 +648,7 @@ def _validate_surface_plies(
         if not rule.config.enabled:
             continue
         try:
-            n_surface = int(rule.config.params.get("n_surface_plies", 1))
+            n_surface = int(rule.config.params.get("n_surface_plies", 2))
         except (TypeError, ValueError):
             errors.append(
                 ValidationIssue(
@@ -622,7 +658,14 @@ def _validate_surface_plies(
                 )
             )
             continue
-        if n_surface <= 0:
+        if n_surface != 2:
+            errors.append(
+                ValidationIssue(
+                    code="RULE_PARAMS_INVALID",
+                    message="ExternalPlies requires n_surface_plies=2.",
+                    rule_name=rule.name,
+                )
+            )
             continue
         both_surfaces = bool(rule.config.params.get("both_surfaces", False))
         required_min = n_surface * (2 if both_surfaces else 1)
@@ -640,6 +683,47 @@ def _validate_surface_plies(
                             "required_min": required_min,
                             "n_surface_plies": n_surface,
                             "both_surfaces": both_surfaces,
+                        },
+                        rule_name=rule.name,
+                    )
+                )
+
+
+def _validate_no_surface_drop(
+    panels: Sequence[Dict[str, Any]],
+    rules: Sequence[Rule],
+    errors: List[ValidationIssue],
+) -> None:
+    for rule in rules:
+        if not isinstance(rule, NoSurfaceDropRule):
+            continue
+        if not rule.config.enabled:
+            continue
+        if rule.config.mode.upper() != "HARD":
+            continue
+        try:
+            n_surface = int(rule.config.params.get("n_surface", 1))
+        except (TypeError, ValueError):
+            errors.append(
+                ValidationIssue(
+                    code="RULE_PARAMS_INVALID",
+                    message="n_surface must be an integer.",
+                    rule_name=rule.name,
+                )
+            )
+            continue
+        if n_surface <= 0:
+            continue
+        for idx, panel in enumerate(panels):
+            if panel["thickness"] < n_surface:
+                errors.append(
+                    ValidationIssue(
+                        code="NO_SURFACE_DROP_INFEASIBLE",
+                        message="Panel thickness is below the required minimum for NoSurfaceDrop.",
+                        field_path=f"panels[{idx}]",
+                        details={
+                            "thickness": panel["thickness"],
+                            "required_min": n_surface,
                         },
                         rule_name=rule.name,
                     )
@@ -819,6 +903,7 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
     if balance_hard:
         _validate_balance(panels, errors)
     _validate_surface_plies(panels, rules, errors)
+    _validate_no_surface_drop(panels, rules, errors)
 
     targets = _panel_targets(panels)
     T = [panel["thickness"] for panel in panels]
