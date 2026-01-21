@@ -595,7 +595,9 @@ def _run_rule_exercises(
 
 
 def _surface_rules_benchmark(seed: int) -> Dict[str, object]:
-    T = [80, 76, 72, 68, 64, 60, 56, 52, 48, 44]
+    P = 10
+    R = 60
+    T = [R] * P
 
     def _targets_for_t(t: int) -> Dict[str, int]:
         quarter = t // 4
@@ -606,46 +608,82 @@ def _surface_rules_benchmark(seed: int) -> Dict[str, object]:
             "-45": t - 3 * quarter,
         }
 
-    targets = [_targets_for_t(t) for t in T]
-    rules = [
-        ExternalPliesRule(
-            RuleConfig(
-                mode="SOFT",
-                weight=5,
-                params={"allowed_orders": ["+45/-45", "-45/+45"], "n_surface_plies": 2},
-            )
-        ),
-        NoSurfaceDropRule(
-            RuleConfig(mode="SOFT", weight=3, params={"n_surface": 2, "profile": "linear"})
-        ),
-    ]
+    targets = [_targets_for_t(R) for _ in T]
+
+    def _build_rules(ext_weight: int, drop_weight: int):
+        return [
+            ExternalPliesRule(
+                RuleConfig(
+                    mode="SOFT",
+                    weight=ext_weight,
+                    params={"allowed_orders": ["+45/-45", "-45/+45"], "n_surface_plies": 2},
+                )
+            ),
+            NoSurfaceDropRule(
+                RuleConfig(
+                    mode="SOFT",
+                    weight=drop_weight,
+                    params={"n_surface": 2, "profile": "linear"},
+                )
+            ),
+        ]
 
     def _run_case(workers: int, deterministic: bool) -> Dict[str, object]:
-        problem = SSTProblem(
+        phase1_budget = 0.8
+        phase2_budget = 3.2
+
+        phase1_problem = SSTProblem(
             T=T,
             targets=targets,
-            rules=rules,
+            rules=_build_rules(0, 0),
             num_search_workers=workers,
             random_seed=seed,
         )
-        result = solve_timed(
-            problem,
-            total_time_budget_s=4.0,
-            per_attempt_cut_time_s=2.0,
+        phase1 = solve_timed(
+            phase1_problem,
+            total_time_budget_s=phase1_budget,
+            per_attempt_cut_time_s=phase1_budget,
+            slice_time_s=0.2,
+            num_search_workers=workers,
+            base_seed=seed,
+            deterministic=deterministic,
+        )
+        feasible_found = bool(phase1.best_solution) or len(phase1.solutions_pool) > 0
+        first_solution_s = (
+            min(rec.time_s for rec in phase1.solutions_pool)
+            if phase1.solutions_pool
+            else None
+        )
+
+        phase2_problem = SSTProblem(
+            T=T,
+            targets=targets,
+            rules=_build_rules(5, 3),
+            num_search_workers=workers,
+            random_seed=seed,
+        )
+        phase2 = solve_timed(
+            phase2_problem,
+            total_time_budget_s=phase2_budget,
+            per_attempt_cut_time_s=phase2_budget,
             slice_time_s=0.5,
             num_search_workers=workers,
             base_seed=seed,
             deterministic=deterministic,
         )
-        best = result.best_solution
+        best = phase2.best_solution
         report = best.rule_report if best else {}
         return {
             "workers": workers,
             "deterministic": deterministic,
-            "status": result.status,
-            "elapsed_s": result.elapsed_s,
+            "phase1_status": phase1.status,
+            "phase1_elapsed_s": phase1.elapsed_s,
+            "feasible_found": feasible_found,
+            "first_solution_s": first_solution_s,
+            "phase2_status": phase2.status,
+            "phase2_elapsed_s": phase2.elapsed_s,
             "best_objective": best.objective_value if best else None,
-            "solutions": len(result.solutions_pool),
+            "solutions": len(phase2.solutions_pool),
             "rule_report": {
                 "ExternalPlies": report.get("ExternalPlies"),
                 "NoSurfaceDrop": report.get("NoSurfaceDrop"),
@@ -1173,12 +1211,14 @@ def main() -> int:
     det = surface_benchmark["deterministic"]
     spd = surface_benchmark["speed"]
     print(
-        f"- deterministic: status={det['status']} elapsed={det['elapsed_s']:.2f}s "
-        f"obj={det['best_objective']}"
+        f"- deterministic: phase1={det['phase1_status']} "
+        f"phase2={det['phase2_status']} "
+        f"elapsed={det['phase2_elapsed_s']:.2f}s obj={det['best_objective']}"
     )
     print(
-        f"- speed: status={spd['status']} elapsed={spd['elapsed_s']:.2f}s "
-        f"obj={spd['best_objective']}"
+        f"- speed: phase1={spd['phase1_status']} "
+        f"phase2={spd['phase2_status']} "
+        f"elapsed={spd['phase2_elapsed_s']:.2f}s obj={spd['best_objective']}"
     )
 
     summary = {

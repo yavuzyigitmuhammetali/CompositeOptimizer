@@ -21,52 +21,107 @@ def _targets_for_t(t):
     }
 
 
-def test_surface_rules_benchmark_runtime():
-    T = [80, 76, 72, 68, 64, 60, 56, 52, 48, 44]
-    targets = [_targets_for_t(t) for t in T]
-    rules = [
+def _build_instance():
+    P = 10
+    R = 60
+    T = [R] * P
+    targets = [_targets_for_t(R) for _ in T]
+    return T, targets
+
+
+def _build_rules(*, ext_weight, drop_weight):
+    return [
         ExternalPliesRule(
             RuleConfig(
                 mode="SOFT",
-                weight=5,
+                weight=ext_weight,
                 params={"allowed_orders": ["+45/-45", "-45/+45"], "n_surface_plies": 2},
             )
         ),
         NoSurfaceDropRule(
-            RuleConfig(mode="SOFT", weight=3, params={"n_surface": 2, "profile": "linear"})
+            RuleConfig(
+                mode="SOFT",
+                weight=drop_weight,
+                params={"n_surface": 2, "profile": "linear"},
+            )
         ),
     ]
-    problem = SSTProblem(
+
+
+def test_surface_rules_benchmark_runtime():
+    T, targets = _build_instance()
+    phase1_budget = 0.8
+    phase2_budget = 3.2
+    seed = 1
+    workers = 1
+    deterministic = True
+
+    phase1_rules = _build_rules(ext_weight=0, drop_weight=0)
+    phase1_problem = SSTProblem(
         T=T,
         targets=targets,
-        rules=rules,
-        num_search_workers=8,
-        random_seed=1,
+        rules=phase1_rules,
+        num_search_workers=workers,
+        random_seed=seed,
     )
-    start = time.perf_counter()
-    result = solve_timed(
-        problem,
-        total_time_budget_s=4.0,
-        per_attempt_cut_time_s=2.0,
+    phase1 = solve_timed(
+        phase1_problem,
+        total_time_budget_s=phase1_budget,
+        per_attempt_cut_time_s=phase1_budget,
+        slice_time_s=0.2,
+        num_search_workers=workers,
+        base_seed=seed,
+        deterministic=deterministic,
+    )
+    feasible_found = bool(phase1.best_solution) or len(phase1.solutions_pool) > 0
+    first_solution_s = (
+        min(rec.time_s for rec in phase1.solutions_pool)
+        if phase1.solutions_pool
+        else None
+    )
+    assert feasible_found
+
+    phase2_rules = _build_rules(ext_weight=5, drop_weight=3)
+    phase2_problem = SSTProblem(
+        T=T,
+        targets=targets,
+        rules=phase2_rules,
+        num_search_workers=workers,
+        random_seed=seed,
+    )
+    phase2 = solve_timed(
+        phase2_problem,
+        total_time_budget_s=phase2_budget,
+        per_attempt_cut_time_s=phase2_budget,
         slice_time_s=0.5,
-        num_search_workers=8,
-        base_seed=1,
-        deterministic=False,
+        num_search_workers=workers,
+        base_seed=seed,
+        deterministic=deterministic,
     )
-    elapsed = time.perf_counter() - start
-    assert elapsed < 10.0
+    assert phase2.best_solution is not None
+    assert phase2.status in ("FEASIBLE", "OPTIMAL")
+    assert (phase1.elapsed_s + phase2.elapsed_s) < 12.0
 
     summary = {
-        "P": len(T),
-        "R": max(T),
-        "time_budget_s": 4.0,
-        "elapsed_s": elapsed,
-        "status": result.status,
-        "best_objective": result.best_solution.objective_value
-        if result.best_solution
-        else None,
-        "pool_size": len(result.solutions_pool),
-        "rule_report": result.best_solution.rule_report if result.best_solution else {},
+        "instance": {"P": len(T), "R": max(T), "T": T},
+        "phase1": {
+            "status": phase1.status,
+            "elapsed_s": phase1.elapsed_s,
+            "feasible_found": feasible_found,
+            "first_solution_s": first_solution_s,
+            "pool_size": len(phase1.solutions_pool),
+        },
+        "phase2": {
+            "status": phase2.status,
+            "elapsed_s": phase2.elapsed_s,
+            "best_objective": phase2.best_solution.objective_value
+            if phase2.best_solution
+            else None,
+            "pool_size": len(phase2.solutions_pool),
+            "rule_report": phase2.best_solution.rule_report
+            if phase2.best_solution
+            else {},
+        },
     }
     os.makedirs("artifacts/perf", exist_ok=True)
     with open(

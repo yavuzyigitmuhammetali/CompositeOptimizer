@@ -370,13 +370,11 @@ class InputValidator:
                 continue
             if n_surface != 2:
                 errors.append("ExternalPlies requires n_surface_plies=2.")
-                continue
-            both_surfaces = bool(rule.config.params.get("both_surfaces", False))
-            required_min = n_surface * (2 if both_surfaces else 1)
             for p, t in enumerate(T_list):
-                if t < required_min:
+                if t < 2:
                     errors.append(
-                        f"Panel {p} thickness {t} below surface ply requirement {required_min}."
+                        "ExternalPlies requires at least 2 plies per panel. "
+                        f"Panel {p} has T={t}."
                     )
             allowed_orders = rule.config.params.get("allowed_orders")
             if allowed_orders is not None:
@@ -388,6 +386,16 @@ class InputValidator:
                     valid = {"+45/-45", "-45/+45"}
                     if not any(str(val).strip() in valid for val in allowed_orders):
                         errors.append("ExternalPlies allowed_orders must include +45/-45 or -45/+45.")
+            else:
+                has_pm = "order_plus_minus" in rule.config.params
+                has_mp = "order_minus_plus" in rule.config.params
+                if has_pm or has_mp:
+                    allow_pm = bool(rule.config.params.get("order_plus_minus", False))
+                    allow_mp = bool(rule.config.params.get("order_minus_plus", False))
+                    if not (allow_pm or allow_mp):
+                        errors.append(
+                            "ExternalPlies requires at least one allowed order (+45/-45 or -45/+45)."
+                        )
             legacy_allowed = rule.config.params.get("allowed_surface_angles")
             if legacy_allowed is not None:
                 if not isinstance(legacy_allowed, (list, tuple)) or not legacy_allowed:
