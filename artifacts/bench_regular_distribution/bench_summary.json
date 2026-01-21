@@ -1,0 +1,314 @@
+{
+  "settings": {
+    "time_limit_s": 0.2,
+    "workers": 1,
+    "seed": 1,
+    "cases": [
+      "small",
+      "medium"
+    ],
+    "use_fixed_grid": true,
+    "no_scale": false,
+    "no_zero_skip": false
+  },
+  "results": [
+    {
+      "case": "small",
+      "label": "legacy",
+      "params": {
+        "impl": "legacy",
+        "cluster_window": 3,
+        "cluster_k": 2,
+        "cluster_weight": 1,
+        "enable_cluster": true
+      },
+      "config": {
+        "impl": "legacy",
+        "cluster_window": 3,
+        "cluster_k": 2,
+        "cluster_weight": 1,
+        "enable_cluster": true,
+        "disable_zero_skip": false,
+        "zero_skip_active": true,
+        "target_counts_present": true
+      },
+      "runtime_s": 0.01912079204339534,
+      "status": "OPTIMAL",
+      "objective_value": 480,
+      "regular_distribution_penalty": 480,
+      "regular_distribution_count": 480,
+      "vars": {
+        "vars_total": 816,
+        "vars_bool": 264,
+        "vars_int": 552
+      },
+      "used_fixed_grid": true,
+      "T": [
+        12,
+        10,
+        8
+      ]
+    },
+    {
+      "case": "small",
+      "label": "strided_scaled",
+      "params": {
+        "impl": "strided",
+        "stride": 1,
+        "cluster_stride": 1,
+        "cluster_window": 3,
+        "cluster_k": 2,
+        "cluster_weight": 1,
+        "enable_cluster": true,
+        "scale_by_stride": true,
+        "scale_by_cluster_stride": true
+      },
+      "config": {
+        "impl": "strided",
+        "stride": 1,
+        "cluster_stride": 1,
+        "cluster_window": 3,
+        "cluster_k": 2,
+        "cluster_weight": 1,
+        "enable_cluster": true,
+        "scale_by_stride": true,
+        "scale_by_cluster_stride": true,
+        "disable_zero_skip": false,
+        "zero_skip_active": true,
+        "target_counts_present": true
+      },
+      "runtime_s": 0.01617458398686722,
+      "status": "OPTIMAL",
+      "objective_value": 480,
+      "regular_distribution_penalty": 480,
+      "regular_distribution_count": 480,
+      "vars": {
+        "vars_total": 696,
+        "vars_bool": 264,
+        "vars_int": 432
+      },
+      "used_fixed_grid": true,
+      "T": [
+        12,
+        10,
+        8
+      ]
+    },
+    {
+      "case": "small",
+      "label": "strided_unscaled",
+      "params": {
+        "impl": "strided",
+        "stride": 1,
+        "cluster_stride": 1,
+        "cluster_window": 3,
+        "cluster_k": 2,
+        "cluster_weight": 1,
+        "enable_cluster": true,
+        "scale_by_stride": false,
+        "scale_by_cluster_stride": false
+      },
+      "config": {
+        "impl": "strided",
+        "stride": 1,
+        "cluster_stride": 1,
+        "cluster_window": 3,
+        "cluster_k": 2,
+        "cluster_weight": 1,
+        "enable_cluster": true,
+        "scale_by_stride": false,
+        "scale_by_cluster_stride": false,
+        "disable_zero_skip": false,
+        "zero_skip_active": true,
+        "target_counts_present": true
+      },
+      "runtime_s": 0.015122666954994202,
+      "status": "OPTIMAL",
+      "objective_value": 480,
+      "regular_distribution_penalty": 480,
+      "regular_distribution_count": 480,
+      "vars": {
+        "vars_total": 696,
+        "vars_bool": 264,
+        "vars_int": 432
+      },
+      "used_fixed_grid": true,
+      "T": [
+        12,
+        10,
+        8
+      ]
+    },
+    {
+      "case": "medium",
+      "label": "legacy",
+      "params": {
+        "impl": "legacy",
+        "cluster_window": 3,
+        "cluster_k": 2,
+        "cluster_weight": 1,
+        "enable_cluster": true
+      },
+      "config": {
+        "impl": "legacy",
+        "cluster_window": 3,
+        "cluster_k": 2,
+        "cluster_weight": 1,
+        "enable_cluster": true,
+        "disable_zero_skip": false,
+        "zero_skip_active": true,
+        "target_counts_present": true
+      },
+      "runtime_s": 0.20472695800708607,
+      "status": "OPTIMAL",
+      "objective_value": 65840,
+      "regular_distribution_penalty": 65840,
+      "regular_distribution_count": 65840,
+      "vars": {
+        "vars_total": 8220,
+        "vars_bool": 2448,
+        "vars_int": 5772
+      },
+      "used_fixed_grid": true,
+      "T": [
+        72,
+        64,
+        56,
+        48,
+        40
+      ]
+    },
+    {
+      "case": "medium",
+      "label": "strided_scaled",
+      "params": {
+        "impl": "strided",
+        "stride": 4,
+        "cluster_stride": 4,
+        "cluster_window": 3,
+        "cluster_k": 2,
+        "cluster_weight": 1,
+        "enable_cluster": true,
+        "scale_by_stride": true,
+        "scale_by_cluster_stride": true
+      },
+      "config": {
+        "impl": "strided",
+        "stride": 4,
+        "cluster_stride": 4,
+        "cluster_window": 3,
+        "cluster_k": 2,
+        "cluster_weight": 1,
+        "enable_cluster": true,
+        "scale_by_stride": true,
+        "scale_by_cluster_stride": true,
+        "disable_zero_skip": false,
+        "zero_skip_active": true,
+        "target_counts_present": true
+      },
+      "runtime_s": 0.08276220801053569,
+      "status": "OPTIMAL",
+      "objective_value": 51200,
+      "regular_distribution_penalty": 51200,
+      "regular_distribution_count": 12800,
+      "vars": {
+        "vars_total": 3620,
+        "vars_bool": 2448,
+        "vars_int": 1172
+      },
+      "used_fixed_grid": true,
+      "T": [
+        72,
+        64,
+        56,
+        48,
+        40
+      ]
+    },
+    {
+      "case": "medium",
+      "label": "strided_unscaled",
+      "params": {
+        "impl": "strided",
+        "stride": 4,
+        "cluster_stride": 4,
+        "cluster_window": 3,
+        "cluster_k": 2,
+        "cluster_weight": 1,
+        "enable_cluster": true,
+        "scale_by_stride": false,
+        "scale_by_cluster_stride": false
+      },
+      "config": {
+        "impl": "strided",
+        "stride": 4,
+        "cluster_stride": 4,
+        "cluster_window": 3,
+        "cluster_k": 2,
+        "cluster_weight": 1,
+        "enable_cluster": true,
+        "scale_by_stride": false,
+        "scale_by_cluster_stride": false,
+        "disable_zero_skip": false,
+        "zero_skip_active": true,
+        "target_counts_present": true
+      },
+      "runtime_s": 0.0816080829827115,
+      "status": "OPTIMAL",
+      "objective_value": 12800,
+      "regular_distribution_penalty": 12800,
+      "regular_distribution_count": 12800,
+      "vars": {
+        "vars_total": 3620,
+        "vars_bool": 2448,
+        "vars_int": 1172
+      },
+      "used_fixed_grid": true,
+      "T": [
+        72,
+        64,
+        56,
+        48,
+        40
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "case": "small",
+      "legacy_vs_strided_scaled": {
+        "vars_total_ratio": 0.8529411764705882,
+        "runtime_ratio": 0.8459160033830401,
+        "objective_delta": 0
+      },
+      "legacy_vs_strided_unscaled": {
+        "vars_total_ratio": 0.8529411764705882,
+        "runtime_ratio": 0.7909017011781078,
+        "objective_delta": 0
+      },
+      "scaled_vs_unscaled": {
+        "vars_total_ratio": 1.0,
+        "runtime_ratio": 0.9349648168554375,
+        "objective_delta": 0
+      }
+    },
+    {
+      "case": "medium",
+      "legacy_vs_strided_scaled": {
+        "vars_total_ratio": 0.44038929440389296,
+        "runtime_ratio": 0.4042565220339526,
+        "objective_delta": -14640
+      },
+      "legacy_vs_strided_unscaled": {
+        "vars_total_ratio": 0.44038929440389296,
+        "runtime_ratio": 0.39861913534556037,
+        "objective_delta": -53040
+      },
+      "scaled_vs_unscaled": {
+        "vars_total_ratio": 1.0,
+        "runtime_ratio": 0.9860549270546616,
+        "objective_delta": -38400
+      }
+    }
+  ]
+}

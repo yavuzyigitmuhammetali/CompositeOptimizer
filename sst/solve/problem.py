@@ -459,6 +459,7 @@ class SSTProblem:
             "half_laminate": half_laminate,
             "locks": self.locks,
             "targets": self.targets,
+            "target_counts": self.targets,
             "counts_semantics": self.counts_semantics,
         }
         vars = self._build_variables(model, data)

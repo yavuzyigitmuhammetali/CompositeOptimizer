@@ -50,6 +50,11 @@ For the stable Basic Mode API entrypoint, schema, and examples, see:
 
 - `docs/basic_mode_api.md`
 
+## RegularDistribution Rule
+Details on the RegularDistribution rule (legacy vs strided, parameters, tests, and benchmarking) are in:
+
+- `docs/regular_distribution.md`
+
 ## Determinism Notes
 - For Boeing QA runs, prefer `num_search_workers=1` with a fixed seed for reproducible stacks.
 - Multi-worker runs may return different but still valid solutions; use the quality gate determinism summary to confirm metrics stability.
