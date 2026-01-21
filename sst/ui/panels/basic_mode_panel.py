@@ -201,7 +201,7 @@ class BasicModePanel(QGroupBox):
         super().__init__(parent)
         self._panels: List[Dict[str, Any]] = []
         self._setup_ui()
-        self._set_default_panels(3)
+        self._set_default_panels(8)
 
     def _setup_ui(self) -> None:
         """Set up the UI."""
@@ -217,7 +217,7 @@ class BasicModePanel(QGroupBox):
 
         self._panel_count_spin = QSpinBox()
         self._panel_count_spin.setRange(1, 20)
-        self._panel_count_spin.setValue(3)
+        self._panel_count_spin.setValue(8)
         self._panel_count_spin.valueChanged.connect(self._on_panel_count_changed)
         count_layout.addWidget(self._panel_count_spin)
 
@@ -256,28 +256,41 @@ class BasicModePanel(QGroupBox):
 
     def _set_default_panels(self, count: int) -> None:
         """Set up default panels."""
-        self._panels = []
-        base_thickness = 72
-        for i in range(count):
-            # Decrease thickness for each panel
-            thickness = base_thickness - (i * 8)
-            if thickness < 4:
-                thickness = 4
+        default_panels = [
+            {"name": "P1", "count0": 16, "count90": 16, "count45": 8, "countm45": 8},
+            {"name": "P2", "count0": 14, "count90": 14, "count45": 8, "countm45": 8},
+            {"name": "P3", "count0": 12, "count90": 12, "count45": 8, "countm45": 8},
+            {"name": "P4", "count0": 10, "count90": 10, "count45": 8, "countm45": 8},
+            {"name": "P5", "count0": 8, "count90": 8, "count45": 8, "countm45": 8},
+            {"name": "P6", "count0": 6, "count90": 6, "count45": 8, "countm45": 8},
+            {"name": "P7", "count0": 4, "count90": 4, "count45": 8, "countm45": 8},
+            {"name": "P8", "count0": 2, "count90": 2, "count45": 8, "countm45": 8},
+        ]
 
-            # Distribute among angles (example)
-            count90 = thickness // 2
-            count0 = thickness // 6
-            remaining = thickness - count90 - count0
-            count45 = remaining // 2
-            countm45 = remaining - count45
-
-            self._panels.append({
-                "name": f"P{i + 1}",
-                "count0": count0,
-                "count90": count90,
-                "count45": count45,
-                "countm45": countm45,
-            })
+        if count <= len(default_panels):
+            self._panels = [dict(panel) for panel in default_panels[:count]]
+        else:
+            self._panels = [dict(panel) for panel in default_panels]
+            for i in range(len(default_panels), count):
+                prev_thickness = sum([
+                    self._panels[i - 1].get("count0", 0),
+                    self._panels[i - 1].get("count90", 0),
+                    self._panels[i - 1].get("count45", 0),
+                    self._panels[i - 1].get("countm45", 0),
+                ])
+                thickness = max(4, prev_thickness - 8)
+                count90 = thickness // 2
+                count0 = thickness // 6
+                remaining = thickness - count90 - count0
+                count45 = remaining // 2
+                countm45 = remaining - count45
+                self._panels.append({
+                    "name": f"P{i + 1}",
+                    "count0": count0,
+                    "count90": count90,
+                    "count45": count45,
+                    "countm45": countm45,
+                })
 
         self._update_summary()
         self._update_validation()
