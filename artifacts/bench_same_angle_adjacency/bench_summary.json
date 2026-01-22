@@ -1,0 +1,747 @@
+{
+  "settings": {
+    "time_limit_small_s": 0.2,
+    "time_limit_large_s": 2.0,
+    "workers": 1,
+    "seed": 7,
+    "cases": [
+      "small",
+      "medium",
+      "large"
+    ],
+    "use_fixed_grid": false,
+    "max_len_track": 8
+  },
+  "results": [
+    {
+      "case": "small",
+      "impl": "legacy",
+      "band_k": null,
+      "time_limit_s": 0.2,
+      "runtime_s": 0.12282579194288701,
+      "status": "OPTIMAL",
+      "objective_value": 0,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 1290,
+        "vars_bool": 1032,
+        "vars_int": 258
+      },
+      "T": [
+        24,
+        20,
+        16
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "small",
+      "impl": "banded_lexi",
+      "band_k": null,
+      "time_limit_s": 0.2,
+      "runtime_s": 0.21986554202158004,
+      "status": "FEASIBLE",
+      "objective_value": 7,
+      "same_angle_penalty": 7,
+      "same_angle_count": 7,
+      "vars": {
+        "vars_total": 858,
+        "vars_bool": 600,
+        "vars_int": 258
+      },
+      "T": [
+        24,
+        20,
+        16
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "small",
+      "impl": "legacy",
+      "band_k": null,
+      "time_limit_s": 2.0,
+      "runtime_s": 0.12007212499156594,
+      "status": "OPTIMAL",
+      "objective_value": 0,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 1290,
+        "vars_bool": 1032,
+        "vars_int": 258
+      },
+      "T": [
+        24,
+        20,
+        16
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "small",
+      "impl": "banded_lexi",
+      "band_k": null,
+      "time_limit_s": 2.0,
+      "runtime_s": 0.2339413749286905,
+      "status": "OPTIMAL",
+      "objective_value": 0,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 858,
+        "vars_bool": 600,
+        "vars_int": 258
+      },
+      "T": [
+        24,
+        20,
+        16
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "small",
+      "impl": "legacy",
+      "band_k": 4,
+      "time_limit_s": 0.2,
+      "runtime_s": 0.07368504104670137,
+      "status": "OPTIMAL",
+      "objective_value": 0,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 1365,
+        "vars_bool": 1107,
+        "vars_int": 258
+      },
+      "T": [
+        24,
+        20,
+        16
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "small",
+      "impl": "banded_lexi",
+      "band_k": 4,
+      "time_limit_s": 0.2,
+      "runtime_s": 0.05195854103658348,
+      "status": "OPTIMAL",
+      "objective_value": 0,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 672,
+        "vars_bool": 552,
+        "vars_int": 120
+      },
+      "T": [
+        24,
+        20,
+        16
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "small",
+      "impl": "legacy",
+      "band_k": 4,
+      "time_limit_s": 2.0,
+      "runtime_s": 0.07390966603998095,
+      "status": "OPTIMAL",
+      "objective_value": 0,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 1365,
+        "vars_bool": 1107,
+        "vars_int": 258
+      },
+      "T": [
+        24,
+        20,
+        16
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "small",
+      "impl": "banded_lexi",
+      "band_k": 4,
+      "time_limit_s": 2.0,
+      "runtime_s": 0.052579249953851104,
+      "status": "OPTIMAL",
+      "objective_value": 0,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 672,
+        "vars_bool": 552,
+        "vars_int": 120
+      },
+      "T": [
+        24,
+        20,
+        16
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "medium",
+      "impl": "legacy",
+      "band_k": null,
+      "time_limit_s": 0.2,
+      "runtime_s": 0.34436929097864777,
+      "status": "UNKNOWN",
+      "objective_value": null,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 6830,
+        "vars_bool": 5520,
+        "vars_int": 1310
+      },
+      "T": [
+        80,
+        72,
+        64,
+        56,
+        48
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "medium",
+      "impl": "banded_lexi",
+      "band_k": null,
+      "time_limit_s": 0.2,
+      "runtime_s": 0.34807858406566083,
+      "status": "UNKNOWN",
+      "objective_value": null,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 4430,
+        "vars_bool": 3120,
+        "vars_int": 1310
+      },
+      "T": [
+        80,
+        72,
+        64,
+        56,
+        48
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "medium",
+      "impl": "legacy",
+      "band_k": null,
+      "time_limit_s": 2.0,
+      "runtime_s": 2.153574167052284,
+      "status": "FEASIBLE",
+      "objective_value": 56,
+      "same_angle_penalty": 56,
+      "same_angle_count": 56,
+      "vars": {
+        "vars_total": 6830,
+        "vars_bool": 5520,
+        "vars_int": 1310
+      },
+      "T": [
+        80,
+        72,
+        64,
+        56,
+        48
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "medium",
+      "impl": "banded_lexi",
+      "band_k": null,
+      "time_limit_s": 2.0,
+      "runtime_s": 2.102438416914083,
+      "status": "UNKNOWN",
+      "objective_value": null,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 4430,
+        "vars_bool": 3120,
+        "vars_int": 1310
+      },
+      "T": [
+        80,
+        72,
+        64,
+        56,
+        48
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "medium",
+      "impl": "legacy",
+      "band_k": 6,
+      "time_limit_s": 0.2,
+      "runtime_s": 0.3530907080275938,
+      "status": "UNKNOWN",
+      "objective_value": null,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 7235,
+        "vars_bool": 5925,
+        "vars_int": 1310
+      },
+      "T": [
+        80,
+        72,
+        64,
+        56,
+        48
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "medium",
+      "impl": "banded_lexi",
+      "band_k": 6,
+      "time_limit_s": 0.2,
+      "runtime_s": 0.2572659580036998,
+      "status": "UNKNOWN",
+      "objective_value": null,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 3080,
+        "vars_bool": 2780,
+        "vars_int": 300
+      },
+      "T": [
+        80,
+        72,
+        64,
+        56,
+        48
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "medium",
+      "impl": "legacy",
+      "band_k": 6,
+      "time_limit_s": 2.0,
+      "runtime_s": 0.6032304170075804,
+      "status": "OPTIMAL",
+      "objective_value": 0,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 7235,
+        "vars_bool": 5925,
+        "vars_int": 1310
+      },
+      "T": [
+        80,
+        72,
+        64,
+        56,
+        48
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "medium",
+      "impl": "banded_lexi",
+      "band_k": 6,
+      "time_limit_s": 2.0,
+      "runtime_s": 0.49582245806232095,
+      "status": "OPTIMAL",
+      "objective_value": 0,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 3080,
+        "vars_bool": 2780,
+        "vars_int": 300
+      },
+      "T": [
+        80,
+        72,
+        64,
+        56,
+        48
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "large",
+      "impl": "legacy",
+      "band_k": null,
+      "time_limit_s": 0.2,
+      "runtime_s": 0.6139878330286592,
+      "status": "UNKNOWN",
+      "objective_value": null,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 21328,
+        "vars_bool": 17280,
+        "vars_int": 4048
+      },
+      "T": [
+        160,
+        150,
+        140,
+        130,
+        120,
+        110,
+        100,
+        90
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "large",
+      "impl": "banded_lexi",
+      "band_k": null,
+      "time_limit_s": 0.2,
+      "runtime_s": 0.8359902499942109,
+      "status": "UNKNOWN",
+      "objective_value": null,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 13648,
+        "vars_bool": 9600,
+        "vars_int": 4048
+      },
+      "T": [
+        160,
+        150,
+        140,
+        130,
+        120,
+        110,
+        100,
+        90
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "large",
+      "impl": "legacy",
+      "band_k": null,
+      "time_limit_s": 2.0,
+      "runtime_s": 2.452057791990228,
+      "status": "FEASIBLE",
+      "objective_value": 297,
+      "same_angle_penalty": 297,
+      "same_angle_count": 297,
+      "vars": {
+        "vars_total": 21328,
+        "vars_bool": 17280,
+        "vars_int": 4048
+      },
+      "T": [
+        160,
+        150,
+        140,
+        130,
+        120,
+        110,
+        100,
+        90
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "large",
+      "impl": "banded_lexi",
+      "band_k": null,
+      "time_limit_s": 2.0,
+      "runtime_s": 2.4307154159760103,
+      "status": "UNKNOWN",
+      "objective_value": null,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 13648,
+        "vars_bool": 9600,
+        "vars_int": 4048
+      },
+      "T": [
+        160,
+        150,
+        140,
+        130,
+        120,
+        110,
+        100,
+        90
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "large",
+      "impl": "legacy",
+      "band_k": 6,
+      "time_limit_s": 0.2,
+      "runtime_s": 0.7163415829418227,
+      "status": "UNKNOWN",
+      "objective_value": null,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 22616,
+        "vars_bool": 18568,
+        "vars_int": 4048
+      },
+      "T": [
+        160,
+        150,
+        140,
+        130,
+        120,
+        110,
+        100,
+        90
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "large",
+      "impl": "banded_lexi",
+      "band_k": 6,
+      "time_limit_s": 0.2,
+      "runtime_s": 0.3764266250655055,
+      "status": "UNKNOWN",
+      "objective_value": null,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 8928,
+        "vars_bool": 8416,
+        "vars_int": 512
+      },
+      "T": [
+        160,
+        150,
+        140,
+        130,
+        120,
+        110,
+        100,
+        90
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "large",
+      "impl": "legacy",
+      "band_k": 6,
+      "time_limit_s": 2.0,
+      "runtime_s": 2.487524415948428,
+      "status": "FEASIBLE",
+      "objective_value": 6,
+      "same_angle_penalty": 6,
+      "same_angle_count": 6,
+      "vars": {
+        "vars_total": 22616,
+        "vars_bool": 18568,
+        "vars_int": 4048
+      },
+      "T": [
+        160,
+        150,
+        140,
+        130,
+        120,
+        110,
+        100,
+        90
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    },
+    {
+      "case": "large",
+      "impl": "banded_lexi",
+      "band_k": 6,
+      "time_limit_s": 2.0,
+      "runtime_s": 2.166500375024043,
+      "status": "UNKNOWN",
+      "objective_value": null,
+      "same_angle_penalty": 0,
+      "same_angle_count": 0,
+      "vars": {
+        "vars_total": 8928,
+        "vars_bool": 8416,
+        "vars_int": 512
+      },
+      "T": [
+        160,
+        150,
+        140,
+        130,
+        120,
+        110,
+        100,
+        90
+      ],
+      "use_fixed_grid": false,
+      "max_len_track": 8
+    }
+  ],
+  "deltas": [
+    {
+      "case": "small",
+      "band_k": null,
+      "time_limit_s": 0.2,
+      "legacy_vs_banded_lexi": {
+        "vars_total_ratio": 0.6651162790697674,
+        "runtime_ratio": 1.7900600398637423,
+        "objective_delta": 7
+      }
+    },
+    {
+      "case": "small",
+      "band_k": null,
+      "time_limit_s": 2.0,
+      "legacy_vs_banded_lexi": {
+        "vars_total_ratio": 0.6651162790697674,
+        "runtime_ratio": 1.9483404241002888,
+        "objective_delta": 0
+      }
+    },
+    {
+      "case": "small",
+      "band_k": 4,
+      "time_limit_s": 0.2,
+      "legacy_vs_banded_lexi": {
+        "vars_total_ratio": 0.49230769230769234,
+        "runtime_ratio": 0.7051436804337573,
+        "objective_delta": 0
+      }
+    },
+    {
+      "case": "small",
+      "band_k": 4,
+      "time_limit_s": 2.0,
+      "legacy_vs_banded_lexi": {
+        "vars_total_ratio": 0.49230769230769234,
+        "runtime_ratio": 0.7113988300990117,
+        "objective_delta": 0
+      }
+    },
+    {
+      "case": "medium",
+      "band_k": null,
+      "time_limit_s": 0.2,
+      "legacy_vs_banded_lexi": {
+        "vars_total_ratio": 0.6486090775988287,
+        "runtime_ratio": 1.0107712655692143,
+        "objective_delta": null
+      }
+    },
+    {
+      "case": "medium",
+      "band_k": null,
+      "time_limit_s": 2.0,
+      "legacy_vs_banded_lexi": {
+        "vars_total_ratio": 0.6486090775988287,
+        "runtime_ratio": 0.9762554032637784,
+        "objective_delta": null
+      }
+    },
+    {
+      "case": "medium",
+      "band_k": 6,
+      "time_limit_s": 0.2,
+      "legacy_vs_banded_lexi": {
+        "vars_total_ratio": 0.4257083621285418,
+        "runtime_ratio": 0.7286115215005732,
+        "objective_delta": null
+      }
+    },
+    {
+      "case": "medium",
+      "band_k": 6,
+      "time_limit_s": 2.0,
+      "legacy_vs_banded_lexi": {
+        "vars_total_ratio": 0.4257083621285418,
+        "runtime_ratio": 0.8219453861791758,
+        "objective_delta": 0
+      }
+    },
+    {
+      "case": "large",
+      "band_k": null,
+      "time_limit_s": 0.2,
+      "legacy_vs_banded_lexi": {
+        "vars_total_ratio": 0.6399099774943736,
+        "runtime_ratio": 1.3615746192729348,
+        "objective_delta": null
+      }
+    },
+    {
+      "case": "large",
+      "band_k": null,
+      "time_limit_s": 2.0,
+      "legacy_vs_banded_lexi": {
+        "vars_total_ratio": 0.6399099774943736,
+        "runtime_ratio": 0.9912961366229076,
+        "objective_delta": null
+      }
+    },
+    {
+      "case": "large",
+      "band_k": 6,
+      "time_limit_s": 0.2,
+      "legacy_vs_banded_lexi": {
+        "vars_total_ratio": 0.39476476830562435,
+        "runtime_ratio": 0.5254848162235988,
+        "objective_delta": null
+      }
+    },
+    {
+      "case": "large",
+      "band_k": 6,
+      "time_limit_s": 2.0,
+      "legacy_vs_banded_lexi": {
+        "vars_total_ratio": 0.39476476830562435,
+        "runtime_ratio": 0.87094637589638,
+        "objective_delta": null
+      }
+    }
+  ]
+}
