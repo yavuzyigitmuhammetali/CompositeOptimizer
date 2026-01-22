@@ -3,8 +3,16 @@ from __future__ import annotations
 from sst.rules.base import Rule, _bool_and, _bool_eq
 
 
+_MAX_INT64 = (1 << 63) - 1
+
+
 class SameAngleAdjacencyRule(Rule):
     name = "SameAngleAdjacency"
+
+    def _impl(self) -> str:
+        params = self.config.params or {}
+        impl = params.get("impl", "legacy")
+        return str(impl).strip().lower()
 
     def _run_weights(self):
         params = self.config.params or {}
@@ -12,6 +20,52 @@ class SameAngleAdjacencyRule(Rule):
         w3 = int(params.get("w3", 3))
         w4 = int(params.get("w4", 5))
         return w2, w3, w4
+
+    def _resolve_max_len_track(self, default: int = 8) -> int:
+        params = self.config.params or {}
+        max_len_track = params.get("max_len_track", default)
+        try:
+            max_len_track = int(max_len_track)
+        except (TypeError, ValueError):
+            raise ValueError("max_len_track must be an integer")
+        if max_len_track < 2:
+            max_len_track = 2
+        return max_len_track
+
+    def _safe_cap(self, base: int, cap: int) -> int:
+        weight = self.config.weight
+        try:
+            weight = int(weight)
+        except (TypeError, ValueError):
+            weight = 1
+        weight = max(1, abs(weight))
+        max_coeff = _MAX_INT64 // weight
+        if max_coeff < 1:
+            return 1
+        value = 1
+        safe_cap = 1
+        for run_len in range(2, cap + 1):
+            if value > max_coeff:
+                break
+            safe_cap = run_len
+            if run_len == cap:
+                break
+            if value > max_coeff // base:
+                break
+            value *= base
+        return safe_cap
+
+    def _segments_for_band(self, r_full: int, band_k):
+        if band_k is None:
+            return [(0, r_full)]
+        band_k = int(band_k)
+        if band_k <= 0 or r_full <= 0:
+            return []
+        top_end = min(band_k, r_full)
+        bottom_start = max(r_full - band_k, 0)
+        if bottom_start <= top_end:
+            return [(0, r_full)]
+        return [(0, top_end), (bottom_start, r_full)]
 
     def _build_linear_penalties(self, model, vars, data):
         angle = vars["angle"]
@@ -140,9 +194,94 @@ class SameAngleAdjacencyRule(Rule):
                     )
         return penalties
 
+    def _build_banded_lexi_penalties(self, model, vars, data):
+        angle = vars["angle"]
+        active = vars["active"]
+        R = data["R"]
+        R_full = data.get("R_full", R)
+        row_map = data.get("row_map_full_to_model")
+        band_k = data.get("adjacency_band_k")
+        P = data["P"]
+        max_len_track = self._resolve_max_len_track()
+
+        none_symbol = 4
+        penalties = []
+        segments = self._segments_for_band(R_full, band_k)
+        if not segments:
+            return penalties
+        for seg_idx, (start, end) in enumerate(segments):
+            seg_len = end - start
+            if seg_len < 2:
+                continue
+            base = seg_len + 1
+            cap = min(max_len_track, seg_len)
+            cap = self._safe_cap(base, cap)
+            # Auto-cap to keep penalty * weight within 64-bit objective limits.
+            if cap < 2:
+                continue
+
+            run_penalties = [0] * (cap + 1)
+            value = 1
+            for run_len in range(2, cap + 1):
+                run_penalties[run_len] = value
+                value *= base
+            max_penalty = run_penalties[-1]
+            penalty_table = [(run_len, run_penalties[run_len]) for run_len in range(cap + 1)]
+            advance_table = [(run_len, min(run_len + 1, cap)) for run_len in range(cap + 1)]
+
+            for p in range(P):
+                prev_angle = [
+                    model.NewIntVar(0, none_symbol, f"same_prev_angle_{p}_{seg_idx}_{i}")
+                    for i in range(seg_len + 1)
+                ]
+                run_len = [
+                    model.NewIntVar(0, cap, f"same_run_len_{p}_{seg_idx}_{i}")
+                    for i in range(seg_len + 1)
+                ]
+                model.Add(prev_angle[0] == none_symbol)
+                model.Add(run_len[0] == 0)
+                for offset, r_full in enumerate(range(start, end)):
+                    r_idx = row_map[r_full] if row_map else r_full
+                    kept = active[r_idx][p]
+                    angle_i = angle[r_idx]
+
+                    same = _bool_eq(
+                        model, prev_angle[offset], angle_i, f"same_eq_{p}_{seg_idx}_{offset}"
+                    )
+
+                    model.AddAllowedAssignments(
+                        [run_len[offset], run_len[offset + 1]], advance_table
+                    ).OnlyEnforceIf([kept, same])
+                    model.Add(run_len[offset + 1] == 1).OnlyEnforceIf([kept, same.Not()])
+                    model.Add(run_len[offset + 1] == run_len[offset]).OnlyEnforceIf(
+                        kept.Not()
+                    )
+
+                    penalty = model.NewIntVar(
+                        0, max_penalty, f"same_penalty_{p}_{seg_idx}_{offset}"
+                    )
+                    model.Add(penalty == 0).OnlyEnforceIf(kept.Not())
+                    model.Add(penalty == 0).OnlyEnforceIf(same.Not())
+                    model.AddAllowedAssignments(
+                        [run_len[offset + 1], penalty], penalty_table
+                    ).OnlyEnforceIf([kept, same])
+                    penalties.append(penalty)
+
+                    model.Add(prev_angle[offset + 1] == angle_i).OnlyEnforceIf(kept)
+                    model.Add(prev_angle[offset + 1] == prev_angle[offset]).OnlyEnforceIf(
+                        kept.Not()
+                    )
+        return penalties
+
     def add_soft(self, model, vars, data):
         penalties = []
-        penalty_terms = self._build_linear_penalties(model, vars, data)
+        impl = self._impl()
+        if impl == "legacy":
+            penalty_terms = self._build_linear_penalties(model, vars, data)
+        elif impl == "banded_lexi":
+            penalty_terms = self._build_banded_lexi_penalties(model, vars, data)
+        else:
+            raise ValueError(f"Unknown SameAngleAdjacency impl: {impl}")
         for penalty in penalty_terms:
             penalties.append((penalty, self.config.weight))
         return penalties

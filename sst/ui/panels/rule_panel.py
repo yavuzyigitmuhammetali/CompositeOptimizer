@@ -160,7 +160,30 @@ RULE_DEFINITIONS = [
         "default_mode": "SOFT",
         "default_weight": 10,
         "default_enabled": False,
-        "params": [],
+        "params": [
+            {
+                "name": "impl",
+                "label": "Impl",
+                "type": "choice",
+                "default": "legacy",
+                "options": [
+                    {"label": "legacy", "value": "legacy"},
+                    {"label": "banded_lexi", "value": "banded_lexi"},
+                ],
+            },
+            {
+                "name": "max_len_track",
+                "label": "Max Run Track",
+                "type": "int",
+                "default": 8,
+                "min": 2,
+                "max": 32,
+                "tooltip": (
+                    "Higher values increase objective magnitude and may slow down "
+                    "or overflow; solver will auto-cap for safety."
+                ),
+            },
+        ],
     },
     {
         "name": "InterlaminarShear",
@@ -444,6 +467,9 @@ class RuleWidget(QFrame):
             widget.setRange(param.get("min", 0), param.get("max", 100))
             widget.setValue(param.get("default", 0))
             widget.setFixedWidth(60)
+            tooltip = param.get("tooltip")
+            if tooltip:
+                widget.setToolTip(tooltip)
             widget.valueChanged.connect(lambda: self.changed.emit())
             return widget
         elif param_type == "bool":
@@ -463,6 +489,9 @@ class RuleWidget(QFrame):
             widget.setRange(int(param.get("min", 0)), int(param.get("max", 100)))
             widget.setValue(int(param.get("default", 0)))
             widget.setFixedWidth(60)
+            tooltip = param.get("tooltip")
+            if tooltip:
+                widget.setToolTip(tooltip)
             widget.valueChanged.connect(lambda: self.changed.emit())
             return widget
         elif param_type == "choice":
@@ -476,6 +505,9 @@ class RuleWidget(QFrame):
                     if widget.itemData(idx) == default_value:
                         widget.setCurrentIndex(idx)
                         break
+            tooltip = param.get("tooltip")
+            if tooltip:
+                widget.setToolTip(tooltip)
             widget.currentIndexChanged.connect(lambda: self.changed.emit())
             return widget
 
