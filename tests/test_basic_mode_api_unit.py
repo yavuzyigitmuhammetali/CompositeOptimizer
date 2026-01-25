@@ -80,6 +80,26 @@ def test_basic_mode_warns_on_soft_not_supported_rule():
     assert warning["reason"] == "supports_soft=false"
 
 
+def test_basic_mode_warns_on_hard_unsupported_rule():
+    request = _base_request()
+    request["panels"] = [
+        {"name": "P1", "count0": 2, "count90": 0, "count45": 3, "countm45": 3}
+    ]
+    request["rules"] = [{"name": "BucklingPlacement", "mode": "HARD", "weight": 5}]
+    response = solve_basic_mode(request)
+    data = response.to_dict()
+    assert response.status == "OK"
+    warnings = {warn["code"] for warn in data.get("warnings", [])}
+    assert "RULE_HARD_UNSUPPORTED" in warnings
+    warning = next(warn for warn in data["warnings"] if warn["code"] == "RULE_HARD_UNSUPPORTED")
+    assert warning["rule_name"] == "BucklingPlacement"
+    assert warning["message"] == "BucklingPlacement is SOFT-only; applied as SOFT."
+    assert warning["requested_mode"] == "HARD"
+    assert warning["applied_mode"] == "SOFT"
+    penalty = data["solutions"][0]["rule_report"]["BucklingPlacement"]["penalty"]
+    assert penalty > 0
+
+
 def test_basic_mode_surface_plies_infeasible_thickness():
     request = _base_request()
     request["panels"] = [

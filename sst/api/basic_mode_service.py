@@ -202,7 +202,11 @@ def _parse_panels(panels: Any, errors: List[ValidationIssue]) -> List[Dict[str, 
 
 
 def _parse_rules(
-    rules_cfg: Any, errors: List[ValidationIssue], warnings: List[ValidationIssue]
+    rules_cfg: Any,
+    errors: List[ValidationIssue],
+    warnings: List[ValidationIssue],
+    *,
+    r_full: Optional[int] = None,
 ) -> List[Any]:
     if rules_cfg is None:
         return []
@@ -288,6 +292,8 @@ def _parse_rules(
                 )
             )
             continue
+        supports_hard = getattr(rule_cls, "supports_hard", True)
+        supports_soft = getattr(rule_cls, "supports_soft", True)
         params = entry.get("params", {})
         if params is None:
             params = {}
@@ -301,6 +307,73 @@ def _parse_rules(
                 )
             )
             continue
+        if _rule_key(name) == _rule_key("BucklingPlacement"):
+            max_power = 6
+            distance_power = params.get("distance_power")
+            if distance_power is not None:
+                try:
+                    distance_power = _coerce_int(distance_power)
+                except (TypeError, ValueError):
+                    errors.append(
+                        ValidationIssue(
+                            code="RULE_PARAMS_INVALID",
+                            message="distance_power must be an integer.",
+                            field_path=f"rules[{idx}].params.distance_power",
+                            details={"rule": name},
+                        )
+                    )
+                    continue
+                if distance_power < 1 or distance_power > max_power:
+                    errors.append(
+                        ValidationIssue(
+                            code="RULE_PARAMS_INVALID",
+                            message=f"distance_power must be between 1 and {max_power}.",
+                            field_path=f"rules[{idx}].params.distance_power",
+                            details={"rule": name},
+                        )
+                    )
+                    continue
+                params["distance_power"] = distance_power
+            ignore_first = params.get("ignore_first_n_surface")
+            if ignore_first is not None:
+                try:
+                    ignore_first = _coerce_int(ignore_first)
+                except (TypeError, ValueError):
+                    errors.append(
+                        ValidationIssue(
+                            code="RULE_PARAMS_INVALID",
+                            message="ignore_first_n_surface must be an integer.",
+                            field_path=f"rules[{idx}].params.ignore_first_n_surface",
+                            details={"rule": name},
+                        )
+                    )
+                    continue
+                if ignore_first < 0:
+                    errors.append(
+                        ValidationIssue(
+                            code="RULE_PARAMS_INVALID",
+                            message="ignore_first_n_surface must be >= 0.",
+                            field_path=f"rules[{idx}].params.ignore_first_n_surface",
+                            details={"rule": name},
+                        )
+                    )
+                    continue
+                if r_full is not None and r_full > 0:
+                    max_ignore = max(0, (int(r_full) - 1) // 2)
+                    if ignore_first > max_ignore:
+                        errors.append(
+                            ValidationIssue(
+                                code="RULE_PARAMS_INVALID",
+                                message=(
+                                    "ignore_first_n_surface must be <= "
+                                    f"{max_ignore} for the current stack thickness."
+                                ),
+                                field_path=f"rules[{idx}].params.ignore_first_n_surface",
+                                details={"rule": name},
+                            )
+                        )
+                        continue
+                params["ignore_first_n_surface"] = ignore_first
         if _rule_key(name) == _rule_key("MaxGrouping"):
             max_group = params.get("max_group")
             if max_group is not None:
@@ -347,6 +420,19 @@ def _parse_rules(
                     )
                 )
         config = RuleConfig(enabled=enabled, mode=mode, weight=weight, params=params)
+        if enabled and mode == "HARD" and not supports_hard and supports_soft:
+            warnings.append(
+                ValidationIssue(
+                    code="RULE_HARD_UNSUPPORTED",
+                    message=f"{rule_cls.name} is SOFT-only; applied as SOFT.",
+                    field_path=f"rules[{idx}]",
+                    rule_name=rule_cls.name,
+                    requested_mode="HARD",
+                    applied_mode="SOFT",
+                    reason="supports_hard=false",
+                )
+            )
+            config.mode = "SOFT"
         rule = rule_cls(config)
         if (
             rule.config.enabled
@@ -871,8 +957,8 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
 
     panels = _parse_panels(request.get("panels"), errors)
     _validate_panel_order(panels, errors)
-
-    rules = _parse_rules(request.get("rules", []), errors, warnings)
+    r_full = max((panel.get("thickness", 0) for panel in panels), default=0)
+    rules = _parse_rules(request.get("rules", []), errors, warnings, r_full=r_full)
 
     solve_cfg = _parse_solve_config(request.get("solve"), errors)
 

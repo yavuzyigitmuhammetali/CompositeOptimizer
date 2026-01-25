@@ -90,9 +90,12 @@
     {
       "name": "BucklingPlacement",
       "enabled": true,
-      "mode": "HARD",
+      "mode": "SOFT",
       "weight": 1,
-      "params": {}
+      "params": {
+        "distance_power": 2,
+        "ignore_first_n_surface": 0
+      }
     }
   ],
   "solve": {

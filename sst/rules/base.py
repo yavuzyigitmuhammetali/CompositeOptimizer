@@ -47,6 +47,7 @@ def _normalize_angle_value(value) -> Optional[int]:
 class Rule:
     name = "Rule"
     supports_soft = True
+    supports_hard = True
 
     def __init__(self, config: RuleConfig):
         self.config = config

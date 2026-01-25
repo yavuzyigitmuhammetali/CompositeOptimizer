@@ -498,6 +498,10 @@ class SSTProblem:
                 continue
             mode = rule.config.mode.upper()
             if mode == "HARD":
+                if not rule.supports_hard and rule.supports_soft:
+                    penalty_map[rule.name] = rule.add_soft(model, vars, data)
+                    notes[rule.name] = "HARD not supported; applied as SOFT."
+                    continue
                 assumption = None
                 if assumption_fn is not None:
                     if isinstance(rule, MaxGroupingRule) and not rule.config.params.get(
