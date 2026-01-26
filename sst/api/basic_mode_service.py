@@ -28,6 +28,11 @@ from sst.rules import (
 from sst.solve import SSTProblem, solve_n_best, solve_single_best, solve_timed
 from sst.solve.validation import InputValidator
 from sst.rules.base import Rule
+from sst.validation.orientation_percentage import (
+    evaluate_orientation_percentage_panels,
+    format_orientation_percentage_message,
+    normalize_orientation_pct_params,
+)
 
 
 _ANGLE_KEYS = ("0", "90", "+45", "-45")
@@ -419,6 +424,19 @@ def _parse_rules(
                         reason="migrated_to_no_surface_drop",
                     )
                 )
+        if _rule_key(name) == _rule_key("OrientationPercentage"):
+            try:
+                params = normalize_orientation_pct_params(params)
+            except ValueError as exc:
+                errors.append(
+                    ValidationIssue(
+                        code="RULE_PARAMS_INVALID",
+                        message=str(exc),
+                        field_path=f"rules[{idx}].params",
+                        details={"rule": name},
+                    )
+                )
+                continue
         config = RuleConfig(enabled=enabled, mode=mode, weight=weight, params=params)
         if enabled and mode == "HARD" and not supports_hard and supports_soft:
             warnings.append(
@@ -816,6 +834,42 @@ def _validate_no_surface_drop(
                 )
 
 
+def _validate_orientation_percentages(
+    panels: Sequence[Dict[str, Any]],
+    rules: Sequence[Rule],
+    errors: List[ValidationIssue],
+    warnings: List[ValidationIssue],
+) -> None:
+    for rule in rules:
+        if not isinstance(rule, OrientationPercentageRule):
+            continue
+        if not rule.config.enabled:
+            continue
+        bounds, results = evaluate_orientation_percentage_panels(panels, rule.config.params)
+        for result in results:
+            if result.ok:
+                continue
+            message = format_orientation_percentage_message(result, bounds)
+            issue = ValidationIssue(
+                code="ORIENTATION_PERCENTAGE_VIOLATION",
+                message=message,
+                field_path=f"panels[{result.panel_index}]",
+                details={
+                    "panel_index": result.panel_index,
+                    "panel_name": result.panel_name,
+                    "total": result.total,
+                    "group_counts": result.group_counts,
+                    "group_status": result.group_status,
+                },
+                rule_name=rule.name,
+            )
+            mode = rule.config.mode.upper()
+            if mode == "HARD":
+                errors.append(issue)
+            else:
+                warnings.append(issue)
+
+
 def _counts_per_panel(grid: List[List[str]]) -> List[Dict[str, int]]:
     if not grid:
         return []
@@ -990,6 +1044,7 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
         _validate_balance(panels, errors)
     _validate_surface_plies(panels, rules, errors)
     _validate_no_surface_drop(panels, rules, errors)
+    _validate_orientation_percentages(panels, rules, errors, warnings)
 
     targets = _panel_targets(panels)
     T = [panel["thickness"] for panel in panels]

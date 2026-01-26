@@ -23,6 +23,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sst.validation.orientation_percentage import (
+    evaluate_orientation_percentage_panels,
+    format_orientation_percentage_message,
+    normalize_orientation_pct_params,
+)
+
 
 class ConfigurePanelsDialog(QDialog):
     """Dialog for configuring panel specifications."""
@@ -200,6 +206,7 @@ class BasicModePanel(QGroupBox):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._panels: List[Dict[str, Any]] = []
+        self._rules_config: List[Dict[str, Any]] = []
         self._setup_ui()
         self._set_default_panels(8)
 
@@ -248,6 +255,10 @@ class BasicModePanel(QGroupBox):
 
         self._balance_indicator = QLabel()
         validation_layout.addRow(self.tr("Balance:"), self._balance_indicator)
+
+        self._orientation_indicator = QLabel()
+        self._orientation_indicator.setWordWrap(True)
+        validation_layout.addRow(self.tr("Orientation %:"), self._orientation_indicator)
 
         layout.addWidget(self._validation_frame)
 
@@ -434,6 +445,7 @@ class BasicModePanel(QGroupBox):
                 break
 
         self._set_indicator(self._balance_indicator, balance_ok)
+        self._update_orientation_validation()
 
     def _set_indicator(self, label: QLabel, ok: bool) -> None:
         """Set an indicator label."""
@@ -444,9 +456,77 @@ class BasicModePanel(QGroupBox):
             label.setText("\u2717 Error")
             label.setStyleSheet("color: #dc3545; font-weight: bold;")
 
+    def _set_indicator_status(self, label: QLabel, status: str, message: Optional[str] = None) -> None:
+        """Set an indicator label with status."""
+        if status == "OK":
+            label.setText("\u2713 OK")
+            label.setStyleSheet("color: #28a745; font-weight: bold;")
+        elif status == "WARN":
+            text = f"\u26a0 {message}" if message else "\u26a0 Warning"
+            label.setText(text)
+            label.setStyleSheet("color: #fd7e14; font-weight: bold;")
+        elif status == "ERROR":
+            text = f"\u2717 {message}" if message else "\u2717 Error"
+            label.setText(text)
+            label.setStyleSheet("color: #dc3545; font-weight: bold;")
+        else:
+            label.setText("N/A")
+            label.setStyleSheet("color: #666; font-weight: bold;")
+
+    def _get_orientation_rule_config(self) -> Optional[Dict[str, Any]]:
+        for rule in self._rules_config:
+            name = str(rule.get("name", "")).strip().lower()
+            if name == "orientationpercentage":
+                return rule
+        return None
+
+    def _update_orientation_validation(self) -> None:
+        rule_cfg = self._get_orientation_rule_config()
+        if not rule_cfg or not rule_cfg.get("enabled", True):
+            self._set_indicator_status(self._orientation_indicator, "NA")
+            return
+
+        try:
+            params = normalize_orientation_pct_params(rule_cfg.get("params"))
+        except ValueError as exc:
+            self._set_indicator_status(self._orientation_indicator, "WARN", str(exc))
+            return
+        bounds, results = evaluate_orientation_percentage_panels(self._panels, params)
+        violations = [result for result in results if not result.ok]
+        mode = str(rule_cfg.get("mode", "SOFT")).upper()
+        if not violations:
+            if mode == "HARD":
+                self._set_indicator_status(
+                    self._orientation_indicator,
+                    "WARN",
+                    "HARD not supported; treating as SOFT.",
+                )
+            else:
+                self._set_indicator_status(self._orientation_indicator, "OK")
+            return
+
+        message = format_orientation_percentage_message(violations[0], bounds)
+        if len(violations) > 1:
+            extra = ", ".join(
+                f"P{res.panel_index + 1}" for res in violations[1:4]
+            )
+            suffix = f"\nAdditional panels: {extra}"
+            if len(violations) > 4:
+                suffix += ", ..."
+            message += suffix
+
+        if mode == "HARD":
+            message = "HARD not supported; treating as SOFT.\n" + message
+        self._set_indicator_status(self._orientation_indicator, "WARN", message)
+
     def get_panels(self) -> List[Dict[str, Any]]:
         """Get the panel configurations."""
         return self._panels
+
+    def set_rules_config(self, rules: Optional[List[Dict[str, Any]]]) -> None:
+        """Update rules configuration for validation display."""
+        self._rules_config = list(rules or [])
+        self._update_validation()
 
     def validate(self) -> Dict[str, Any]:
         """Validate the panel configuration."""

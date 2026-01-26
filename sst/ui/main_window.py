@@ -101,6 +101,8 @@ class MainWindow(QMainWindow):
         # Basic Mode Panel
         self._basic_mode_panel = BasicModePanel()
         left_layout.addWidget(self._basic_mode_panel)
+        self._rule_panel.changed.connect(self._on_rules_changed)
+        self._on_rules_changed()
 
         # Solve Mode Panel
         self._solve_mode_panel = SolveModePanel()
@@ -247,6 +249,9 @@ class MainWindow(QMainWindow):
         self.worker_error.connect(self._on_worker_error)
         self.solution_received.connect(self._on_solution_received)
         self.progress_received.connect(self._on_progress_received)
+
+    def _on_rules_changed(self) -> None:
+        self._basic_mode_panel.set_rules_config(self._rule_panel.get_rules_config())
 
     def _log(self, message: str) -> None:
         """Add a message to the log panel."""

@@ -302,7 +302,17 @@ RULE_DEFINITIONS = [
         "default_mode": "SOFT",
         "default_weight": 5,
         "default_enabled": False,
-        "params": [],
+        "params": [
+            {
+                "name": "allow_special_max80",
+                "label": "Allow max 80%",
+                "checkbox_label": "Allow max 80% (special cases)",
+                "layout": "inline_checkbox",
+                "type": "bool",
+                "default": False,
+                "tooltip": "Use 80% as the upper bound instead of 67%.",
+            },
+        ],
     },
 ]
 

@@ -67,6 +67,11 @@ Key rule params used in Basic Mode:
 - `NoSurfaceDrop` (drop-only surface rule):
   - `n_surface` (default `1`)
   - `profile` (`"linear"` default or `"flat"`)
+- `OrientationPercentage` (ply orientation ratios):
+  - `min_pct` (default `0.08`)
+  - `max_pct` (default `0.67`)
+  - `allow_special_max80` (default `false`), when true and `max_pct` is omitted, uses `0.80` as the upper bound.
+  - Basic Mode validation uses grouped ratios: `0`, `+/-45` (sum of +45 and -45), `90`.
 
 Warnings are returned when a rule is configured `SOFT` but is enforced `HARD` (e.g., `MaxGrouping`).
 
