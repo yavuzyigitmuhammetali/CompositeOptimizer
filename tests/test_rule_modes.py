@@ -244,6 +244,31 @@ def test_coupling_soft_penalty_minimized():
     )
     assert baseline.rule_report["Coupling"]["penalty"] > 0
     assert soft.rule_report["Coupling"]["penalty"] < baseline.rule_report["Coupling"]["penalty"]
+    metrics = score_sst(soft.grid, band_k=None)
+    assert metrics.coupling_bad <= score_sst(baseline.grid, band_k=None).coupling_bad
+    assert metrics.coupling_bad == soft.rule_report["Coupling"]["count"]
+
+
+def test_coupling_hard_pairs_pm45():
+    rule = CouplingRule(RuleConfig(mode="HARD"))
+    sol = _solve_case(
+        [6],
+        rules=[rule],
+        targets=[{"0": 2, "90": 2, "+45": 1, "-45": 1}],
+    )
+    assert sol.status in ("OPTIMAL", "FEASIBLE")
+    metrics = score_sst(sol.grid, band_k=None)
+    assert metrics.coupling_bad == 0
+
+
+def test_coupling_hard_infeasible_unpaired_pm45():
+    rule = CouplingRule(RuleConfig(mode="HARD"))
+    sol = _solve_case(
+        [1],
+        rules=[rule],
+        targets=[{"0": 0, "90": 0, "+45": 1, "-45": 0}],
+    )
+    assert sol.status == "INFEASIBLE"
 
 
 def test_regular_distribution_soft_penalty_minimized():

@@ -12,7 +12,7 @@ class TestScoringEvaluator(unittest.TestCase):
         ok = [["+45"], ["-45"]]
         m_ok = score_sst(ok, T=[2], band_k=1)
         self.assertEqual(m_ok.total_0_90, 0)
-        self.assertEqual(m_ok.coupling_good, 1)
+        self.assertEqual(m_ok.coupling_good, 2)
         self.assertEqual(m_ok.coupling_bad, 0)
 
         not_preferred = [["+45"], ["0"]]
@@ -24,6 +24,20 @@ class TestScoringEvaluator(unittest.TestCase):
         avoid = [["0"], ["90"]]
         m_avoid = score_sst(avoid, T=[2], band_k=1)
         self.assertEqual(m_avoid.total_0_90, 1)
+        self.assertEqual(m_avoid.coupling_bad, 0)
+
+    def test_scoring_coupling_pairing_semantics(self):
+        from sst_scoring import score_sst
+
+        good = [["+45"], ["-45"], ["0"], ["0"]]
+        bad = [["+45"], ["0"], ["-45"], ["0"]]
+        neutral = [["0"], ["0"], ["90"], ["90"]]
+        m_good = score_sst(good, band_k=None)
+        m_bad = score_sst(bad, band_k=None)
+        m_neutral = score_sst(neutral, band_k=None)
+        self.assertEqual(m_good.coupling_bad, 0)
+        self.assertGreaterEqual(m_bad.coupling_bad, 1)
+        self.assertEqual(m_neutral.coupling_bad, 0)
 
     def test_scoring_interlaminar_sanity(self):
         from sst_scoring import score_sst

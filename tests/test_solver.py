@@ -146,6 +146,30 @@ class TestSST(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertGreater(sol.rule_report["Coupling"]["count"], 0)
 
+    def test_coupling_pairs_across_drop_gap(self):
+        rule = CouplingRule(RuleConfig(mode="SOFT", weight=2))
+        targets = [
+            {"0": 0, "90": 0, "+45": 2, "-45": 2},
+            {"0": 0, "90": 0, "+45": 1, "-45": 1},
+        ]
+        grid = [
+            ["+45", "+45"],
+            ["-45", "DROP"],
+            ["+45", "DROP"],
+            ["-45", "-45"],
+        ]
+        problem = SSTProblem(T=[4, 2], targets=targets, rules=[rule])
+        sol = problem.solve(time_limit_s=0.3, fixed_grid=grid, adjacency_band_k=None)
+        self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
+        errors = validate_solution(
+            [4, 2],
+            sol.grid,
+            targets=targets,
+            expected_rule_counts={"Coupling": sol.rule_report["Coupling"]["count"]},
+        )
+        self.assertEqual(errors, [])
+        self.assertEqual(sol.rule_report["Coupling"]["count"], 0)
+
     def test_same_angle_adjacency_improves_spread(self):
         from sst_scoring import score_sst
 

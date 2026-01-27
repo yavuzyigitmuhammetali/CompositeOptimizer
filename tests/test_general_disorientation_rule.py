@@ -115,3 +115,17 @@ def test_general_disorientation_soft_allows_bad_pair():
     )
     assert sol.status in ("OPTIMAL", "FEASIBLE")
     assert sol.rule_report["GeneralDisorientation"]["count"] > 0
+
+
+def test_general_disorientation_conflicts_with_coupling_hard():
+    disorient = GeneralDisorientationRule(
+        RuleConfig(mode="HARD", params={"max_delta_deg": 45})
+    )
+    coupling = CouplingRule(RuleConfig(mode="HARD"))
+    sol = _solve_case(
+        [2],
+        rules=[disorient, coupling],
+        targets=[{"0": 0, "90": 0, "+45": 1, "-45": 1}],
+        fixed_grid=None,
+    )
+    assert sol.status == "INFEASIBLE"

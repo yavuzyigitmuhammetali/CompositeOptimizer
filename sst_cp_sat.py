@@ -147,7 +147,18 @@ def validate_solution(
             angle_k = grid[k][p]
             if {angle_r, angle_k} == {"0", "90"}:
                 shear_bad += 1
-            if {angle_r, angle_k} != {"+45", "-45"}:
+        for idx, r in enumerate(active_rows):
+            angle = grid[r][p]
+            if angle not in ("+45", "-45"):
+                continue
+            opposite = "-45" if angle == "+45" else "+45"
+            prev_angle = grid[active_rows[idx - 1]][p] if idx > 0 else None
+            next_angle = (
+                grid[active_rows[idx + 1]][p]
+                if idx + 1 < len(active_rows)
+                else None
+            )
+            if not ((prev_angle == opposite) or (next_angle == opposite)):
                 coupling_bad += 1
 
     if expected_rule_counts:

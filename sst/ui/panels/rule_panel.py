@@ -197,9 +197,9 @@ RULE_DEFINITIONS = [
     },
     {
         "name": "Coupling",
-        "description": "Minimize coupling coefficients",
+        "description": "Prefer adjacent +/-45 twin pairing (minimize coupling)",
         "supports_soft": True,
-        "supports_hard": False,
+        "supports_hard": True,
         "default_mode": "SOFT",
         "default_weight": 5,
         "default_enabled": False,

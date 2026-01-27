@@ -166,16 +166,49 @@ def score_sst(
                 total_0_90 += 1
                 if in_band:
                     inband_0_90 += 1
-            is_good = {a, b} == {"+45", "-45"}
-            if is_good:
+        for idx, r in enumerate(active_rows):
+            angle = grid[r][p]
+            if angle not in ("+45", "-45"):
+                continue
+            opposite = "-45" if angle == "+45" else "+45"
+            prev_angle = (
+                grid[active_rows[idx - 1]][p] if idx > 0 else None
+            )
+            next_angle = (
+                grid[active_rows[idx + 1]][p]
+                if idx + 1 < len(active_rows)
+                else None
+            )
+            paired = (prev_angle == opposite) or (next_angle == opposite)
+            if paired:
                 coupling_good += 1
             else:
                 coupling_bad += 1
-            if in_band:
-                if is_good:
+            if band_k is None:
+                if paired:
                     coupling_good_inband += 1
                 else:
                     coupling_bad_inband += 1
+                continue
+            if not _in_band(r, band_k, R):
+                continue
+            prev_inband = (
+                idx > 0 and _in_band(active_rows[idx - 1], band_k, R)
+            )
+            next_inband = (
+                idx + 1 < len(active_rows)
+                and _in_band(active_rows[idx + 1], band_k, R)
+            )
+            if not (prev_inband or next_inband):
+                continue
+            paired_inband = (
+                (prev_inband and prev_angle == opposite)
+                or (next_inband and next_angle == opposite)
+            )
+            if paired_inband:
+                coupling_good_inband += 1
+            else:
+                coupling_bad_inband += 1
     external_violations = 0
     external_preference_miss = 0
     for p in range(P):
