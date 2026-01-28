@@ -13,6 +13,7 @@ from .buckling import BucklingPlacementRule
 from .coupling import CouplingRule
 from .dropoff_package import DropOffPackageRule
 from .dropoff_pairing import DropOffPairingRule
+from .dropoff_strategy import DropOffStrategyRule
 from .dropoff_symmetry import DropOffSymmetryRule
 from .dropoff_uniform import DropOffUniformRule
 from .external_plies import ExternalPliesRule
@@ -40,6 +41,7 @@ __all__ = [
     "CouplingRule",
     "DropOffPackageRule",
     "DropOffPairingRule",
+    "DropOffStrategyRule",
     "DropOffSymmetryRule",
     "DropOffUniformRule",
     "ExternalPliesRule",

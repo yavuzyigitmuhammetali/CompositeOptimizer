@@ -241,6 +241,18 @@ class ResultsPanel(QWidget):
             lines.append(f"  Balanced: {metrics.get('balanced', 'N/A')}")
             lines.append(f"  Max Contiguity: {metrics.get('max_contiguity', 'N/A')}")
             lines.append(f"  Drop Monotonic: {metrics.get('drop_monotonic', 'N/A')}")
+            drop_quality = metrics.get("drop_quality", {})
+            if drop_quality:
+                lines.append(f"  Drop Strategy: {drop_quality.get('strategy_id', 'N/A')}")
+                lines.append(f"  Drop Adjacent Pairs: {metrics.get('drop_adjacent_pairs', 'N/A')}")
+                lines.append(f"  Drop Max Consecutive: {metrics.get('drop_max_consecutive', 'N/A')}")
+                lines.append(f"  Drop Surface Count: {metrics.get('drop_surface_count', 'N/A')}")
+                lines.append(f"  Drop Midplane Violations: {metrics.get('drop_midplane_violations', 'N/A')}")
+                totals = drop_quality.get("totals", {})
+                if totals:
+                    lines.append(f"  Drop Bin Deviation: {totals.get('bin_deviation_sum', 'N/A')}")
+                    lines.append(f"  Drop Cumulative Deviation: {totals.get('cumulative_deviation_sum', 'N/A')}")
+                lines.append(f"  Drop Overlap: {metrics.get('drop_cross_boundary_overlap', 'N/A')}")
 
         # Rule report
         rule_report = sol.get("rule_report", {})
@@ -251,6 +263,12 @@ class ResultsPanel(QWidget):
                 penalty = report.get("penalty", 0)
                 if penalty > 0:
                     lines.append(f"  {rule_name}: {penalty}")
+                if rule_name == "DropOffStrategy":
+                    components = report.get("components", {})
+                    for comp_name, comp_report in components.items():
+                        comp_penalty = comp_report.get("penalty", 0)
+                        if comp_penalty > 0:
+                            lines.append(f"    {comp_name}: {comp_penalty}")
 
         self._details_text.setText("\n".join(lines))
 

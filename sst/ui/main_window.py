@@ -262,6 +262,7 @@ class MainWindow(QMainWindow):
         """Build the solve request from UI state."""
         panels = self._basic_mode_panel.get_panels()
         rules = self._rule_panel.get_rules_config()
+        drop_off = self._rule_panel.get_drop_off_config()
         solve = self._solve_mode_panel.get_solve_config()
 
         # Create artifacts config
@@ -273,6 +274,7 @@ class MainWindow(QMainWindow):
         return {
             "panels": panels,
             "rules": rules,
+            "drop_off": drop_off,
             "solve": solve,
             "artifacts": {
                 "render": True,

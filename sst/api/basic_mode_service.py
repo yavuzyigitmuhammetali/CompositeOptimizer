@@ -12,6 +12,7 @@ from sst.rules import (
     CouplingRule,
     DropOffPackageRule,
     DropOffPairingRule,
+    DropOffStrategyRule,
     DropOffSymmetryRule,
     DropOffUniformRule,
     ExternalPliesRule,
@@ -25,6 +26,7 @@ from sst.rules import (
     SameAngleAdjacencyRule,
     SymmetryRule,
 )
+from sst.rules.dropoff_strategy import DEFAULT_STRATEGY_ID, normalize_strategy_id
 from sst.solve import SSTProblem, solve_n_best, solve_single_best, solve_timed
 from sst.solve.validation import InputValidator
 from sst.rules.base import Rule
@@ -33,10 +35,25 @@ from sst.validation.orientation_percentage import (
     format_orientation_percentage_message,
     normalize_orientation_pct_params,
 )
+from sst.scoring.dropoff import drop_quality_metrics
 
 
 _ANGLE_KEYS = ("0", "90", "+45", "-45")
 _COUNT_FIELDS = ("count0", "count90", "count45", "countm45")
+_DROP_OFF_DEFAULT_WEIGHT = 10
+_DROP_OFF_DEFAULT_PARAMS = {
+    "bin_count": 4,
+    "cover_count": 2,
+    "stagger_delta": 1,
+    "anti_package_weight": 1,
+    "binned_weight": 1,
+    "cumulative_weight": 1,
+    "surface_weight": 1,
+    "stagger_weight": 1,
+    "balance_weight": 1,
+    "midplane_weight": 1,
+    "lexicographic": False,
+}
 
 
 def _rule_key(name: str) -> str:
@@ -51,6 +68,7 @@ _RULES_REGISTRY = {
         CouplingRule,
         DropOffPackageRule,
         DropOffPairingRule,
+        DropOffStrategyRule,
         DropOffSymmetryRule,
         DropOffUniformRule,
         ExternalPliesRule,
@@ -134,6 +152,331 @@ def _coerce_int(value: Any) -> int:
     if isinstance(value, float) and not value.is_integer():
         raise ValueError("float is not an int")
     return int(value)
+
+
+def _coerce_bool(value: Any) -> Optional[bool]:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return bool(value)
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in ("true", "yes", "1", "on"):
+            return True
+        if text in ("false", "no", "0", "off"):
+            return False
+    return None
+
+
+def _default_drop_off_config() -> Dict[str, Any]:
+    return {
+        "enabled": True,
+        "strategy_id": DEFAULT_STRATEGY_ID.value,
+        "weight": _DROP_OFF_DEFAULT_WEIGHT,
+        "params": dict(_DROP_OFF_DEFAULT_PARAMS),
+        "explicit": False,
+    }
+
+
+def _clamp_drop_off_param(
+    name: str,
+    value: Any,
+    default: int,
+    min_value: int,
+    max_value: int,
+    warnings: List[ValidationIssue],
+    field_path: str,
+) -> int:
+    raw = value
+    try:
+        parsed = _coerce_int(value)
+    except Exception:
+        warnings.append(
+            ValidationIssue(
+                code="DROP_OFF_PARAM_INVALID",
+                message=f"{name} must be an integer; using default {default}.",
+                field_path=field_path,
+                details={"param": name, "value": raw, "default": default},
+            )
+        )
+        return default
+    if parsed < min_value or parsed > max_value:
+        clamped = max(min_value, min(parsed, max_value))
+        warnings.append(
+            ValidationIssue(
+                code="DROP_OFF_PARAM_CLAMPED",
+                message=f"{name} adjusted to {clamped}.",
+                field_path=field_path,
+                details={"param": name, "value": raw, "applied": clamped},
+            )
+        )
+        return clamped
+    return parsed
+
+
+def _clamp_drop_off_weight(
+    name: str,
+    value: Any,
+    default: int,
+    warnings: List[ValidationIssue],
+    field_path: str,
+) -> int:
+    try:
+        parsed = _coerce_int(value)
+    except Exception:
+        warnings.append(
+            ValidationIssue(
+                code="DROP_OFF_PARAM_INVALID",
+                message=f"{name} must be an integer; using default {default}.",
+                field_path=field_path,
+                details={"param": name, "value": value, "default": default},
+            )
+        )
+        return default
+    if parsed < 0:
+        warnings.append(
+            ValidationIssue(
+                code="DROP_OFF_PARAM_CLAMPED",
+                message=f"{name} adjusted to 0.",
+                field_path=field_path,
+                details={"param": name, "value": value, "applied": 0},
+            )
+        )
+        return 0
+    if parsed > 1000:
+        warnings.append(
+            ValidationIssue(
+                code="DROP_OFF_PARAM_CLAMPED",
+                message=f"{name} adjusted to 1000.",
+                field_path=field_path,
+                details={"param": name, "value": value, "applied": 1000},
+            )
+        )
+        return 1000
+    return parsed
+
+
+def _normalize_drop_off_params(
+    params: Dict[str, Any],
+    warnings: List[ValidationIssue],
+    *,
+    r_full: Optional[int],
+    field_prefix: str,
+) -> Dict[str, Any]:
+    normalized = dict(params or {})
+    r_full_val = max(0, int(r_full or 0))
+    max_bins = min(8, max(1, r_full_val))
+    max_cover = max(0, r_full_val // 4)
+
+    normalized["bin_count"] = _clamp_drop_off_param(
+        "bin_count",
+        normalized.get("bin_count", _DROP_OFF_DEFAULT_PARAMS["bin_count"]),
+        _DROP_OFF_DEFAULT_PARAMS["bin_count"],
+        2,
+        max_bins,
+        warnings,
+        f"{field_prefix}.bin_count",
+    )
+    if max_bins < 2:
+        normalized["bin_count"] = max_bins
+
+    normalized["cover_count"] = _clamp_drop_off_param(
+        "cover_count",
+        normalized.get("cover_count", _DROP_OFF_DEFAULT_PARAMS["cover_count"]),
+        _DROP_OFF_DEFAULT_PARAMS["cover_count"],
+        0,
+        max_cover,
+        warnings,
+        f"{field_prefix}.cover_count",
+    )
+    if max_cover == 0:
+        normalized["cover_count"] = 0
+
+    normalized["stagger_delta"] = _clamp_drop_off_param(
+        "stagger_delta",
+        normalized.get("stagger_delta", _DROP_OFF_DEFAULT_PARAMS["stagger_delta"]),
+        _DROP_OFF_DEFAULT_PARAMS["stagger_delta"],
+        0,
+        2,
+        warnings,
+        f"{field_prefix}.stagger_delta",
+    )
+
+    for weight_key in (
+        "anti_package_weight",
+        "binned_weight",
+        "cumulative_weight",
+        "surface_weight",
+        "stagger_weight",
+        "balance_weight",
+        "midplane_weight",
+    ):
+        normalized[weight_key] = _clamp_drop_off_weight(
+            weight_key,
+            normalized.get(weight_key, _DROP_OFF_DEFAULT_PARAMS[weight_key]),
+            _DROP_OFF_DEFAULT_PARAMS[weight_key],
+            warnings,
+            f"{field_prefix}.{weight_key}",
+        )
+
+    lex_raw = normalized.get("lexicographic", _DROP_OFF_DEFAULT_PARAMS["lexicographic"])
+    lex_bool = _coerce_bool(lex_raw)
+    if lex_bool is None:
+        warnings.append(
+            ValidationIssue(
+                code="DROP_OFF_PARAM_INVALID",
+                message="lexicographic must be a boolean; using default False.",
+                field_path=f"{field_prefix}.lexicographic",
+                details={"param": "lexicographic", "value": lex_raw, "default": False},
+            )
+        )
+        lex_bool = False
+    normalized["lexicographic"] = bool(lex_bool)
+    return normalized
+
+
+def _parse_drop_off_config(
+    cfg: Any,
+    errors: List[ValidationIssue],
+    warnings: List[ValidationIssue],
+    *,
+    r_full: Optional[int],
+) -> Dict[str, Any]:
+    if cfg is None:
+        return _default_drop_off_config()
+    if not isinstance(cfg, dict):
+        errors.append(
+            ValidationIssue(
+                code="DROP_OFF_INVALID",
+                message="drop_off must be an object.",
+                field_path="drop_off",
+            )
+        )
+        return _default_drop_off_config()
+
+    enabled = cfg.get("enabled", True)
+    if not isinstance(enabled, bool):
+        errors.append(
+            ValidationIssue(
+                code="DROP_OFF_INVALID",
+                message="drop_off.enabled must be a boolean.",
+                field_path="drop_off.enabled",
+            )
+        )
+        enabled = True
+
+    params = cfg.get("params", {})
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        errors.append(
+            ValidationIssue(
+                code="DROP_OFF_PARAMS_INVALID",
+                message="drop_off.params must be an object.",
+                field_path="drop_off.params",
+            )
+        )
+        params = {}
+
+    strategy_top = cfg.get("strategy_id")
+    strategy_param = params.get("strategy_id")
+    strategy_raw = strategy_top
+    if strategy_raw is None or not str(strategy_raw).strip():
+        strategy_raw = strategy_param
+
+    strategy_id, strategy_known, strategy_norm = normalize_strategy_id(strategy_raw)
+    if strategy_top is not None and strategy_param is not None:
+        top_id, _, _ = normalize_strategy_id(strategy_top)
+        param_id, _, _ = normalize_strategy_id(strategy_param)
+        if top_id != param_id:
+            warnings.append(
+                ValidationIssue(
+                    code="DROP_OFF_STRATEGY_CONFLICT",
+                    message=(
+                        "drop_off.strategy_id overrides drop_off.params.strategy_id."
+                    ),
+                    field_path="drop_off.strategy_id",
+                    details={
+                        "strategy_id": str(strategy_top),
+                        "params_strategy_id": str(strategy_param),
+                        "applied": top_id.value,
+                    },
+                )
+            )
+
+    if strategy_raw is not None and str(strategy_raw).strip() and not strategy_known:
+        warnings.append(
+            ValidationIssue(
+                code="DROP_OFF_STRATEGY_UNKNOWN",
+                message=f"Unknown drop_off strategy '{strategy_raw}'; using {strategy_id.value}.",
+                field_path="drop_off.strategy_id",
+                details={"strategy_id": str(strategy_raw), "applied": strategy_id.value},
+            )
+        )
+
+    weight = cfg.get("weight", _DROP_OFF_DEFAULT_WEIGHT)
+    try:
+        weight = _coerce_int(weight)
+    except (TypeError, ValueError):
+        errors.append(
+            ValidationIssue(
+                code="DROP_OFF_WEIGHT_INVALID",
+                message="drop_off.weight must be an integer.",
+                field_path="drop_off.weight",
+            )
+        )
+        weight = _DROP_OFF_DEFAULT_WEIGHT
+    if weight < 0:
+        errors.append(
+            ValidationIssue(
+                code="DROP_OFF_WEIGHT_INVALID",
+                message="drop_off.weight must be >= 0.",
+                field_path="drop_off.weight",
+            )
+        )
+        weight = max(0, weight)
+
+    params = _normalize_drop_off_params(
+        params, warnings, r_full=r_full, field_prefix="drop_off.params"
+    )
+    params["strategy_id"] = strategy_id.value
+
+    return {
+        "enabled": enabled,
+        "strategy_id": strategy_id.value,
+        "weight": weight,
+        "params": params,
+        "explicit": True,
+    }
+
+
+def _drop_off_config_from_rule(rule: DropOffStrategyRule) -> Dict[str, Any]:
+    params = dict(rule.config.params or {})
+    strategy_id = getattr(rule.config, "strategy_id", None)
+    if strategy_id is None:
+        strategy_id = params.get("strategy_id", DEFAULT_STRATEGY_ID.value)
+    return {
+        "enabled": rule.config.enabled,
+        "strategy_id": str(strategy_id),
+        "weight": int(rule.config.weight),
+        "params": params,
+        "explicit": True,
+    }
+
+
+def _drop_off_rule_from_config(cfg: Dict[str, Any]) -> Optional[DropOffStrategyRule]:
+    if not cfg or not cfg.get("enabled", True):
+        return None
+    params = dict(cfg.get("params", {}))
+    params["strategy_id"] = cfg.get("strategy_id", DEFAULT_STRATEGY_ID.value)
+    config = RuleConfig(
+        enabled=True,
+        mode="SOFT",
+        weight=int(cfg.get("weight", _DROP_OFF_DEFAULT_WEIGHT)),
+        params=params,
+    )
+    setattr(config, "strategy_id", cfg.get("strategy_id", DEFAULT_STRATEGY_ID.value))
+    return DropOffStrategyRule(config)
 
 
 def _parse_panels(panels: Any, errors: List[ValidationIssue]) -> List[Dict[str, Any]]:
@@ -942,14 +1285,41 @@ def _max_contiguity(grid: List[List[str]]) -> int:
     return max_run
 
 
-def _extract_metrics(grid: List[List[str]]) -> Dict[str, Any]:
-    return {
+def _extract_metrics(grid: List[List[str]], drop_off_cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    metrics = {
         "panel_counts": _counts_per_panel(grid),
         "drop_monotonic": _drop_monotonic(grid),
         "symmetric": _is_symmetric(grid),
         "balanced": _is_balanced(grid),
         "max_contiguity": _max_contiguity(grid),
     }
+    params = dict((drop_off_cfg or {}).get("params", {}))
+    bin_count = params.get("bin_count", _DROP_OFF_DEFAULT_PARAMS["bin_count"])
+    cover_count = params.get("cover_count", _DROP_OFF_DEFAULT_PARAMS["cover_count"])
+    stagger_delta = params.get("stagger_delta", _DROP_OFF_DEFAULT_PARAMS["stagger_delta"])
+    drop_quality = drop_quality_metrics(
+        grid,
+        bin_count=int(bin_count),
+        cover_count=int(cover_count),
+        stagger_delta=int(stagger_delta),
+    )
+    drop_quality["enabled"] = (drop_off_cfg or {}).get("enabled", True)
+    drop_quality["strategy_id"] = (drop_off_cfg or {}).get(
+        "strategy_id", DEFAULT_STRATEGY_ID.value
+    )
+    drop_quality["params"] = {
+        "bin_count": int(bin_count),
+        "cover_count": int(cover_count),
+        "stagger_delta": int(stagger_delta),
+    }
+    metrics["drop_quality"] = drop_quality
+    totals = drop_quality.get("totals", {})
+    metrics["drop_adjacent_pairs"] = totals.get("adjacent_drop_pairs", 0)
+    metrics["drop_max_consecutive"] = totals.get("max_consecutive", 0)
+    metrics["drop_surface_count"] = totals.get("surface_drop_count", 0)
+    metrics["drop_midplane_violations"] = totals.get("midplane_symmetry_violations", 0)
+    metrics["drop_cross_boundary_overlap"] = totals.get("cross_boundary_overlap", 0)
+    return metrics
 
 
 def _render_artifacts(
@@ -1013,6 +1383,33 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
     _validate_panel_order(panels, errors)
     r_full = max((panel.get("thickness", 0) for panel in panels), default=0)
     rules = _parse_rules(request.get("rules", []), errors, warnings, r_full=r_full)
+    drop_off_cfg = _parse_drop_off_config(
+        request.get("drop_off"), errors, warnings, r_full=r_full
+    )
+    explicit_drop_off = "drop_off" in request
+    existing_drop_rule = next(
+        (rule for rule in rules if isinstance(rule, DropOffStrategyRule)), None
+    )
+    if explicit_drop_off:
+        if existing_drop_rule is not None:
+            warnings.append(
+                ValidationIssue(
+                    code="DROP_OFF_RULE_IGNORED",
+                    message="drop_off config overrides DropOffStrategy rule in rules list.",
+                    field_path="drop_off",
+                )
+            )
+        rules = [rule for rule in rules if not isinstance(rule, DropOffStrategyRule)]
+        drop_rule = _drop_off_rule_from_config(drop_off_cfg)
+        if drop_rule is not None:
+            rules.append(drop_rule)
+    else:
+        if existing_drop_rule is not None:
+            drop_off_cfg = _drop_off_config_from_rule(existing_drop_rule)
+        else:
+            drop_rule = _drop_off_rule_from_config(drop_off_cfg)
+            if drop_rule is not None:
+                rules.append(drop_rule)
 
     solve_cfg = _parse_solve_config(request.get("solve"), errors)
 
@@ -1157,7 +1554,7 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
                 "rule_report": evaluated["rule_report"],
                 "notes": evaluated["notes"],
                 "stats": evaluated["stats"],
-                "metrics": _extract_metrics(grid),
+                "metrics": _extract_metrics(grid, drop_off_cfg),
                 "attempt": record.attempt,
                 "seed": record.seed,
                 "stage": record.stage,
@@ -1165,6 +1562,8 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
             }
         )
 
+    drop_off_payload = dict(drop_off_cfg or {})
+    drop_off_payload.pop("explicit", None)
     solver_payload = {
         "mode": mode,
         "status": result.status,
@@ -1172,6 +1571,7 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
         "deterministic": solve_cfg.get("deterministic", False),
         "num_search_workers": workers,
         "random_seed": seed,
+        "drop_off": drop_off_payload,
         "attempts": [
             {
                 "attempt": attempt.attempt,

@@ -692,6 +692,12 @@ class RuleSetPanel(QGroupBox):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._rule_widgets: Dict[str, RuleWidget] = {}
+        self._drop_enabled_checkbox: Optional[QCheckBox] = None
+        self._drop_strategy_combo: Optional[QComboBox] = None
+        self._drop_weight_slider: Optional[QSlider] = None
+        self._drop_weight_spin: Optional[QSpinBox] = None
+        self._drop_param_widgets: Dict[str, QWidget] = {}
+        self._drop_adv_group: Optional[QGroupBox] = None
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -714,6 +720,106 @@ class RuleSetPanel(QGroupBox):
         preset_layout.addWidget(self._preset_combo, 1)
 
         layout.addLayout(preset_layout)
+
+        # Drop-Off Strategy controls
+        drop_group = QGroupBox(self.tr("Drop-Off Strategy"))
+        drop_layout = QFormLayout(drop_group)
+        drop_layout.setContentsMargins(8, 6, 8, 6)
+
+        self._drop_enabled_checkbox = QCheckBox(self.tr("Enabled"))
+        self._drop_enabled_checkbox.setChecked(True)
+        self._drop_enabled_checkbox.stateChanged.connect(self._on_drop_setting_changed)
+        drop_layout.addRow(self.tr("Enable:"), self._drop_enabled_checkbox)
+
+        self._drop_strategy_combo = QComboBox()
+        drop_options = [
+            ("FAST", "FAST: Prevent Packaging", "Lightweight anti-packaging with surface guard."),
+            ("BALANCED", "BALANCED: Binned Uniformity", "Anti-packaging + binned uniformity + surface guard."),
+            ("BEST", "BEST: Cumulative Uniformity", "Anti-packaging + cumulative uniformity + midplane symmetry + surface guard."),
+            ("MULTI_PANEL", "MULTI-PANEL: Stagger Across Boundaries", "Adds cross-boundary staggering to avoid aligned drops."),
+            ("SURFACE_GUARD", "SURFACE-GUARD: Protect Outer Plies", "Penalize drops near outer surfaces only."),
+            ("DROP_AREA_BALANCE", "DROP-AREA: +/-45 Balance", "Adds soft +/-45 drop-balance in the drop-off area."),
+            ("SYMMETRIC_UNIFORM", "SYMMETRIC-UNIFORM: Midplane Bias", "Cumulative uniformity + midplane symmetry + surface guard."),
+        ]
+        for value, label, tooltip in drop_options:
+            idx = self._drop_strategy_combo.count()
+            self._drop_strategy_combo.addItem(self.tr(label), value)
+            self._drop_strategy_combo.setItemData(idx, self.tr(tooltip), Qt.ItemDataRole.ToolTipRole)
+        self._drop_strategy_combo.currentIndexChanged.connect(self._on_drop_setting_changed)
+        drop_layout.addRow(self.tr("Drop-Off Strategy:"), self._drop_strategy_combo)
+
+        weight_widget = QWidget()
+        weight_layout = QHBoxLayout(weight_widget)
+        weight_layout.setContentsMargins(0, 0, 0, 0)
+        weight_layout.setSpacing(6)
+
+        self._drop_weight_slider = QSlider(Qt.Orientation.Horizontal)
+        self._drop_weight_slider.setRange(0, 500)
+        self._drop_weight_slider.setValue(10)
+        self._drop_weight_slider.setFixedWidth(100)
+        self._drop_weight_slider.valueChanged.connect(self._on_drop_weight_changed)
+        weight_layout.addWidget(self._drop_weight_slider)
+
+        self._drop_weight_spin = QSpinBox()
+        self._drop_weight_spin.setRange(0, 500)
+        self._drop_weight_spin.setValue(10)
+        self._drop_weight_spin.setFixedWidth(60)
+        self._drop_weight_spin.valueChanged.connect(self._on_drop_weight_spin_changed)
+        weight_layout.addWidget(self._drop_weight_spin)
+
+        weight_layout.addStretch()
+        drop_layout.addRow(self.tr("Weight:"), weight_widget)
+
+        layout.addWidget(drop_group)
+
+        self._drop_adv_group = QGroupBox(self.tr("Drop-Off Advanced"))
+        self._drop_adv_group.setCheckable(True)
+        self._drop_adv_group.setChecked(False)
+        adv_layout = QFormLayout(self._drop_adv_group)
+        adv_layout.setContentsMargins(8, 6, 8, 6)
+
+        def _add_spin(name: str, label: str, minimum: int, maximum: int, default: int, tooltip: Optional[str] = None) -> None:
+            spin = QSpinBox()
+            spin.setRange(minimum, maximum)
+            spin.setValue(default)
+            spin.setFixedWidth(80)
+            if tooltip:
+                spin.setToolTip(self.tr(tooltip))
+            spin.valueChanged.connect(self._on_drop_setting_changed)
+            adv_layout.addRow(self.tr(label), spin)
+            self._drop_param_widgets[name] = spin
+
+        def _add_weight(name: str, label: str, default: int = 1) -> None:
+            _add_spin(
+                name,
+                label,
+                0,
+                1000,
+                default,
+                "Component weight multiplier (0 disables the component).",
+            )
+
+        _add_spin("bin_count", "Bin Count:", 2, 8, 4, "Number of bins for uniformity.")
+        _add_spin("cover_count", "Cover Count:", 0, 10, 2, "Surface layers to protect.")
+        _add_spin("stagger_delta", "Stagger Delta:", 0, 2, 1, "Cross-boundary offset window.")
+
+        _add_weight("anti_package_weight", "Anti-Package Weight:")
+        _add_weight("binned_weight", "Binned Uniformity Weight:")
+        _add_weight("cumulative_weight", "Cumulative Uniformity Weight:")
+        _add_weight("surface_weight", "Surface Guard Weight:")
+        _add_weight("stagger_weight", "Stagger Weight:")
+        _add_weight("balance_weight", "Drop-Area Balance Weight:")
+        _add_weight("midplane_weight", "Midplane Symmetry Weight:")
+
+        lex_check = QCheckBox(self.tr("Lexicographic (priority tiers)"))
+        lex_check.setToolTip(
+            self.tr("Prioritize surface/midplane symmetry over other components.")
+        )
+        lex_check.stateChanged.connect(self._on_drop_setting_changed)
+        adv_layout.addRow(self.tr("Lexicographic:"), lex_check)
+        self._drop_param_widgets["lexicographic"] = lex_check
+
+        layout.addWidget(self._drop_adv_group)
 
         # Rules scroll area
         scroll = QScrollArea()
@@ -738,6 +844,7 @@ class RuleSetPanel(QGroupBox):
 
         # Apply default preset
         self._apply_preset("Default (TUSAŞ)")
+        self._update_drop_enabled_state()
 
     def _on_preset_changed(self, index: int) -> None:
         """Handle preset selection change."""
@@ -764,6 +871,26 @@ class RuleSetPanel(QGroupBox):
         """Handle rule configuration change."""
         self.changed.emit()
 
+    def _on_drop_setting_changed(self) -> None:
+        self._update_drop_enabled_state()
+        self.changed.emit()
+
+    def _on_drop_weight_changed(self, value: int) -> None:
+        if self._drop_weight_spin is None:
+            return
+        self._drop_weight_spin.blockSignals(True)
+        self._drop_weight_spin.setValue(value)
+        self._drop_weight_spin.blockSignals(False)
+        self.changed.emit()
+
+    def _on_drop_weight_spin_changed(self, value: int) -> None:
+        if self._drop_weight_slider is None:
+            return
+        self._drop_weight_slider.blockSignals(True)
+        self._drop_weight_slider.setValue(value)
+        self._drop_weight_slider.blockSignals(False)
+        self.changed.emit()
+
     def get_rules_config(self) -> List[Dict[str, Any]]:
         """Get the rules configuration."""
         rules = []
@@ -772,3 +899,40 @@ class RuleSetPanel(QGroupBox):
             if config["enabled"]:
                 rules.append(config)
         return rules
+
+    def get_drop_off_config(self) -> Dict[str, Any]:
+        """Get the drop-off strategy configuration."""
+        enabled = True
+        strategy_id = "FAST"
+        weight = 10
+        if self._drop_enabled_checkbox is not None:
+            enabled = self._drop_enabled_checkbox.isChecked()
+        if self._drop_strategy_combo is not None:
+            strategy_id = self._drop_strategy_combo.currentData()
+        if self._drop_weight_spin is not None:
+            weight = self._drop_weight_spin.value()
+        params: Dict[str, Any] = {}
+        for name, widget in self._drop_param_widgets.items():
+            if isinstance(widget, QSpinBox):
+                params[name] = widget.value()
+            elif isinstance(widget, QCheckBox):
+                params[name] = widget.isChecked()
+        return {
+            "enabled": enabled,
+            "strategy_id": strategy_id,
+            "weight": weight,
+            "params": params,
+        }
+
+    def _update_drop_enabled_state(self) -> None:
+        enabled = True
+        if self._drop_enabled_checkbox is not None:
+            enabled = self._drop_enabled_checkbox.isChecked()
+        if self._drop_strategy_combo is not None:
+            self._drop_strategy_combo.setEnabled(enabled)
+        if self._drop_weight_slider is not None:
+            self._drop_weight_slider.setEnabled(enabled)
+        if self._drop_weight_spin is not None:
+            self._drop_weight_spin.setEnabled(enabled)
+        if self._drop_adv_group is not None:
+            self._drop_adv_group.setEnabled(enabled)

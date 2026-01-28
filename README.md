@@ -107,6 +107,7 @@ The Desktop UI provides a comprehensive interface for composite laminate optimiz
   - Preset configurations (Default TUSAŞ, Minimal, Strict)
   - Enable/disable rules, set Hard/Soft mode, adjust weights
   - Configure rule-specific parameters
+  - Drop-Off Strategy dropdown (soft-only) with FAST/BALANCED/BEST/MULTI-PANEL/SURFACE-GUARD/DROP-AREA/SYMMETRIC-UNIFORM options
 - **Basic Mode Panel**: Define panel specifications
   - Set number of panels
   - Configure ply counts per angle (0°, 90°, +45°, -45°)
@@ -171,3 +172,29 @@ To add a new language:
 3. Compile with `lrelease` to generate `.qm` files
 
 Currently shipping English-only.
+
+## Drop-Off Strategies (Basic Mode)
+
+Drop-off is always soft: it never makes the model infeasible. The solver only adds objective penalties.
+
+Default behavior (if not specified) is `FAST`.
+
+**Profiles:**
+- `FAST`: anti-packaging + surface guard
+- `BALANCED`: binned uniformity + anti-packaging + surface guard
+- `BEST`: cumulative uniformity + anti-packaging + midplane symmetry + surface guard
+- `MULTI_PANEL`: cumulative uniformity + anti-packaging + midplane symmetry + cross-boundary stagger + surface guard
+- `SURFACE_GUARD`: surface-only protection for outer plies
+- `DROP_AREA_BALANCE`: adds soft +/-45 drop balance in the drop-off area
+- `SYMMETRIC_UNIFORM`: cumulative uniformity + midplane symmetry + surface guard
+
+**Key params (clamped):**
+- `bin_count`: 2..8
+- `cover_count`: 0..R/4 (R = max thickness)
+- `stagger_delta`: 0..2
+- `anti_package_weight`, `binned_weight`, `cumulative_weight`, `surface_weight`, `stagger_weight`, `balance_weight`, `midplane_weight`: 0..1000
+- `lexicographic`: bool (when true, surface/midplane symmetry dominate lower tiers)
+
+**Drop quality metrics (compare strategies):**
+- `adjacent_drop_pairs`, `max_consecutive`, `surface_drop_count`, `midplane_symmetry_violations`
+- `bin_deviation_sum`, `cumulative_deviation_sum`, `cross_boundary_overlap`

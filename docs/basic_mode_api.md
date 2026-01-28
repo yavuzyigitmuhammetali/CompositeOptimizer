@@ -17,6 +17,7 @@ Top-level fields:
 
 - `panels` (required, list): ordered thickest -> thinnest.
 - `rules` (optional, list): rule configs.
+- `drop_off` (optional, object): drop-off strategy profile (soft-only).
 - `solve` (required, object): solve mode config.
 - `artifacts` (optional, object): image/json artifact output.
 
@@ -74,6 +75,58 @@ Key rule params used in Basic Mode:
   - Basic Mode validation uses grouped ratios: `0`, `+/-45` (sum of +45 and -45), `90`.
 
 Warnings are returned when a rule is configured `SOFT` but is enforced `HARD` (e.g., `MaxGrouping`).
+
+### Drop-Off Strategy (Soft-Only)
+
+Drop-off is always soft in Basic Mode and never adds infeasible constraints. The solver only applies objective penalties.
+
+If `drop_off` is omitted, it defaults to `FAST` with safe parameters.
+
+Schema:
+
+```json
+{
+  "drop_off": {
+    "enabled": true,
+    "strategy_id": "FAST",
+    "weight": 10,
+    "params": {
+      "bin_count": 4,
+      "cover_count": 2,
+      "stagger_delta": 1,
+      "anti_package_weight": 1,
+      "binned_weight": 1,
+      "cumulative_weight": 1,
+      "surface_weight": 1,
+      "stagger_weight": 1,
+      "balance_weight": 1,
+      "midplane_weight": 1,
+      "lexicographic": false
+    }
+  }
+}
+```
+
+Strategy options:
+
+- `FAST`: anti-packaging + surface guard (fastest).
+- `BALANCED`: binned uniformity + anti-packaging + surface guard.
+- `BEST`: cumulative uniformity + anti-packaging + midplane symmetry + surface guard.
+- `MULTI_PANEL`: cumulative uniformity + anti-packaging + cross-boundary stagger + surface guard.
+- `SURFACE_GUARD`: surface-only protection for outer plies.
+- `DROP_AREA_BALANCE`: adds soft +/-45 drop balance in the drop-off area.
+- `SYMMETRIC_UNIFORM`: cumulative uniformity + midplane symmetry + surface guard.
+
+Parameter bounds (clamped if out of range):
+
+- `bin_count`: 2..8
+- `cover_count`: 0..R/4 (R = max thickness)
+- `stagger_delta`: 0..2
+- `lexicographic`: bool (when true, surface/midplane symmetry dominate lower tiers)
+- `anti_package_weight`, `binned_weight`, `cumulative_weight`, `surface_weight`, `stagger_weight`, `balance_weight`, `midplane_weight`: 0..1000
+
+Drop quality metrics are reported under `metrics.drop_quality` and include adjacent pairs, surface drops,
+midplane symmetry violations, uniformity deviations, and cross-boundary overlap for quick comparisons.
 
 ### Solve Modes
 
@@ -143,7 +196,24 @@ When `render` is enabled, SST images are generated using the existing visualizat
         "drop_monotonic": true,
         "symmetric": true,
         "balanced": true,
-        "max_contiguity": 2
+        "max_contiguity": 2,
+        "drop_adjacent_pairs": 0,
+        "drop_max_consecutive": 0,
+        "drop_surface_count": 0,
+        "drop_midplane_violations": 0,
+        "drop_quality": {
+          "strategy_id": "FAST",
+          "totals": {
+            "total_drops": 0,
+            "adjacent_drop_pairs": 0,
+            "max_consecutive": 0,
+            "surface_drop_count": 0,
+            "midplane_symmetry_violations": 0,
+            "bin_deviation_sum": 0,
+            "cumulative_deviation_sum": 0,
+            "cross_boundary_overlap": 0
+          }
+        }
       },
       "attempt": 0,
       "seed": 1,
@@ -158,6 +228,24 @@ When `render` is enabled, SST images are generated using the existing visualizat
     "deterministic": true,
     "num_search_workers": 1,
     "random_seed": 1,
+    "drop_off": {
+      "enabled": true,
+      "strategy_id": "FAST",
+      "weight": 10,
+      "params": {
+        "bin_count": 4,
+        "cover_count": 2,
+        "stagger_delta": 1,
+        "anti_package_weight": 1,
+        "binned_weight": 1,
+        "cumulative_weight": 1,
+        "surface_weight": 1,
+        "stagger_weight": 1,
+        "balance_weight": 1,
+        "midplane_weight": 1,
+        "lexicographic": false
+      }
+    },
     "attempts": []
   },
   "artifacts": {

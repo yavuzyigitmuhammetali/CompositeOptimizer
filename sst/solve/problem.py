@@ -541,6 +541,15 @@ class SSTProblem:
             else:
                 raise ValueError(f"Unknown rule mode: {rule.config.mode}")
 
+            rule_notes = getattr(rule, "notes", None)
+            if rule_notes:
+                note_text = "; ".join(str(note) for note in rule_notes if note)
+                if note_text:
+                    existing = notes.get(rule.name)
+                    notes[rule.name] = (
+                        f"{existing}; {note_text}" if existing else note_text
+                    )
+
         if symmetry_elided:
             notes["Symmetry"] = "Enforced by half-laminate formulation."
             penalty_map.setdefault("Symmetry", [])
@@ -662,7 +671,30 @@ class SSTProblem:
                     val = int(solver.Value(var))
                     penalty_sum += val * weight
                     count_sum += val
-            rule_report[rule.name] = {"penalty": penalty_sum, "count": count_sum}
+            entry = {"penalty": penalty_sum, "count": count_sum}
+            component_penalties = getattr(rule, "component_penalties", None)
+            if component_penalties and status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+                components = {}
+                for comp_name, items in component_penalties.items():
+                    comp_penalty = 0
+                    comp_count = 0
+                    for var, weight in items:
+                        val = int(solver.Value(var))
+                        comp_penalty += val * weight
+                        comp_count += val
+                    components[comp_name] = {
+                        "penalty": comp_penalty,
+                        "count": comp_count,
+                    }
+                if components:
+                    entry["components"] = components
+            strategy_id = getattr(rule, "strategy_id", None)
+            if strategy_id:
+                entry["strategy_id"] = strategy_id
+            component_ids = getattr(rule, "component_ids", None)
+            if component_ids:
+                entry["components_active"] = list(component_ids)
+            rule_report[rule.name] = entry
 
         if "InterlaminarShearTotal" in penalty_map and "InterlaminarShearTotal" not in rule_report:
             penalties = penalty_map.get("InterlaminarShearTotal", [])

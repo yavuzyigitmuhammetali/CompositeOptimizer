@@ -34,6 +34,7 @@ from sst_cp_sat import (
 )
 from sst.solve.engine import solve_n_best, solve_single_best, solve_timed
 from sst_scoring import score_sst
+from sst.scoring.dropoff import drop_quality_metrics
 from sst.api.basic_mode_service import solve_basic_mode
 from sst.scoring.compliance import disorientation_ok, surface_plies_ok
 
@@ -515,6 +516,21 @@ def _solve_case(
             "drop_event_excess": metrics.drop_event_excess,
             "same_angle_adj_total": metrics.same_angle_adj_total,
         }
+        drop_quality = drop_quality_metrics(sol.grid)
+        totals = drop_quality.get("totals", {})
+        metrics_summary.update(
+            {
+                "drop_adjacent_pairs": totals.get("adjacent_drop_pairs", 0),
+                "drop_max_consecutive": totals.get("max_consecutive", 0),
+                "drop_surface_count": totals.get("surface_drop_count", 0),
+                "drop_midplane_violations": totals.get(
+                    "midplane_symmetry_violations", 0
+                ),
+                "drop_cross_boundary_overlap": totals.get(
+                    "cross_boundary_overlap", 0
+                ),
+            }
+        )
         validation_errors = validate_solution(T, sol.grid, targets=targets)
     else:
         metrics_summary = {
@@ -522,7 +538,13 @@ def _solve_case(
             "coupling_bad": -1,
             "drop_event_excess": -1,
             "same_angle_adj_total": -1,
+            "drop_adjacent_pairs": -1,
+            "drop_max_consecutive": -1,
+            "drop_surface_count": -1,
+            "drop_midplane_violations": -1,
+            "drop_cross_boundary_overlap": -1,
         }
+        drop_quality = {"per_boundary": [], "totals": {}}
         validation_errors = ["no grid produced"]
     return {
         "name": name,
@@ -533,6 +555,7 @@ def _solve_case(
         "objective": sol.objective_value,
         "compliance": compliance,
         "metrics": metrics_summary,
+        "drop_quality": drop_quality,
         "rule_report": sol.rule_report,
         "validation_errors": validation_errors,
         "stage_reports": sol.stage_reports,
@@ -965,7 +988,77 @@ def _basic_mode_api_smoke(seed: int) -> Dict[str, object]:
         "errors": payload.get("errors"),
         "warnings": payload.get("warnings"),
         "solutions": len(payload.get("solutions", [])),
+        "drop_off": payload.get("solver", {}).get("drop_off"),
     }
+
+
+def _dropoff_strategy_benchmark(seed: int) -> Dict[str, object]:
+    panels = [8, 6, 4, 2]
+    angles = ["0", "90", "+45", "-45"]
+    full_stack = (angles * ((max(panels) + 3) // 4))[: max(panels)]
+
+    def _targets_for_t(t: int) -> Dict[str, int]:
+        counts = {"0": 0, "90": 0, "+45": 0, "-45": 0}
+        for val in full_stack[:t]:
+            counts[val] += 1
+        return counts
+
+    request_base = {
+        "panels": [
+            {
+                "name": f"P{idx+1}",
+                "count0": _targets_for_t(t)["0"],
+                "count90": _targets_for_t(t)["90"],
+                "count45": _targets_for_t(t)["+45"],
+                "countm45": _targets_for_t(t)["-45"],
+            }
+            for idx, t in enumerate(panels)
+        ],
+        "rules": [],
+        "solve": {
+            "mode": "single_best",
+            "time_limit_s": 0.5,
+            "slice_time_s": 0.1,
+            "deterministic": True,
+            "num_search_workers": 1,
+            "random_seed": seed,
+        },
+    }
+
+    strategies = [
+        "FAST",
+        "BALANCED",
+        "BEST",
+        "MULTI_PANEL",
+        "SURFACE_GUARD",
+        "DROP_AREA_BALANCE",
+        "SYMMETRIC_UNIFORM",
+    ]
+    results: Dict[str, object] = {}
+    for strategy_id in strategies:
+        request = dict(request_base)
+        request["drop_off"] = {
+            "enabled": True,
+            "strategy_id": strategy_id,
+            "weight": 10,
+            "params": {"bin_count": 4, "cover_count": 2, "stagger_delta": 1},
+        }
+        start = time.perf_counter()
+        response = solve_basic_mode(request).to_dict()
+        elapsed = time.perf_counter() - start
+        solutions = response.get("solutions", [])
+        sol = solutions[0] if solutions else {}
+        metrics = sol.get("metrics", {}).get("drop_quality", {})
+        rule_report = sol.get("rule_report", {}).get("DropOffStrategy", {})
+        results[strategy_id] = {
+            "status": response.get("status"),
+            "elapsed_s": elapsed,
+            "objective": sol.get("objective_value"),
+            "drop_quality": metrics.get("totals", {}),
+            "components": rule_report.get("components", {}),
+            "warnings": response.get("warnings", []),
+        }
+    return results
 
 
 def main() -> int:
@@ -1221,6 +1314,15 @@ def main() -> int:
         f"elapsed={spd['phase2_elapsed_s']:.2f}s obj={spd['best_objective']}"
     )
 
+    print("Drop-Off Strategy Benchmark")
+    dropoff_benchmark = _dropoff_strategy_benchmark(seed=args.seed)
+    for strategy_id, result in dropoff_benchmark.items():
+        print(
+            f"- {strategy_id}: status={result['status']} "
+            f"elapsed={result['elapsed_s']:.2f}s "
+            f"obj={result.get('objective')}"
+        )
+
     summary = {
         "env": {
             "seed": args.seed,
@@ -1252,6 +1354,7 @@ def main() -> int:
         "basic_mode_api": api_summary,
         "rule_exercises": rule_exercises,
         "surface_rules_benchmark": surface_benchmark,
+        "dropoff_strategy_benchmark": dropoff_benchmark,
     }
 
     os.makedirs("artifacts/quality_gate", exist_ok=True)

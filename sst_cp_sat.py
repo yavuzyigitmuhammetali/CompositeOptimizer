@@ -27,6 +27,7 @@ from sst.rules.buckling import BucklingPlacementRule
 from sst.rules.coupling import CouplingRule
 from sst.rules.dropoff_package import DropOffPackageRule
 from sst.rules.dropoff_pairing import DropOffPairingRule
+from sst.rules.dropoff_strategy import DropOffStrategyRule
 from sst.rules.dropoff_symmetry import DropOffSymmetryRule
 from sst.rules.dropoff_uniform import DropOffUniformRule
 from sst.rules.external_plies import ExternalPliesRule

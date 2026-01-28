@@ -1,0 +1,60 @@
+import pytest
+
+from sst.api.basic_mode_service import solve_basic_mode
+
+
+pytestmark = pytest.mark.unit
+
+
+def _base_request(drop_off):
+    return {
+        "panels": [
+            {"name": "P1", "count0": 2, "count90": 0, "count45": 0, "countm45": 0},
+            {"name": "P2", "count0": 1, "count90": 0, "count45": 0, "countm45": 0},
+        ],
+        "rules": [],
+        "drop_off": drop_off,
+        "solve": {
+            "mode": "single_best",
+            "time_limit_s": 0.2,
+            "slice_time_s": 0.05,
+            "deterministic": True,
+            "num_search_workers": 1,
+            "random_seed": 1,
+        },
+    }
+
+
+def test_drop_off_strategy_precedence_top_level():
+    request = _base_request(
+        {"enabled": True, "strategy_id": "BEST", "params": {"strategy_id": "FAST"}}
+    )
+    response = solve_basic_mode(request).to_dict()
+    assert response["status"] == "OK"
+    report = response["solutions"][0]["rule_report"]["DropOffStrategy"]
+    assert report.get("strategy_id") == "BEST"
+    warnings = response.get("warnings", [])
+    assert any(w.get("code") == "DROP_OFF_STRATEGY_CONFLICT" for w in warnings)
+
+
+def test_drop_off_strategy_params_fallback():
+    request = _base_request({"enabled": True, "params": {"strategy_id": "balanced"}})
+    response = solve_basic_mode(request).to_dict()
+    assert response["status"] == "OK"
+    report = response["solutions"][0]["rule_report"]["DropOffStrategy"]
+    assert report.get("strategy_id") == "BALANCED"
+
+
+def test_drop_off_strategy_normalization():
+    request = _base_request({"enabled": True, "strategy_id": "best profile"})
+    response = solve_basic_mode(request).to_dict()
+    assert response["status"] == "OK"
+    report = response["solutions"][0]["rule_report"]["DropOffStrategy"]
+    assert report.get("strategy_id") == "BEST"
+
+
+def test_drop_off_unknown_strategy_warns():
+    request = _base_request({"enabled": True, "strategy_id": "NOT_A_STRATEGY"})
+    response = solve_basic_mode(request).to_dict()
+    warnings = response.get("warnings", [])
+    assert any(w.get("code") == "DROP_OFF_STRATEGY_UNKNOWN" for w in warnings)
