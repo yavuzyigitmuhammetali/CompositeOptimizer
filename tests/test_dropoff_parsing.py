@@ -58,3 +58,26 @@ def test_drop_off_unknown_strategy_warns():
     response = solve_basic_mode(request).to_dict()
     warnings = response.get("warnings", [])
     assert any(w.get("code") == "DROP_OFF_STRATEGY_UNKNOWN" for w in warnings)
+
+
+def test_drop_off_unknown_strategy_note_in_solution():
+    request = _base_request({"enabled": True, "strategy_id": "NOT_A_STRATEGY"})
+    response = solve_basic_mode(request).to_dict()
+    assert response["solutions"]
+    notes = response["solutions"][0].get("notes", {})
+    note = notes.get("DropOffStrategy", "")
+    assert "unknown drop-off strategy" in note.lower()
+
+
+def test_drop_off_unknown_strategy_strict_errors():
+    request = _base_request(
+        {
+            "enabled": True,
+            "strategy_id": "NOT_A_STRATEGY",
+            "params": {"strict_strategy_id": True},
+        }
+    )
+    response = solve_basic_mode(request).to_dict()
+    assert response["status"] == "INVALID_INPUT"
+    errors = response.get("errors", [])
+    assert any(e.get("code") == "DROP_OFF_STRATEGY_UNKNOWN" for e in errors)

@@ -101,7 +101,8 @@ Schema:
       "stagger_weight": 1,
       "balance_weight": 1,
       "midplane_weight": 1,
-      "lexicographic": false
+      "lexicographic": false,
+      "strict_strategy_id": false
     }
   }
 }
@@ -117,6 +118,17 @@ Strategy options:
 - `DROP_AREA_BALANCE`: adds soft +/-45 drop balance in the drop-off area.
 - `SYMMETRIC_UNIFORM`: cumulative uniformity + midplane symmetry + surface guard.
 
+Strategy id normalization is case-insensitive; spaces and hyphens are normalized to underscores. Common aliases like
+`BEST_PROFILE`, `MULTI-PANEL`, `SURFACE-GUARD`, and `DROP_AREA` are accepted unless `strict_strategy_id` is true.
+
+Component intent mapping:
+- `LOCAL_ANTI_PACKAGE`: discourage adjacent drop packaging.
+- `BINNED_UNIFORMITY` / `CUMULATIVE_DEVIATION`: encourage uniform through-thickness distribution.
+- `MIDPLANE_SYMMETRIC`: prefer symmetric drop distribution about the mid-plane.
+- `SURFACE_GUARD`: protect outer plies from drops.
+- `CROSS_BOUNDARY_STAGGER`: avoid aligned drop lines across panel boundaries.
+- `DROP_AREA_BALANCE`: soft +45/-45 balance in the drop-off area.
+
 Parameter bounds (clamped if out of range):
 
 - `bin_count`: 2..8
@@ -124,9 +136,12 @@ Parameter bounds (clamped if out of range):
 - `stagger_delta`: 0..2
 - `lexicographic`: bool (when true, surface/midplane symmetry dominate lower tiers)
 - `anti_package_weight`, `binned_weight`, `cumulative_weight`, `surface_weight`, `stagger_weight`, `balance_weight`, `midplane_weight`: 0..1000
+- `strict_strategy_id`: bool (when true, unknown strategy ids return INVALID_INPUT)
 
 Drop quality metrics are reported under `metrics.drop_quality` and include adjacent pairs, surface drops,
 midplane symmetry violations, uniformity deviations, and cross-boundary overlap for quick comparisons.
+Notes and warnings can be emitted for unknown strategy ids, coefficient scaling/caps, lexicographic fallback,
+and components effectively disabled by scaling.
 
 ### Solve Modes
 
@@ -243,7 +258,8 @@ When `render` is enabled, SST images are generated using the existing visualizat
         "stagger_weight": 1,
         "balance_weight": 1,
         "midplane_weight": 1,
-        "lexicographic": false
+        "lexicographic": false,
+        "strict_strategy_id": false
       }
     },
     "attempts": []
@@ -254,6 +270,9 @@ When `render` is enabled, SST images are generated using the existing visualizat
   }
 }
 ```
+
+`rule_report.DropOffStrategy` includes `components_active` and per-component penalty breakdowns
+(`components[component].penalty`, `components[component].count`, `components[component].effective_weight`).
 
 ### Error Codes
 

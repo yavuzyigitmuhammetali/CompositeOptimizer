@@ -40,3 +40,27 @@ def test_dropoff_overflow_guard_scales_weights():
     assert sol.status in ("OPTIMAL", "FEASIBLE")
     note = sol.notes.get("DropOffStrategy", "")
     assert "scaled" in note.lower()
+
+
+def test_dropoff_scaling_zeroes_component_weights(monkeypatch):
+    import sst.rules.dropoff_strategy as ds
+
+    monkeypatch.setattr(ds, "_MAX_SAFE_OBJ", 10)
+    rule = DropOffStrategyRule(
+        RuleConfig(
+            mode="SOFT",
+            weight=10,
+            params={
+                "strategy_id": "FAST",
+                "cover_count": 2,
+            },
+        )
+    )
+    targets = [
+        {"0": 20, "90": 0, "+45": 0, "-45": 0},
+        {"0": 10, "90": 0, "+45": 0, "-45": 0},
+    ]
+    sol = _solve_case([20, 10], rules=[rule], targets=targets)
+    assert sol.status in ("OPTIMAL", "FEASIBLE")
+    note = sol.notes.get("DropOffStrategy", "")
+    assert "component weights to zero" in note.lower()

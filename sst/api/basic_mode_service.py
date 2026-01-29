@@ -53,6 +53,7 @@ _DROP_OFF_DEFAULT_PARAMS = {
     "balance_weight": 1,
     "midplane_weight": 1,
     "lexicographic": False,
+    "strict_strategy_id": False,
 }
 
 
@@ -332,6 +333,26 @@ def _normalize_drop_off_params(
         )
         lex_bool = False
     normalized["lexicographic"] = bool(lex_bool)
+
+    strict_raw = normalized.get(
+        "strict_strategy_id", _DROP_OFF_DEFAULT_PARAMS["strict_strategy_id"]
+    )
+    strict_bool = _coerce_bool(strict_raw)
+    if strict_bool is None:
+        warnings.append(
+            ValidationIssue(
+                code="DROP_OFF_PARAM_INVALID",
+                message="strict_strategy_id must be a boolean; using default False.",
+                field_path=f"{field_prefix}.strict_strategy_id",
+                details={
+                    "param": "strict_strategy_id",
+                    "value": strict_raw,
+                    "default": False,
+                },
+            )
+        )
+        strict_bool = False
+    normalized["strict_strategy_id"] = bool(strict_bool)
     return normalized
 
 
@@ -380,6 +401,18 @@ def _parse_drop_off_config(
 
     strategy_top = cfg.get("strategy_id")
     strategy_param = params.get("strategy_id")
+    strict_raw = params.get("strict_strategy_id")
+    strict_flag = _coerce_bool(strict_raw) if strict_raw is not None else False
+    if strict_flag is None:
+        warnings.append(
+            ValidationIssue(
+                code="DROP_OFF_PARAM_INVALID",
+                message="strict_strategy_id must be a boolean; using default False.",
+                field_path="drop_off.params.strict_strategy_id",
+                details={"param": "strict_strategy_id", "value": strict_raw},
+            )
+        )
+        strict_flag = False
     strategy_raw = strategy_top
     if strategy_raw is None or not str(strategy_raw).strip():
         strategy_raw = strategy_param
@@ -405,14 +438,34 @@ def _parse_drop_off_config(
             )
 
     if strategy_raw is not None and str(strategy_raw).strip() and not strategy_known:
-        warnings.append(
-            ValidationIssue(
-                code="DROP_OFF_STRATEGY_UNKNOWN",
-                message=f"Unknown drop_off strategy '{strategy_raw}'; using {strategy_id.value}.",
-                field_path="drop_off.strategy_id",
-                details={"strategy_id": str(strategy_raw), "applied": strategy_id.value},
+        if strict_flag:
+            allowed = [s.value for s in DEFAULT_STRATEGY_ID.__class__]
+            errors.append(
+                ValidationIssue(
+                    code="DROP_OFF_STRATEGY_UNKNOWN",
+                    message=(
+                        f"Unknown drop_off strategy '{strategy_raw}'. "
+                        f"Allowed: {', '.join(allowed)}."
+                    ),
+                    field_path="drop_off.strategy_id",
+                    details={"strategy_id": str(strategy_raw)},
+                )
             )
-        )
+        else:
+            warnings.append(
+                ValidationIssue(
+                    code="DROP_OFF_STRATEGY_UNKNOWN",
+                    message=(
+                        f"Unknown drop_off strategy '{strategy_raw}'; "
+                        f"using {strategy_id.value}."
+                    ),
+                    field_path="drop_off.strategy_id",
+                    details={
+                        "strategy_id": str(strategy_raw),
+                        "applied": strategy_id.value,
+                    },
+                )
+            )
 
     weight = cfg.get("weight", _DROP_OFF_DEFAULT_WEIGHT)
     try:
@@ -446,6 +499,7 @@ def _parse_drop_off_config(
         "strategy_id": strategy_id.value,
         "weight": weight,
         "params": params,
+        "strategy_id_raw": strategy_raw,
         "explicit": True,
     }
 
@@ -476,6 +530,8 @@ def _drop_off_rule_from_config(cfg: Dict[str, Any]) -> Optional[DropOffStrategyR
         params=params,
     )
     setattr(config, "strategy_id", cfg.get("strategy_id", DEFAULT_STRATEGY_ID.value))
+    if "strategy_id_raw" in cfg:
+        setattr(config, "strategy_id_raw", cfg.get("strategy_id_raw"))
     return DropOffStrategyRule(config)
 
 
@@ -1564,6 +1620,7 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
 
     drop_off_payload = dict(drop_off_cfg or {})
     drop_off_payload.pop("explicit", None)
+    drop_off_payload.pop("strategy_id_raw", None)
     solver_payload = {
         "mode": mode,
         "status": result.status,

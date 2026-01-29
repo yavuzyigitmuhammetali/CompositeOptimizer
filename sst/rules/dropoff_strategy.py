@@ -191,6 +191,19 @@ def _scale_penalties(
     return scaled
 
 
+def _component_effective_weights(
+    component_penalties: Dict[str, List[Tuple[cp_model.IntVar, int]]]
+) -> Dict[str, int]:
+    weights: Dict[str, int] = {}
+    for comp, items in component_penalties.items():
+        max_weight = 0
+        for _, weight in items:
+            if weight > max_weight:
+                max_weight = weight
+        weights[comp] = max_weight
+    return weights
+
+
 def _estimate_component_bounds(
     length: int,
     total_drops: Sequence[int],
@@ -438,7 +451,9 @@ class DropOffStrategyRule(Rule):
 
     def add_soft(self, model: cp_model.CpModel, vars, data):
         params = self.config.params or {}
-        strategy_raw = getattr(self.config, "strategy_id", None)
+        strategy_raw = getattr(self.config, "strategy_id_raw", None)
+        if strategy_raw is None:
+            strategy_raw = getattr(self.config, "strategy_id", None)
         if strategy_raw is None:
             strategy_raw = params.get("strategy_id")
         strategy_id, strategy_known, strategy_norm = normalize_strategy_id(strategy_raw)
@@ -452,6 +467,11 @@ class DropOffStrategyRule(Rule):
             self.component_penalties = {}
             self.strategy_id = strategy_id.value
             self.component_ids = []
+            self.component_weights = {}
+            if not any("scaled to zero" in str(note).lower() for note in self.notes):
+                self.notes.append(
+                    "Drop-off scaling reduced component weights to zero; drop-off penalties disabled."
+                )
             return []
 
         R_full = data.get("R_full", data.get("R", 0))
@@ -460,6 +480,7 @@ class DropOffStrategyRule(Rule):
             self.component_penalties = {}
             self.strategy_id = strategy_id.value
             self.component_ids = []
+            self.component_weights = {}
             return []
 
         drop_events = ensure_drop_events(model, vars, data)
@@ -510,6 +531,11 @@ class DropOffStrategyRule(Rule):
             self.component_penalties = {}
             self.strategy_id = strategy_id.value
             self.component_ids = []
+            self.component_weights = {}
+            if not any("scaled to zero" in str(note).lower() for note in self.notes):
+                self.notes.append(
+                    "Drop-off scaling reduced component weights to zero; drop-off penalties disabled."
+                )
             return []
 
         for component in components:
@@ -610,17 +636,18 @@ class DropOffStrategyRule(Rule):
             else:
                 penalties = list(scaled_penalties)
                 component_penalties = {}
-                var_to_component: Dict[str, str] = {}
+                var_to_component: Dict[int, str] = {}
                 for comp, items in component_penalties_raw.items():
                     for var, _ in items:
-                        var_to_component[var.Name()] = comp
+                        var_to_component[id(var)] = comp
                 for var, weight in penalties:
-                    comp = var_to_component.get(var.Name())
+                    comp = var_to_component.get(id(var))
                     if comp is None:
                         continue
                     component_penalties.setdefault(comp, []).append((var, weight))
 
         component_penalties_for_scale = component_penalties
+        pre_scale_weights = _component_effective_weights(component_penalties_for_scale)
         max_obj = _objective_upper_bound(penalties)
         if max_obj > _MAX_SAFE_OBJ:
             scale_num = _MAX_SAFE_OBJ
@@ -634,9 +661,22 @@ class DropOffStrategyRule(Rule):
             self.notes.append(
                 "Drop-off weights scaled to avoid objective overflow."
             )
+        post_scale_weights = _component_effective_weights(component_penalties)
+        zeroed_components = [
+            comp
+            for comp, pre_weight in pre_scale_weights.items()
+            if pre_weight > 0 and post_scale_weights.get(comp, 0) == 0
+        ]
+        if zeroed_components:
+            self.notes.append(
+                "Drop-off scaling reduced component weights to zero: "
+                + ", ".join(sorted(zeroed_components))
+                + "."
+            )
 
         self.component_penalties = component_penalties
         self.strategy_id = strategy_id.value
+        self.component_weights = post_scale_weights
         if component_penalties:
             self.component_ids = list(component_penalties.keys())
         else:

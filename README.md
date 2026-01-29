@@ -188,13 +188,31 @@ Default behavior (if not specified) is `FAST`.
 - `DROP_AREA_BALANCE`: adds soft +/-45 drop balance in the drop-off area
 - `SYMMETRIC_UNIFORM`: cumulative uniformity + midplane symmetry + surface guard
 
+**Strategy id normalization / aliases:**
+- Case-insensitive; spaces and hyphens normalized to underscores.
+- Common aliases: `BEST_PROFILE`, `BEST-UNIFORM`, `MULTI-PANEL`, `SURFACE-GUARD`, `DROP_AREA`.
+
+**Component intent mapping:**
+- `LOCAL_ANTI_PACKAGE`: avoid grouped drop packages (adjacent drops).
+- `BINNED_UNIFORMITY` / `CUMULATIVE_DEVIATION`: encourage uniform through-thickness distribution.
+- `MIDPLANE_SYMMETRIC`: prefer symmetric drop distribution about the mid-plane.
+- `SURFACE_GUARD`: protect outer plies from drops.
+- `CROSS_BOUNDARY_STAGGER`: avoid aligned drop lines across panel boundaries.
+- `DROP_AREA_BALANCE`: soft +45/-45 balance in the drop-off area.
+
 **Key params (clamped):**
 - `bin_count`: 2..8
 - `cover_count`: 0..R/4 (R = max thickness)
 - `stagger_delta`: 0..2
 - `anti_package_weight`, `binned_weight`, `cumulative_weight`, `surface_weight`, `stagger_weight`, `balance_weight`, `midplane_weight`: 0..1000
 - `lexicographic`: bool (when true, surface/midplane symmetry dominate lower tiers)
+- `strict_strategy_id`: bool (when true, unknown strategy ids return INVALID_INPUT)
 
 **Drop quality metrics (compare strategies):**
 - `adjacent_drop_pairs`, `max_consecutive`, `surface_drop_count`, `midplane_symmetry_violations`
 - `bin_deviation_sum`, `cumulative_deviation_sum`, `cross_boundary_overlap`
+
+**Notes & warnings:**
+- Unknown strategy ids emit warnings (or errors in strict mode).
+- Weight scaling/cap notes appear when coefficients are reduced or lexicographic is skipped.
+- Components that scale to zero are reported and effectively disabled for that solve.

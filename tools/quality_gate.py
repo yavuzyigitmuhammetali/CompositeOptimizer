@@ -993,7 +993,7 @@ def _basic_mode_api_smoke(seed: int) -> Dict[str, object]:
 
 
 def _dropoff_strategy_benchmark(seed: int) -> Dict[str, object]:
-    panels = [8, 6, 4, 2]
+    panels = [10, 8, 6, 4, 2]
     angles = ["0", "90", "+45", "-45"]
     full_stack = (angles * ((max(panels) + 3) // 4))[: max(panels)]
 
@@ -1050,12 +1050,14 @@ def _dropoff_strategy_benchmark(seed: int) -> Dict[str, object]:
         sol = solutions[0] if solutions else {}
         metrics = sol.get("metrics", {}).get("drop_quality", {})
         rule_report = sol.get("rule_report", {}).get("DropOffStrategy", {})
+        notes = sol.get("notes", {})
         results[strategy_id] = {
             "status": response.get("status"),
             "elapsed_s": elapsed,
             "objective": sol.get("objective_value"),
             "drop_quality": metrics.get("totals", {}),
             "components": rule_report.get("components", {}),
+            "notes": notes,
             "warnings": response.get("warnings", []),
         }
     return results

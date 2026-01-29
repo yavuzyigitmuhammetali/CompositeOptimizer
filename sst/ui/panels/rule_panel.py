@@ -819,6 +819,14 @@ class RuleSetPanel(QGroupBox):
         adv_layout.addRow(self.tr("Lexicographic:"), lex_check)
         self._drop_param_widgets["lexicographic"] = lex_check
 
+        strict_check = QCheckBox(self.tr("Strict Strategy Id"))
+        strict_check.setToolTip(
+            self.tr("Error on unknown strategy id instead of falling back.")
+        )
+        strict_check.stateChanged.connect(self._on_drop_setting_changed)
+        adv_layout.addRow(self.tr("Strict Strategy Id:"), strict_check)
+        self._drop_param_widgets["strict_strategy_id"] = strict_check
+
         layout.addWidget(self._drop_adv_group)
 
         # Rules scroll area

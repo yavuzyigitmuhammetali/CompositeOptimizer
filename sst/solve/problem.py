@@ -675,6 +675,7 @@ class SSTProblem:
             component_penalties = getattr(rule, "component_penalties", None)
             if component_penalties and status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
                 components = {}
+                component_weights = getattr(rule, "component_weights", {}) or {}
                 for comp_name, items in component_penalties.items():
                     comp_penalty = 0
                     comp_count = 0
@@ -685,6 +686,7 @@ class SSTProblem:
                     components[comp_name] = {
                         "penalty": comp_penalty,
                         "count": comp_count,
+                        "effective_weight": int(component_weights.get(comp_name, 0)),
                     }
                 if components:
                     entry["components"] = components

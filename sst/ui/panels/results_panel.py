@@ -261,14 +261,38 @@ class ResultsPanel(QWidget):
             lines.append("Rule Penalties:")
             for rule_name, report in rule_report.items():
                 penalty = report.get("penalty", 0)
-                if penalty > 0:
-                    lines.append(f"  {rule_name}: {penalty}")
                 if rule_name == "DropOffStrategy":
+                    lines.append(f"  {rule_name}: {penalty}")
+                    components_active = report.get("components_active", [])
+                    if components_active:
+                        lines.append(
+                            f"    components_active: {', '.join(components_active)}"
+                        )
                     components = report.get("components", {})
                     for comp_name, comp_report in components.items():
                         comp_penalty = comp_report.get("penalty", 0)
-                        if comp_penalty > 0:
-                            lines.append(f"    {comp_name}: {comp_penalty}")
+                        comp_weight = comp_report.get("effective_weight", 0)
+                        lines.append(
+                            f"    {comp_name}: {comp_penalty} (w={comp_weight})"
+                        )
+                elif penalty > 0:
+                    lines.append(f"  {rule_name}: {penalty}")
+
+        notes = sol.get("notes", {})
+        if notes:
+            lines.append("")
+            lines.append("Notes:")
+            for key, value in notes.items():
+                lines.append(f"  {key}: {value}")
+
+        warnings = self._results.get("warnings", [])
+        if warnings:
+            lines.append("")
+            lines.append("Warnings:")
+            for warn in warnings:
+                code = warn.get("code", "WARN")
+                message = warn.get("message", "")
+                lines.append(f"  {code}: {message}")
 
         self._details_text.setText("\n".join(lines))
 
