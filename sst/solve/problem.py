@@ -695,6 +695,9 @@ class SSTProblem:
             strategy_id = getattr(rule, "strategy_id", None)
             if strategy_id:
                 entry["strategy_id"] = strategy_id
+            strategy_id_normalized = getattr(rule, "strategy_id_normalized", None)
+            if strategy_id_normalized is not None:
+                entry["strategy_id_normalized"] = str(strategy_id_normalized)
             strategy_id_raw = getattr(rule, "strategy_id_raw", None)
             if strategy_id_raw is not None:
                 entry["strategy_id_raw"] = strategy_id_raw
@@ -704,6 +707,15 @@ class SSTProblem:
             base_weight_effective = getattr(rule, "base_weight_effective", None)
             if base_weight_effective is not None:
                 entry["base_weight_effective"] = int(base_weight_effective)
+            package_terms = getattr(rule, "package_terms", None)
+            if package_terms is not None:
+                entry["package_terms"] = int(package_terms)
+            surface_terms = getattr(rule, "surface_terms", None)
+            if surface_terms is not None:
+                entry["surface_terms"] = int(surface_terms)
+            sawtooth_terms = getattr(rule, "sawtooth_terms", None)
+            if sawtooth_terms is not None:
+                entry["sawtooth_terms"] = int(sawtooth_terms)
             component_ids = getattr(rule, "component_ids", None)
             if component_ids:
                 entry["components_active"] = list(component_ids)

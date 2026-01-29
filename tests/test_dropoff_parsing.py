@@ -27,14 +27,15 @@ def _base_request(drop_off):
 
 def test_drop_off_strategy_precedence_top_level():
     request = _base_request(
-        {"enabled": True, "strategy_id": "BEST", "params": {"strategy_id": "FAST"}}
+        {"enabled": True, "strategy_id": "FAST", "params": {"strategy_id": "SAWTOOTH"}}
     )
     response = solve_basic_mode(request).to_dict()
     assert response["status"] == "OK"
     report = response["solutions"][0]["rule_report"]["DropOffStrategy"]
-    assert report.get("strategy_id") == "BEST"
-    warnings = response.get("warnings", [])
-    assert any(w.get("code") == "DROP_OFF_STRATEGY_CONFLICT" for w in warnings)
+    assert report.get("strategy_id_normalized") == "FAST"
+    notes = response["solutions"][0].get("notes", {})
+    note = notes.get("DropOffStrategy", "")
+    assert "drop_off.strategy_id overrides drop_off.params.strategy_id" in note
 
 
 def test_drop_off_strategy_params_fallback():
@@ -42,15 +43,18 @@ def test_drop_off_strategy_params_fallback():
     response = solve_basic_mode(request).to_dict()
     assert response["status"] == "OK"
     report = response["solutions"][0]["rule_report"]["DropOffStrategy"]
-    assert report.get("strategy_id") == "BALANCED"
+    assert report.get("strategy_id_normalized") == "SAWTOOTH"
+    notes = response["solutions"][0].get("notes", {})
+    note = notes.get("DropOffStrategy", "")
+    assert "deprecated" in note.lower()
 
 
 def test_drop_off_strategy_normalization():
-    request = _base_request({"enabled": True, "strategy_id": "best profile"})
+    request = _base_request({"enabled": True, "strategy_id": "saw tooth"})
     response = solve_basic_mode(request).to_dict()
     assert response["status"] == "OK"
     report = response["solutions"][0]["rule_report"]["DropOffStrategy"]
-    assert report.get("strategy_id") == "BEST"
+    assert report.get("strategy_id_normalized") == "SAWTOOTH"
 
 
 def test_drop_off_unknown_strategy_warns():

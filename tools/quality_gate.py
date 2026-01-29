@@ -523,12 +523,8 @@ def _solve_case(
                 "drop_adjacent_pairs": totals.get("adjacent_drop_pairs", 0),
                 "drop_max_consecutive": totals.get("max_consecutive", 0),
                 "drop_surface_count": totals.get("surface_drop_count", 0),
-                "drop_midplane_violations": totals.get(
-                    "midplane_symmetry_violations", 0
-                ),
-                "drop_cross_boundary_overlap": totals.get(
-                    "cross_boundary_overlap", 0
-                ),
+                "drop_valley_count": totals.get("valley_count", 0),
+                "drop_valley_depth_total": totals.get("valley_depth_total", 0),
             }
         )
         validation_errors = validate_solution(T, sol.grid, targets=targets)
@@ -541,8 +537,8 @@ def _solve_case(
             "drop_adjacent_pairs": -1,
             "drop_max_consecutive": -1,
             "drop_surface_count": -1,
-            "drop_midplane_violations": -1,
-            "drop_cross_boundary_overlap": -1,
+            "drop_valley_count": -1,
+            "drop_valley_depth_total": -1,
         }
         drop_quality = {"per_boundary": [], "totals": {}}
         validation_errors = ["no grid produced"]
@@ -1025,15 +1021,7 @@ def _dropoff_strategy_benchmark(seed: int) -> Dict[str, object]:
         },
     }
 
-    strategies = [
-        "FAST",
-        "BALANCED",
-        "BEST",
-        "MULTI_PANEL",
-        "SURFACE_GUARD",
-        "DROP_AREA_BALANCE",
-        "SYMMETRIC_UNIFORM",
-    ]
+    strategies = ["FAST", "SAWTOOTH"]
     results: Dict[str, object] = {}
     for strategy_id in strategies:
         request = dict(request_base)
@@ -1041,7 +1029,7 @@ def _dropoff_strategy_benchmark(seed: int) -> Dict[str, object]:
             "enabled": True,
             "strategy_id": strategy_id,
             "weight": 10,
-            "params": {"bin_count": 4, "cover_count": 2, "stagger_delta": 1},
+            "params": {"surface_guard_rows": 2},
         }
         start = time.perf_counter()
         response = solve_basic_mode(request).to_dict()
@@ -1056,7 +1044,15 @@ def _dropoff_strategy_benchmark(seed: int) -> Dict[str, object]:
             "elapsed_s": elapsed,
             "objective": sol.get("objective_value"),
             "drop_quality": metrics.get("totals", {}),
-            "components": rule_report.get("components", {}),
+            "terms": {
+                "package_terms": rule_report.get("package_terms", 0),
+                "surface_terms": rule_report.get("surface_terms", 0),
+                "sawtooth_terms": rule_report.get("sawtooth_terms", 0),
+            },
+            "base_weight": {
+                "raw": rule_report.get("base_weight_raw"),
+                "effective": rule_report.get("base_weight_effective"),
+            },
             "notes": notes,
             "warnings": response.get("warnings", []),
         }

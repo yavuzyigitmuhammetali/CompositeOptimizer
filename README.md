@@ -107,7 +107,8 @@ The Desktop UI provides a comprehensive interface for composite laminate optimiz
   - Preset configurations (Default TUSAŞ, Minimal, Strict)
   - Enable/disable rules, set Hard/Soft mode, adjust weights
   - Configure rule-specific parameters
-  - Drop-Off Strategy dropdown (soft-only) with FAST/BALANCED/BEST/MULTI-PANEL/SURFACE-GUARD/DROP-AREA/SYMMETRIC-UNIFORM options
+  - Drop-Off Strategy dropdown (soft-only) with FAST/SAWTOOTH options
+  - SAWTOOTH weights (Valley Count / Valley Depth) shown only when SAWTOOTH is selected
 - **Basic Mode Panel**: Define panel specifications
   - Set number of panels
   - Configure ply counts per angle (0°, 90°, +45°, -45°)
@@ -179,42 +180,29 @@ Drop-off is always soft: it never makes the model infeasible. The solver only ad
 
 Default behavior (if not specified) is `FAST`.
 
-**Profiles:**
-- `FAST`: anti-packaging + surface guard
-- `BALANCED`: binned uniformity + anti-packaging + surface guard
-- `BEST`: cumulative uniformity + anti-packaging + midplane symmetry + surface guard
-- `MULTI_PANEL`: cumulative uniformity + anti-packaging + midplane symmetry + cross-boundary stagger + surface guard
-- `SURFACE_GUARD`: surface-only protection for outer plies
-- `DROP_AREA_BALANCE`: adds soft +/-45 drop balance in the drop-off area
-- `SYMMETRIC_UNIFORM`: cumulative uniformity + midplane symmetry + surface guard
+**Strategies:**
+- `FAST`: anti-packaging + surface guard.
+- `SAWTOOTH`: anti-packaging + surface guard + valley sawtooth objective (encourages a zig-zag drop-front with more local minima across boundaries).
 
 **Strategy id normalization / aliases:**
 - Case-insensitive; spaces and hyphens normalized to underscores.
-- Common aliases: `BEST_PROFILE`, `BEST-UNIFORM`, `MULTI-PANEL`, `SURFACE-GUARD`, `DROP_AREA`.
-
-**Component intent mapping:**
-- `LOCAL_ANTI_PACKAGE`: avoid grouped drop packages (adjacent drops).
-- `BINNED_UNIFORMITY` / `CUMULATIVE_DEVIATION`: encourage uniform through-thickness distribution.
-- `MIDPLANE_SYMMETRIC`: prefer symmetric drop distribution about the mid-plane.
-- `SURFACE_GUARD`: protect outer plies from drops.
-- `CROSS_BOUNDARY_STAGGER`: avoid aligned drop lines across panel boundaries.
-- `DROP_AREA_BALANCE`: soft +45/-45 balance in the drop-off area.
+- Allowed ids: `FAST`, `SAWTOOTH`.
+- Legacy ids (`BALANCED`, `BEST`, `MULTI_PANEL`, `SURFACE_GUARD`, `DROP_AREA_BALANCE`, `SYMMETRIC_UNIFORM`, and known aliases) map to `SAWTOOTH` with a note.
 
 **Key params (clamped):**
-- `bin_count`: 2..8
-- `cover_count`: 0..R/4 (R = max thickness)
-- `stagger_delta`: 0..2
-- `anti_package_weight`, `binned_weight`, `cumulative_weight`, `surface_weight`, `stagger_weight`, `balance_weight`, `midplane_weight`: 0..1000
-- `lexicographic`: bool (when true, surface/midplane symmetry dominate lower tiers)
-- `strict_strategy_id`: bool (when true, unknown strategy ids return INVALID_INPUT)
+- `surface_guard_rows`: 0..R/4 (R = max thickness). UI uses the default.
+- `valley_count_weight`: int >= 0 (SAWTOOTH only; UI control)
+- `valley_depth_weight`: int >= 0 (SAWTOOTH only; UI control)
+- `strict_strategy_id`: bool (API-only; when true, unknown strategy ids return INVALID_INPUT)
 
 **Drop quality metrics (compare strategies):**
-- `adjacent_drop_pairs`, `max_consecutive`, `surface_drop_count`, `midplane_symmetry_violations`
-- `bin_deviation_sum`, `cumulative_deviation_sum`, `cross_boundary_overlap`
+- `adjacent_drop_pairs`, `max_consecutive`, `surface_drop_count`
+- `valley_count`, `valley_depth_total`
 
 **Notes & warnings:**
 - Unknown strategy ids emit warnings (or errors in strict mode).
-- Weight scaling/cap notes appear when coefficients are reduced or lexicographic is skipped.
-- Components that scale to zero are reported and effectively disabled for that solve.
+- Deprecated strategy ids are mapped to `SAWTOOTH` with a note.
+- When both top-level and legacy `params.strategy_id` are present and differ, a note explains the override.
+- Weight scaling/cap notes appear when coefficients are reduced to stay within safe objective limits.
 - Outputs include `strategy_id_raw` alongside normalized strategy id for traceability.
 - Drop-off scoped notes/warnings are returned in `solver.drop_off`.

@@ -30,7 +30,7 @@ def test_dropoff_metrics_correlate_with_penalties():
         RuleConfig(
             mode="SOFT",
             weight=1,
-            params={"strategy_id": "FAST", "surface_weight": 0},
+            params={"strategy_id": "FAST", "surface_guard_rows": 0},
         )
     )
     targets = [
@@ -59,8 +59,8 @@ def test_dropoff_metrics_correlate_with_penalties():
     assert sol_clustered.status in ("OPTIMAL", "FEASIBLE")
     assert sol_spaced.status in ("OPTIMAL", "FEASIBLE")
 
-    metrics_clustered = drop_quality_metrics(clustered)
-    metrics_spaced = drop_quality_metrics(spaced)
+    metrics_clustered = drop_quality_metrics(clustered, surface_guard_rows=0)
+    metrics_spaced = drop_quality_metrics(spaced, surface_guard_rows=0)
     adj_clustered = metrics_clustered["totals"]["adjacent_drop_pairs"]
     adj_spaced = metrics_spaced["totals"]["adjacent_drop_pairs"]
     assert adj_clustered > adj_spaced
@@ -68,57 +68,3 @@ def test_dropoff_metrics_correlate_with_penalties():
     pen_clustered = sol_clustered.rule_report["DropOffStrategy"]["penalty"]
     pen_spaced = sol_spaced.rule_report["DropOffStrategy"]["penalty"]
     assert pen_clustered > pen_spaced
-
-
-def test_midplane_symmetry_metric_correlates_with_penalty():
-    rule = DropOffStrategyRule(
-        RuleConfig(
-            mode="SOFT",
-            weight=1,
-            params={
-                "strategy_id": "SYMMETRIC_UNIFORM",
-                "anti_package_weight": 0,
-                "binned_weight": 0,
-                "cumulative_weight": 0,
-                "surface_weight": 0,
-                "stagger_weight": 0,
-                "balance_weight": 0,
-                "midplane_weight": 1,
-            },
-        )
-    )
-    targets = [
-        {"0": 6, "90": 0, "+45": 0, "-45": 0},
-        {"0": 4, "90": 0, "+45": 0, "-45": 0},
-    ]
-    symmetric = [
-        ["0", "DROP"],
-        ["0", "0"],
-        ["0", "0"],
-        ["0", "0"],
-        ["0", "0"],
-        ["0", "DROP"],
-    ]
-    asymmetric = [
-        ["0", "DROP"],
-        ["0", "DROP"],
-        ["0", "0"],
-        ["0", "0"],
-        ["0", "0"],
-        ["0", "0"],
-    ]
-
-    sol_sym = _solve_case([6, 4], rules=[rule], targets=targets, fixed_grid=symmetric)
-    sol_asym = _solve_case([6, 4], rules=[rule], targets=targets, fixed_grid=asymmetric)
-    assert sol_sym.status in ("OPTIMAL", "FEASIBLE")
-    assert sol_asym.status in ("OPTIMAL", "FEASIBLE")
-
-    metrics_sym = drop_quality_metrics(symmetric)
-    metrics_asym = drop_quality_metrics(asymmetric)
-    viol_sym = metrics_sym["totals"]["midplane_symmetry_violations"]
-    viol_asym = metrics_asym["totals"]["midplane_symmetry_violations"]
-    assert viol_asym > viol_sym
-
-    pen_sym = sol_sym.rule_report["DropOffStrategy"]["penalty"]
-    pen_asym = sol_asym.rule_report["DropOffStrategy"]["penalty"]
-    assert pen_asym > pen_sym

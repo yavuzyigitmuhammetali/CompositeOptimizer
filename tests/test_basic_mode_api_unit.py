@@ -86,6 +86,8 @@ def test_basic_mode_warns_on_hard_unsupported_rule():
         {"name": "P1", "count0": 2, "count90": 0, "count45": 3, "countm45": 3}
     ]
     request["rules"] = [{"name": "BucklingPlacement", "mode": "HARD", "weight": 5}]
+    # This path builds additional soft penalties; give CP-SAT a small but stable budget.
+    request["solve"]["time_limit_s"] = 0.6
     response = solve_basic_mode(request)
     data = response.to_dict()
     assert response.status == "OK"

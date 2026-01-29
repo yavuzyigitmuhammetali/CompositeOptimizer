@@ -26,7 +26,11 @@ from sst.rules import (
     SameAngleAdjacencyRule,
     SymmetryRule,
 )
-from sst.rules.dropoff_strategy import DEFAULT_STRATEGY_ID, normalize_strategy_id
+from sst.rules.dropoff_strategy import (
+    DEFAULT_STRATEGY_ID,
+    DropOffStrategyId,
+    normalize_strategy_id,
+)
 from sst.solve import SSTProblem, solve_n_best, solve_single_best, solve_timed
 from sst.solve.validation import InputValidator
 from sst.rules.base import Rule
@@ -42,17 +46,11 @@ _ANGLE_KEYS = ("0", "90", "+45", "-45")
 _COUNT_FIELDS = ("count0", "count90", "count45", "countm45")
 _DROP_OFF_DEFAULT_WEIGHT = 10
 _DROP_OFF_DEFAULT_PARAMS = {
-    "bin_count": 4,
-    "cover_count": 2,
-    "stagger_delta": 1,
-    "anti_package_weight": 1,
-    "binned_weight": 1,
-    "cumulative_weight": 1,
-    "surface_weight": 1,
-    "stagger_weight": 1,
-    "balance_weight": 1,
-    "midplane_weight": 1,
-    "lexicographic": False,
+    "surface_guard_rows": 2,
+    # SAWTOOTH-only (UI exposes when SAWTOOTH is selected).
+    "valley_count_weight": 1,
+    "valley_depth_weight": 1,
+    # API-only (not exposed in UI): error on unknown strategy ids.
     "strict_strategy_id": False,
 }
 
@@ -216,48 +214,6 @@ def _clamp_drop_off_param(
     return parsed
 
 
-def _clamp_drop_off_weight(
-    name: str,
-    value: Any,
-    default: int,
-    warnings: List[ValidationIssue],
-    field_path: str,
-) -> int:
-    try:
-        parsed = _coerce_int(value)
-    except Exception:
-        warnings.append(
-            ValidationIssue(
-                code="DROP_OFF_PARAM_INVALID",
-                message=f"{name} must be an integer; using default {default}.",
-                field_path=field_path,
-                details={"param": name, "value": value, "default": default},
-            )
-        )
-        return default
-    if parsed < 0:
-        warnings.append(
-            ValidationIssue(
-                code="DROP_OFF_PARAM_CLAMPED",
-                message=f"{name} adjusted to 0.",
-                field_path=field_path,
-                details={"param": name, "value": value, "applied": 0},
-            )
-        )
-        return 0
-    if parsed > 1000:
-        warnings.append(
-            ValidationIssue(
-                code="DROP_OFF_PARAM_CLAMPED",
-                message=f"{name} adjusted to 1000.",
-                field_path=field_path,
-                details={"param": name, "value": value, "applied": 1000},
-            )
-        )
-        return 1000
-    return parsed
-
-
 def _normalize_drop_off_params(
     params: Dict[str, Any],
     warnings: List[ValidationIssue],
@@ -265,77 +221,41 @@ def _normalize_drop_off_params(
     r_full: Optional[int],
     field_prefix: str,
 ) -> Dict[str, Any]:
-    normalized = dict(params or {})
+    normalized: Dict[str, Any] = {}
     r_full_val = max(0, int(r_full or 0))
-    max_bins = min(8, max(1, r_full_val))
-    max_cover = max(0, r_full_val // 4)
+    max_surface = max(0, r_full_val // 4)
 
-    normalized["bin_count"] = _clamp_drop_off_param(
-        "bin_count",
-        normalized.get("bin_count", _DROP_OFF_DEFAULT_PARAMS["bin_count"]),
-        _DROP_OFF_DEFAULT_PARAMS["bin_count"],
-        2,
-        max_bins,
-        warnings,
-        f"{field_prefix}.bin_count",
-    )
-    if max_bins < 2:
-        normalized["bin_count"] = max_bins
-
-    normalized["cover_count"] = _clamp_drop_off_param(
-        "cover_count",
-        normalized.get("cover_count", _DROP_OFF_DEFAULT_PARAMS["cover_count"]),
-        _DROP_OFF_DEFAULT_PARAMS["cover_count"],
+    normalized["surface_guard_rows"] = _clamp_drop_off_param(
+        "surface_guard_rows",
+        (params or {}).get("surface_guard_rows", _DROP_OFF_DEFAULT_PARAMS["surface_guard_rows"]),
+        _DROP_OFF_DEFAULT_PARAMS["surface_guard_rows"],
         0,
-        max_cover,
+        max_surface,
         warnings,
-        f"{field_prefix}.cover_count",
+        f"{field_prefix}.surface_guard_rows",
     )
-    if max_cover == 0:
-        normalized["cover_count"] = 0
 
-    normalized["stagger_delta"] = _clamp_drop_off_param(
-        "stagger_delta",
-        normalized.get("stagger_delta", _DROP_OFF_DEFAULT_PARAMS["stagger_delta"]),
-        _DROP_OFF_DEFAULT_PARAMS["stagger_delta"],
+    normalized["valley_count_weight"] = _clamp_drop_off_param(
+        "valley_count_weight",
+        (params or {}).get("valley_count_weight", _DROP_OFF_DEFAULT_PARAMS["valley_count_weight"]),
+        _DROP_OFF_DEFAULT_PARAMS["valley_count_weight"],
         0,
-        2,
+        1_000_000,
         warnings,
-        f"{field_prefix}.stagger_delta",
+        f"{field_prefix}.valley_count_weight",
     )
 
-    for weight_key in (
-        "anti_package_weight",
-        "binned_weight",
-        "cumulative_weight",
-        "surface_weight",
-        "stagger_weight",
-        "balance_weight",
-        "midplane_weight",
-    ):
-        normalized[weight_key] = _clamp_drop_off_weight(
-            weight_key,
-            normalized.get(weight_key, _DROP_OFF_DEFAULT_PARAMS[weight_key]),
-            _DROP_OFF_DEFAULT_PARAMS[weight_key],
-            warnings,
-            f"{field_prefix}.{weight_key}",
-        )
+    normalized["valley_depth_weight"] = _clamp_drop_off_param(
+        "valley_depth_weight",
+        (params or {}).get("valley_depth_weight", _DROP_OFF_DEFAULT_PARAMS["valley_depth_weight"]),
+        _DROP_OFF_DEFAULT_PARAMS["valley_depth_weight"],
+        0,
+        1_000_000,
+        warnings,
+        f"{field_prefix}.valley_depth_weight",
+    )
 
-    lex_raw = normalized.get("lexicographic", _DROP_OFF_DEFAULT_PARAMS["lexicographic"])
-    lex_bool = _coerce_bool(lex_raw)
-    if lex_bool is None:
-        warnings.append(
-            ValidationIssue(
-                code="DROP_OFF_PARAM_INVALID",
-                message="lexicographic must be a boolean; using default False.",
-                field_path=f"{field_prefix}.lexicographic",
-                details={"param": "lexicographic", "value": lex_raw, "default": False},
-            )
-        )
-        lex_bool = False
-    normalized["lexicographic"] = bool(lex_bool)
-
-    strict_raw = normalized.get(
+    strict_raw = (params or {}).get(
         "strict_strategy_id", _DROP_OFF_DEFAULT_PARAMS["strict_strategy_id"]
     )
     strict_bool = _coerce_bool(strict_raw)
@@ -345,11 +265,7 @@ def _normalize_drop_off_params(
                 code="DROP_OFF_PARAM_INVALID",
                 message="strict_strategy_id must be a boolean; using default False.",
                 field_path=f"{field_prefix}.strict_strategy_id",
-                details={
-                    "param": "strict_strategy_id",
-                    "value": strict_raw,
-                    "default": False,
-                },
+                details={"param": "strict_strategy_id", "value": strict_raw, "default": False},
             )
         )
         strict_bool = False
@@ -402,45 +318,18 @@ def _parse_drop_off_config(
 
     strategy_top = cfg.get("strategy_id")
     strategy_param = params.get("strategy_id")
-    strict_raw = params.get("strict_strategy_id")
-    strict_flag = _coerce_bool(strict_raw) if strict_raw is not None else False
-    if strict_flag is None:
-        warnings.append(
-            ValidationIssue(
-                code="DROP_OFF_PARAM_INVALID",
-                message="strict_strategy_id must be a boolean; using default False.",
-                field_path="drop_off.params.strict_strategy_id",
-                details={"param": "strict_strategy_id", "value": strict_raw},
-            )
-        )
-        strict_flag = False
-    strategy_raw = strategy_top
-    if strategy_raw is None or not str(strategy_raw).strip():
-        strategy_raw = strategy_param
 
-    strategy_id, strategy_known, strategy_norm = normalize_strategy_id(strategy_raw)
-    if strategy_top is not None and strategy_param is not None:
-        top_id, _, _ = normalize_strategy_id(strategy_top)
-        param_id, _, _ = normalize_strategy_id(strategy_param)
-        if top_id != param_id:
-            warnings.append(
-                ValidationIssue(
-                    code="DROP_OFF_STRATEGY_CONFLICT",
-                    message=(
-                        "drop_off.strategy_id overrides drop_off.params.strategy_id."
-                    ),
-                    field_path="drop_off.strategy_id",
-                    details={
-                        "strategy_id": str(strategy_top),
-                        "params_strategy_id": str(strategy_param),
-                        "applied": top_id.value,
-                    },
-                )
-            )
+    params = _normalize_drop_off_params(
+        params, warnings, r_full=r_full, field_prefix="drop_off.params"
+    )
 
-    if strategy_raw is not None and str(strategy_raw).strip() and not strategy_known:
-        if strict_flag:
-            allowed = [s.value for s in DEFAULT_STRATEGY_ID.__class__]
+    # drop_off.strategy_id is authoritative; fall back to params.strategy_id for legacy clients only.
+    strategy_raw = strategy_top if strategy_top is not None and str(strategy_top).strip() else strategy_param
+    strategy_id, strategy_status, _ = normalize_strategy_id(strategy_raw)
+
+    if strategy_status == "unknown" and strategy_raw is not None and str(strategy_raw).strip():
+        if bool(params.get("strict_strategy_id", False)):
+            allowed = [DropOffStrategyId.FAST.value, DropOffStrategyId.SAWTOOTH.value]
             raise ValueError(
                 f"Unknown drop_off strategy '{strategy_raw}'. "
                 f"Allowed: {', '.join(allowed)}."
@@ -448,15 +337,9 @@ def _parse_drop_off_config(
         warnings.append(
             ValidationIssue(
                 code="DROP_OFF_STRATEGY_UNKNOWN",
-                message=(
-                    f"Unknown drop_off strategy '{strategy_raw}'; "
-                    f"using {strategy_id.value}."
-                ),
+                message=f"Unknown drop_off strategy '{strategy_raw}'; using {strategy_id.value}.",
                 field_path="drop_off.strategy_id",
-                details={
-                    "strategy_id": str(strategy_raw),
-                    "applied": strategy_id.value,
-                },
+                details={"strategy_id": str(strategy_raw), "applied": strategy_id.value},
             )
         )
 
@@ -482,17 +365,13 @@ def _parse_drop_off_config(
         )
         weight = max(0, weight)
 
-    params = _normalize_drop_off_params(
-        params, warnings, r_full=r_full, field_prefix="drop_off.params"
-    )
-    params["strategy_id"] = strategy_id.value
-
     return {
         "enabled": enabled,
         "strategy_id": strategy_id.value,
         "weight": weight,
         "params": params,
         "strategy_id_raw": strategy_raw,
+        "strategy_id_params_raw": strategy_param,
         "explicit": True,
     }
 
@@ -515,7 +394,6 @@ def _drop_off_rule_from_config(cfg: Dict[str, Any]) -> Optional[DropOffStrategyR
     if not cfg or not cfg.get("enabled", True):
         return None
     params = dict(cfg.get("params", {}))
-    params["strategy_id"] = cfg.get("strategy_id", DEFAULT_STRATEGY_ID.value)
     config = RuleConfig(
         enabled=True,
         mode="SOFT",
@@ -525,6 +403,8 @@ def _drop_off_rule_from_config(cfg: Dict[str, Any]) -> Optional[DropOffStrategyR
     setattr(config, "strategy_id", cfg.get("strategy_id", DEFAULT_STRATEGY_ID.value))
     if "strategy_id_raw" in cfg:
         setattr(config, "strategy_id_raw", cfg.get("strategy_id_raw"))
+    if "strategy_id_params_raw" in cfg:
+        setattr(config, "strategy_id_params_raw", cfg.get("strategy_id_params_raw"))
     return DropOffStrategyRule(config)
 
 
@@ -1343,14 +1223,12 @@ def _extract_metrics(grid: List[List[str]], drop_off_cfg: Optional[Dict[str, Any
         "max_contiguity": _max_contiguity(grid),
     }
     params = dict((drop_off_cfg or {}).get("params", {}))
-    bin_count = params.get("bin_count", _DROP_OFF_DEFAULT_PARAMS["bin_count"])
-    cover_count = params.get("cover_count", _DROP_OFF_DEFAULT_PARAMS["cover_count"])
-    stagger_delta = params.get("stagger_delta", _DROP_OFF_DEFAULT_PARAMS["stagger_delta"])
+    surface_guard_rows = params.get(
+        "surface_guard_rows", _DROP_OFF_DEFAULT_PARAMS["surface_guard_rows"]
+    )
     drop_quality = drop_quality_metrics(
         grid,
-        bin_count=int(bin_count),
-        cover_count=int(cover_count),
-        stagger_delta=int(stagger_delta),
+        surface_guard_rows=int(surface_guard_rows),
     )
     drop_quality["enabled"] = (drop_off_cfg or {}).get("enabled", True)
     drop_quality["strategy_id"] = (drop_off_cfg or {}).get(
@@ -1358,17 +1236,21 @@ def _extract_metrics(grid: List[List[str]], drop_off_cfg: Optional[Dict[str, Any
     )
     drop_quality["strategy_id_raw"] = (drop_off_cfg or {}).get("strategy_id_raw")
     drop_quality["params"] = {
-        "bin_count": int(bin_count),
-        "cover_count": int(cover_count),
-        "stagger_delta": int(stagger_delta),
+        "surface_guard_rows": int(surface_guard_rows),
+        "valley_count_weight": int(
+            params.get("valley_count_weight", _DROP_OFF_DEFAULT_PARAMS["valley_count_weight"])
+        ),
+        "valley_depth_weight": int(
+            params.get("valley_depth_weight", _DROP_OFF_DEFAULT_PARAMS["valley_depth_weight"])
+        ),
     }
     metrics["drop_quality"] = drop_quality
     totals = drop_quality.get("totals", {})
     metrics["drop_adjacent_pairs"] = totals.get("adjacent_drop_pairs", 0)
     metrics["drop_max_consecutive"] = totals.get("max_consecutive", 0)
     metrics["drop_surface_count"] = totals.get("surface_drop_count", 0)
-    metrics["drop_midplane_violations"] = totals.get("midplane_symmetry_violations", 0)
-    metrics["drop_cross_boundary_overlap"] = totals.get("cross_boundary_overlap", 0)
+    metrics["drop_valley_count"] = totals.get("valley_count", 0)
+    metrics["drop_valley_depth_total"] = totals.get("valley_depth_total", 0)
     return metrics
 
 

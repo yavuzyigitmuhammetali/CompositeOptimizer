@@ -252,12 +252,15 @@ class ResultsPanel(QWidget):
                 lines.append(f"  Drop Adjacent Pairs: {metrics.get('drop_adjacent_pairs', 'N/A')}")
                 lines.append(f"  Drop Max Consecutive: {metrics.get('drop_max_consecutive', 'N/A')}")
                 lines.append(f"  Drop Surface Count: {metrics.get('drop_surface_count', 'N/A')}")
-                lines.append(f"  Drop Midplane Violations: {metrics.get('drop_midplane_violations', 'N/A')}")
                 totals = drop_quality.get("totals", {})
                 if totals:
-                    lines.append(f"  Drop Bin Deviation: {totals.get('bin_deviation_sum', 'N/A')}")
-                    lines.append(f"  Drop Cumulative Deviation: {totals.get('cumulative_deviation_sum', 'N/A')}")
-                lines.append(f"  Drop Overlap: {metrics.get('drop_cross_boundary_overlap', 'N/A')}")
+                    if str(norm).upper() == "SAWTOOTH":
+                        lines.append(
+                            f"  Valleys: {totals.get('valley_count', 'N/A')}"
+                        )
+                        lines.append(
+                            f"  Valley depth total: {totals.get('valley_depth_total', 'N/A')}"
+                        )
 
         # Rule report
         rule_report = sol.get("rule_report", {})
@@ -266,30 +269,7 @@ class ResultsPanel(QWidget):
             lines.append("Rule Penalties:")
             for rule_name, report in rule_report.items():
                 penalty = report.get("penalty", 0)
-                if rule_name == "DropOffStrategy":
-                    lines.append(f"  {rule_name}: {penalty}")
-                    base_raw = report.get("base_weight_raw")
-                    base_eff = report.get("base_weight_effective")
-                    if base_raw is not None and base_eff is not None:
-                        lines.append(f"    base_weight: {base_raw} -> {base_eff}")
-                    components_active = report.get("components_active", [])
-                    if components_active:
-                        lines.append(
-                            f"    components_active: {', '.join(components_active)}"
-                        )
-                    raw = report.get("strategy_id_raw")
-                    norm = report.get("strategy_id", None)
-                    if raw is not None and norm is not None:
-                        lines.append(f"    strategy: {raw} -> {norm}")
-                    components = report.get("components", {})
-                    for comp_name, comp_report in components.items():
-                        comp_penalty = comp_report.get("penalty", 0)
-                        comp_weight = comp_report.get("effective_weight", 0)
-                        terms = comp_report.get("terms", 0)
-                        lines.append(
-                            f"    {comp_name}: {comp_penalty} (w={comp_weight}, terms={terms})"
-                        )
-                elif penalty > 0:
+                if penalty > 0:
                     lines.append(f"  {rule_name}: {penalty}")
 
         notes = sol.get("notes", {})

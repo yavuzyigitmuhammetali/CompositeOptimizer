@@ -696,8 +696,10 @@ class RuleSetPanel(QGroupBox):
         self._drop_strategy_combo: Optional[QComboBox] = None
         self._drop_weight_slider: Optional[QSlider] = None
         self._drop_weight_spin: Optional[QSpinBox] = None
-        self._drop_param_widgets: Dict[str, QWidget] = {}
-        self._drop_adv_group: Optional[QGroupBox] = None
+        self._drop_valley_count_label: Optional[QLabel] = None
+        self._drop_valley_count_spin: Optional[QSpinBox] = None
+        self._drop_valley_depth_label: Optional[QLabel] = None
+        self._drop_valley_depth_spin: Optional[QSpinBox] = None
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -733,13 +735,16 @@ class RuleSetPanel(QGroupBox):
 
         self._drop_strategy_combo = QComboBox()
         drop_options = [
-            ("FAST", "FAST: Prevent Packaging", "Lightweight anti-packaging with surface guard."),
-            ("BALANCED", "BALANCED: Binned Uniformity", "Anti-packaging + binned uniformity + surface guard."),
-            ("BEST", "BEST: Cumulative Uniformity", "Anti-packaging + cumulative uniformity + midplane symmetry + surface guard."),
-            ("MULTI_PANEL", "MULTI-PANEL: Stagger Across Boundaries", "Adds cross-boundary staggering to avoid aligned drops."),
-            ("SURFACE_GUARD", "SURFACE-GUARD: Protect Outer Plies", "Penalize drops near outer surfaces only."),
-            ("DROP_AREA_BALANCE", "DROP-AREA: +/-45 Balance", "Adds soft +/-45 drop-balance in the drop-off area."),
-            ("SYMMETRIC_UNIFORM", "SYMMETRIC-UNIFORM: Midplane Bias", "Cumulative uniformity + midplane symmetry + surface guard."),
+            (
+                "FAST",
+                "FAST: Prevent packaging (lightweight)",
+                "Discourage adjacent drops; optional surface guard.",
+            ),
+            (
+                "SAWTOOTH",
+                "SAWTOOTH: Jagged drop distribution (anti-staircase)",
+                "Discourage staircase patterns across boundaries; includes anti-packaging and surface guard.",
+            ),
         ]
         for value, label, tooltip in drop_options:
             idx = self._drop_strategy_combo.count()
@@ -770,64 +775,24 @@ class RuleSetPanel(QGroupBox):
         weight_layout.addStretch()
         drop_layout.addRow(self.tr("Weight:"), weight_widget)
 
+        # SAWTOOTH-only weights (keep the Drop-Off UI simple: no advanced panel).
+        self._drop_valley_count_label = QLabel(self.tr("Valley Count Weight:"))
+        self._drop_valley_count_spin = QSpinBox()
+        self._drop_valley_count_spin.setRange(0, 100)
+        self._drop_valley_count_spin.setValue(1)
+        self._drop_valley_count_spin.setFixedWidth(80)
+        self._drop_valley_count_spin.valueChanged.connect(self._on_drop_setting_changed)
+        drop_layout.addRow(self._drop_valley_count_label, self._drop_valley_count_spin)
+
+        self._drop_valley_depth_label = QLabel(self.tr("Valley Depth Weight:"))
+        self._drop_valley_depth_spin = QSpinBox()
+        self._drop_valley_depth_spin.setRange(0, 100)
+        self._drop_valley_depth_spin.setValue(1)
+        self._drop_valley_depth_spin.setFixedWidth(80)
+        self._drop_valley_depth_spin.valueChanged.connect(self._on_drop_setting_changed)
+        drop_layout.addRow(self._drop_valley_depth_label, self._drop_valley_depth_spin)
+
         layout.addWidget(drop_group)
-
-        self._drop_adv_group = QGroupBox(self.tr("Drop-Off Advanced"))
-        self._drop_adv_group.setCheckable(True)
-        self._drop_adv_group.setChecked(False)
-        adv_layout = QFormLayout(self._drop_adv_group)
-        adv_layout.setContentsMargins(8, 6, 8, 6)
-
-        def _add_spin(name: str, label: str, minimum: int, maximum: int, default: int, tooltip: Optional[str] = None) -> None:
-            spin = QSpinBox()
-            spin.setRange(minimum, maximum)
-            spin.setValue(default)
-            spin.setFixedWidth(80)
-            if tooltip:
-                spin.setToolTip(self.tr(tooltip))
-            spin.valueChanged.connect(self._on_drop_setting_changed)
-            adv_layout.addRow(self.tr(label), spin)
-            self._drop_param_widgets[name] = spin
-
-        def _add_weight(name: str, label: str, default: int = 1) -> None:
-            _add_spin(
-                name,
-                label,
-                0,
-                1000,
-                default,
-                "Component weight multiplier (0 disables the component).",
-            )
-
-        _add_spin("bin_count", "Bin Count:", 2, 8, 4, "Number of bins for uniformity.")
-        _add_spin("cover_count", "Cover Count:", 0, 10, 2, "Surface layers to protect.")
-        _add_spin("stagger_delta", "Stagger Delta:", 0, 2, 1, "Cross-boundary offset window.")
-
-        _add_weight("anti_package_weight", "Anti-Package Weight:")
-        _add_weight("binned_weight", "Binned Uniformity Weight:")
-        _add_weight("cumulative_weight", "Cumulative Uniformity Weight:")
-        _add_weight("surface_weight", "Surface Guard Weight:")
-        _add_weight("stagger_weight", "Stagger Weight:")
-        _add_weight("balance_weight", "Drop-Area Balance Weight:")
-        _add_weight("midplane_weight", "Midplane Symmetry Weight:")
-
-        lex_check = QCheckBox(self.tr("Lexicographic (priority tiers)"))
-        lex_check.setToolTip(
-            self.tr("Prioritize surface/midplane symmetry over other components.")
-        )
-        lex_check.stateChanged.connect(self._on_drop_setting_changed)
-        adv_layout.addRow(self.tr("Lexicographic:"), lex_check)
-        self._drop_param_widgets["lexicographic"] = lex_check
-
-        strict_check = QCheckBox(self.tr("Strict Strategy Id"))
-        strict_check.setToolTip(
-            self.tr("Error on unknown strategy id instead of falling back.")
-        )
-        strict_check.stateChanged.connect(self._on_drop_setting_changed)
-        adv_layout.addRow(self.tr("Strict Strategy Id:"), strict_check)
-        self._drop_param_widgets["strict_strategy_id"] = strict_check
-
-        layout.addWidget(self._drop_adv_group)
 
         # Rules scroll area
         scroll = QScrollArea()
@@ -920,17 +885,37 @@ class RuleSetPanel(QGroupBox):
         if self._drop_weight_spin is not None:
             weight = self._drop_weight_spin.value()
         params: Dict[str, Any] = {}
-        for name, widget in self._drop_param_widgets.items():
-            if isinstance(widget, QSpinBox):
-                params[name] = widget.value()
-            elif isinstance(widget, QCheckBox):
-                params[name] = widget.isChecked()
+        if str(strategy_id).upper() == "SAWTOOTH":
+            valley_count_weight = 1
+            if self._drop_valley_count_spin is not None:
+                valley_count_weight = self._drop_valley_count_spin.value()
+            valley_depth_weight = 1
+            if self._drop_valley_depth_spin is not None:
+                valley_depth_weight = self._drop_valley_depth_spin.value()
+            params = {
+                "valley_count_weight": int(valley_count_weight),
+                "valley_depth_weight": int(valley_depth_weight),
+            }
         return {
             "enabled": enabled,
             "strategy_id": strategy_id,
             "weight": weight,
             "params": params,
         }
+
+    def _update_drop_strategy_visibility(self) -> None:
+        strategy = "FAST"
+        if self._drop_strategy_combo is not None:
+            strategy = str(self._drop_strategy_combo.currentData())
+        show = strategy.strip().upper() == "SAWTOOTH"
+        if self._drop_valley_count_label is not None:
+            self._drop_valley_count_label.setVisible(show)
+        if self._drop_valley_count_spin is not None:
+            self._drop_valley_count_spin.setVisible(show)
+        if self._drop_valley_depth_label is not None:
+            self._drop_valley_depth_label.setVisible(show)
+        if self._drop_valley_depth_spin is not None:
+            self._drop_valley_depth_spin.setVisible(show)
 
     def _update_drop_enabled_state(self) -> None:
         enabled = True
@@ -942,5 +927,8 @@ class RuleSetPanel(QGroupBox):
             self._drop_weight_slider.setEnabled(enabled)
         if self._drop_weight_spin is not None:
             self._drop_weight_spin.setEnabled(enabled)
-        if self._drop_adv_group is not None:
-            self._drop_adv_group.setEnabled(enabled)
+        if self._drop_valley_count_spin is not None:
+            self._drop_valley_count_spin.setEnabled(enabled)
+        if self._drop_valley_depth_spin is not None:
+            self._drop_valley_depth_spin.setEnabled(enabled)
+        self._update_drop_strategy_visibility()

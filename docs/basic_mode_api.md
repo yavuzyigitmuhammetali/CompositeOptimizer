@@ -91,17 +91,9 @@ Schema:
     "strategy_id": "FAST",
     "weight": 10,
     "params": {
-      "bin_count": 4,
-      "cover_count": 2,
-      "stagger_delta": 1,
-      "anti_package_weight": 1,
-      "binned_weight": 1,
-      "cumulative_weight": 1,
-      "surface_weight": 1,
-      "stagger_weight": 1,
-      "balance_weight": 1,
-      "midplane_weight": 1,
-      "lexicographic": false,
+      "surface_guard_rows": 2,
+      "valley_count_weight": 1,
+      "valley_depth_weight": 1,
       "strict_strategy_id": false
     }
   }
@@ -110,38 +102,24 @@ Schema:
 
 Strategy options:
 
-- `FAST`: anti-packaging + surface guard (fastest).
-- `BALANCED`: binned uniformity + anti-packaging + surface guard.
-- `BEST`: cumulative uniformity + anti-packaging + midplane symmetry + surface guard.
-- `MULTI_PANEL`: cumulative uniformity + anti-packaging + cross-boundary stagger + surface guard.
-- `SURFACE_GUARD`: surface-only protection for outer plies.
-- `DROP_AREA_BALANCE`: adds soft +/-45 drop balance in the drop-off area.
-- `SYMMETRIC_UNIFORM`: cumulative uniformity + midplane symmetry + surface guard.
+- `FAST`: anti-packaging + surface guard (lightweight).
+- `SAWTOOTH`: anti-packaging + surface guard + valley sawtooth objective (encourages a zig-zag drop-front with more local minima across boundaries).
 
-Strategy id normalization is case-insensitive; spaces and hyphens are normalized to underscores. Common aliases like
-`BEST_PROFILE`, `MULTI-PANEL`, `SURFACE-GUARD`, and `DROP_AREA` are accepted unless `strict_strategy_id` is true.
-
-Component intent mapping:
-- `LOCAL_ANTI_PACKAGE`: discourage adjacent drop packaging.
-- `BINNED_UNIFORMITY` / `CUMULATIVE_DEVIATION`: encourage uniform through-thickness distribution.
-- `MIDPLANE_SYMMETRIC`: prefer symmetric drop distribution about the mid-plane.
-- `SURFACE_GUARD`: protect outer plies from drops.
-- `CROSS_BOUNDARY_STAGGER`: avoid aligned drop lines across panel boundaries.
-- `DROP_AREA_BALANCE`: soft +45/-45 balance in the drop-off area.
+Strategy id normalization is case-insensitive; spaces and hyphens are normalized to underscores.
+Allowed ids are `FAST` and `SAWTOOTH`.
+Legacy ids (`BALANCED`, `BEST`, `MULTI_PANEL`, `SURFACE_GUARD`, `DROP_AREA_BALANCE`, `SYMMETRIC_UNIFORM`, and known aliases)
+are mapped to `SAWTOOTH` with a note.
 
 Parameter bounds (clamped if out of range):
 
-- `bin_count`: 2..8
-- `cover_count`: 0..R/4 (R = max thickness)
-- `stagger_delta`: 0..2
-- `lexicographic`: bool (when true, surface/midplane symmetry dominate lower tiers)
-- `anti_package_weight`, `binned_weight`, `cumulative_weight`, `surface_weight`, `stagger_weight`, `balance_weight`, `midplane_weight`: 0..1000
-- `strict_strategy_id`: bool (when true, unknown strategy ids return INVALID_INPUT)
+- `surface_guard_rows`: 0..R/4 (R = max thickness)
+- `valley_count_weight`: 0..1_000_000 (SAWTOOTH only; multiplied by `drop_off.weight`)
+- `valley_depth_weight`: 0..1_000_000 (SAWTOOTH only; multiplied by `drop_off.weight`)
+- `strict_strategy_id`: bool (API-only; when true, unknown strategy ids return INVALID_INPUT)
 
 Drop quality metrics are reported under `metrics.drop_quality` and include adjacent pairs, surface drops,
-midplane symmetry violations, uniformity deviations, and cross-boundary overlap for quick comparisons.
-Notes and warnings can be emitted for unknown strategy ids, coefficient scaling/caps, lexicographic fallback,
-and components effectively disabled by scaling.
+and sawtooth signals (`valley_count`, `valley_depth_total`) for quick comparisons.
+Notes and warnings can be emitted for unknown strategy ids, deprecated id mapping, and coefficient scaling/caps.
 The `solver.drop_off` payload includes `notes` and `warnings` (drop-off scoped), and each solution includes
 `notes` with per-rule messages (including DropOffStrategy).
 
@@ -217,7 +195,8 @@ When `render` is enabled, SST images are generated using the existing visualizat
         "drop_adjacent_pairs": 0,
         "drop_max_consecutive": 0,
         "drop_surface_count": 0,
-        "drop_midplane_violations": 0,
+        "drop_valley_count": 0,
+        "drop_valley_depth_total": 0,
         "drop_quality": {
           "strategy_id": "FAST",
           "totals": {
@@ -225,10 +204,8 @@ When `render` is enabled, SST images are generated using the existing visualizat
             "adjacent_drop_pairs": 0,
             "max_consecutive": 0,
             "surface_drop_count": 0,
-            "midplane_symmetry_violations": 0,
-            "bin_deviation_sum": 0,
-            "cumulative_deviation_sum": 0,
-            "cross_boundary_overlap": 0
+            "valley_count": 0,
+            "valley_depth_total": 0
           }
         }
       },
@@ -251,17 +228,9 @@ When `render` is enabled, SST images are generated using the existing visualizat
       "strategy_id_raw": "FAST",
       "weight": 10,
       "params": {
-        "bin_count": 4,
-        "cover_count": 2,
-        "stagger_delta": 1,
-        "anti_package_weight": 1,
-        "binned_weight": 1,
-        "cumulative_weight": 1,
-        "surface_weight": 1,
-        "stagger_weight": 1,
-        "balance_weight": 1,
-        "midplane_weight": 1,
-        "lexicographic": false,
+        "surface_guard_rows": 2,
+        "valley_count_weight": 1,
+        "valley_depth_weight": 1,
         "strict_strategy_id": false
       },
       "notes": [],
@@ -276,10 +245,8 @@ When `render` is enabled, SST images are generated using the existing visualizat
 }
 ```
 
-`rule_report.DropOffStrategy` includes `strategy_id_raw`, `base_weight_raw`, `base_weight_effective`,
-`components_active`, and per-component penalty breakdowns
-(`components[component].penalty`, `components[component].count`, `components[component].terms`,
-`components[component].effective_weight`).
+`rule_report.DropOffStrategy` includes `strategy_id_raw`, `strategy_id_normalized`, `base_weight_raw`,
+`base_weight_effective`, term counts (`package_terms`, `surface_terms`, `sawtooth_terms`), and any rule notes.
 
 ### Error Codes
 

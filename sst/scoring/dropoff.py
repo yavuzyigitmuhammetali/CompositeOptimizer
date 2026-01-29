@@ -1,32 +1,9 @@
 from __future__ import annotations
 
-from typing import Dict, List, Tuple
+from typing import Dict, List
 
 
 DROP_VALUE = "DROP"
-
-
-def _bin_ranges(length: int, bins: int) -> List[Tuple[int, int]]:
-    if bins <= 0 or length <= 0:
-        return []
-    base = length // bins
-    extra = length % bins
-    ranges: List[Tuple[int, int]] = []
-    start = 0
-    for idx in range(bins):
-        size = base + (1 if idx < extra else 0)
-        end = start + size
-        if size <= 0:
-            break
-        ranges.append((start, end))
-        start = end
-    return ranges
-
-
-def _rounded_div(numer: int, denom: int) -> int:
-    if denom <= 0:
-        return 0
-    return (numer + denom // 2) // denom
 
 
 def drop_events_from_grid(grid: List[List[str]]) -> List[List[int]]:
@@ -47,9 +24,7 @@ def drop_events_from_grid(grid: List[List[str]]) -> List[List[int]]:
 def drop_quality_metrics(
     grid: List[List[str]],
     *,
-    bin_count: int = 4,
-    cover_count: int = 2,
-    stagger_delta: int = 1,
+    surface_guard_rows: int = 2,
 ) -> Dict[str, object]:
     if not grid:
         return {
@@ -59,109 +34,95 @@ def drop_quality_metrics(
                 "adjacent_drop_pairs": 0,
                 "max_consecutive": 0,
                 "surface_drop_count": 0,
-                "bin_deviation_sum": 0,
-                "cumulative_deviation_sum": 0,
-                "cross_boundary_overlap": 0,
+                "valley_count": 0,
+                "valley_depth_total": 0,
             },
         }
+
     R = len(grid)
     drops_by_boundary = drop_events_from_grid(grid)
-    max_bins = min(8, max(1, R))
-    bins = max(2, min(int(bin_count), max_bins)) if R >= 2 else max_bins
-    if bins < 2:
-        bins = max_bins
-    ranges = _bin_ranges(R, bins) if bins >= 2 else [(0, R)]
-    max_cover = max(0, R // 4)
-    cover = max(0, min(int(cover_count), max_cover))
-    surface_indices = list(range(cover)) + list(range(R - cover, R)) if cover > 0 else []
-    delta = max(0, min(int(stagger_delta), 2))
+    max_surface = max(0, R // 4)
+    s = max(0, min(int(surface_guard_rows), max_surface))
+    surface_indices = list(range(s)) + list(range(R - s, R)) if s > 0 else []
 
-    per_boundary: List[Dict[str, int]] = []
+    per_boundary: List[Dict[str, object]] = []
+    total_drops_sum = 0
     total_adj = 0
     total_surface = 0
-    total_midplane = 0
-    total_bin_dev = 0
-    total_cum_dev = 0
-    total_drops_sum = 0
     max_consecutive = 0
 
-    for b, drops in enumerate(drops_by_boundary):
-        total_drops = sum(drops)
-        total_drops_sum += total_drops
+    totals_by_b: List[int] = [0] * len(drops_by_boundary)
+    sum_idx_by_b: List[int] = [0] * len(drops_by_boundary)
+    avg_depth_by_b: List[float] = [0.0] * len(drops_by_boundary)
 
+    for b, drops in enumerate(drops_by_boundary):
+        td = sum(drops)
+        totals_by_b[b] = td
+        total_drops_sum += td
+
+        sum_idx = 0
         adj_pairs = 0
         run = 0
         max_run = 0
-        for k in range(R - 1):
-            if drops[k] and drops[k + 1]:
-                adj_pairs += 1
-        for k in range(R):
-            if drops[k]:
+        for r in range(R):
+            if drops[r]:
+                sum_idx += r
                 run += 1
                 if run > max_run:
                     max_run = run
             else:
                 run = 0
+            if r < R - 1 and drops[r] and drops[r + 1]:
+                adj_pairs += 1
 
-        surface_count = sum(drops[k] for k in surface_indices) if surface_indices else 0
+        sum_idx_by_b[b] = sum_idx
+        avg_depth = (sum_idx / td) if td > 0 else 0.0
+        avg_depth_by_b[b] = float(avg_depth)
 
-        midplane_violations = 0
-        for k in range(R // 2):
-            mirror = R - 1 - k
-            if drops[k] != drops[mirror]:
-                midplane_violations += 1
-
-        bin_dev = 0
-        for start, end in ranges:
-            size = end - start
-            if size <= 0:
-                continue
-            bin_count_actual = sum(drops[start:end])
-            target = _rounded_div(total_drops * size, R)
-            bin_dev += abs(bin_count_actual - target)
-
-        cum_dev = 0
-        if total_drops > 0:
-            cumulative = 0
-            for k in range(R):
-                cumulative += drops[k]
-                ideal_scaled = (k + 1) * total_drops
-                actual_scaled = cumulative * R
-                cum_dev += abs(actual_scaled - ideal_scaled)
+        surface_count = (
+            sum(drops[r] for r in surface_indices) if surface_indices else 0
+        )
 
         per_boundary.append(
             {
                 "boundary": b,
-                "total_drops": total_drops,
+                "total_drops": td,
+                "sum_idx": sum_idx,
+                "avg_depth": avg_depth if td > 0 else None,
                 "adjacent_drop_pairs": adj_pairs,
                 "max_consecutive": max_run,
                 "surface_drop_count": surface_count,
-                "midplane_symmetry_violations": midplane_violations,
-                "bin_deviation_sum": bin_dev,
-                "cumulative_deviation_sum": cum_dev,
             }
         )
 
         total_adj += adj_pairs
         total_surface += surface_count
-        total_midplane += midplane_violations
-        total_bin_dev += bin_dev
-        total_cum_dev += cum_dev
         if max_run > max_consecutive:
             max_consecutive = max_run
 
-    cross_overlap = 0
-    if delta >= 0 and len(drops_by_boundary) >= 2:
-        for b in range(len(drops_by_boundary) - 1):
-            left = drops_by_boundary[b]
-            right = drops_by_boundary[b + 1]
-            for k in range(R):
-                if not left[k]:
-                    continue
-                for offset in range(-delta, delta + 1):
-                    k2 = k + offset
-                    if 0 <= k2 < R and right[k2]:
-                        cross_overlap += 1
+    # SAWTOOTH valley metrics (match solver logic; cross-multiplied, no division).
+    valley_count = 0
+    valley_depth_total = 0
+    B = len(drops_by_boundary)
+    for b in range(1, B - 1):
+        td_prev = totals_by_b[b - 1]
+        td_cur = totals_by_b[b]
+        td_next = totals_by_b[b + 1]
+        if td_prev == 0 or td_cur == 0 or td_next == 0:
+            continue
+        sum_prev = sum_idx_by_b[b - 1]
+        sum_cur = sum_idx_by_b[b]
+        sum_next = sum_idx_by_b[b + 1]
+        # Strict mean comparisons implemented as "+1 <= ..." in the solver.
+        left_ok = (sum_cur * td_prev + 1) <= (sum_prev * td_cur)
+        right_ok = (sum_cur * td_next + 1) <= (sum_next * td_cur)
+        if not (left_ok and right_ok):
+            continue
+        valley_count += 1
+        left_depth = (sum_prev * td_cur) - (sum_cur * td_prev)
+        right_depth = (sum_next * td_cur) - (sum_cur * td_next)
+        # Depth is non-negative for true valleys; keep it robust anyway.
+        valley_depth_total += max(0, int(left_depth)) + max(0, int(right_depth))
 
     return {
         "per_boundary": per_boundary,
@@ -170,10 +131,8 @@ def drop_quality_metrics(
             "adjacent_drop_pairs": total_adj,
             "max_consecutive": max_consecutive,
             "surface_drop_count": total_surface,
-            "midplane_symmetry_violations": total_midplane,
-            "bin_deviation_sum": total_bin_dev,
-            "cumulative_deviation_sum": total_cum_dev,
-            "cross_boundary_overlap": cross_overlap,
+            "valley_count": valley_count,
+            "valley_depth_total": valley_depth_total,
         },
     }
 
