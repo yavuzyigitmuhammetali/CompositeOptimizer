@@ -142,6 +142,8 @@ Drop quality metrics are reported under `metrics.drop_quality` and include adjac
 midplane symmetry violations, uniformity deviations, and cross-boundary overlap for quick comparisons.
 Notes and warnings can be emitted for unknown strategy ids, coefficient scaling/caps, lexicographic fallback,
 and components effectively disabled by scaling.
+The `solver.drop_off` payload includes `notes` and `warnings` (drop-off scoped), and each solution includes
+`notes` with per-rule messages (including DropOffStrategy).
 
 ### Solve Modes
 
@@ -246,6 +248,7 @@ When `render` is enabled, SST images are generated using the existing visualizat
     "drop_off": {
       "enabled": true,
       "strategy_id": "FAST",
+      "strategy_id_raw": "FAST",
       "weight": 10,
       "params": {
         "bin_count": 4,
@@ -260,7 +263,9 @@ When `render` is enabled, SST images are generated using the existing visualizat
         "midplane_weight": 1,
         "lexicographic": false,
         "strict_strategy_id": false
-      }
+      },
+      "notes": [],
+      "warnings": []
     },
     "attempts": []
   },
@@ -271,8 +276,10 @@ When `render` is enabled, SST images are generated using the existing visualizat
 }
 ```
 
-`rule_report.DropOffStrategy` includes `components_active` and per-component penalty breakdowns
-(`components[component].penalty`, `components[component].count`, `components[component].effective_weight`).
+`rule_report.DropOffStrategy` includes `strategy_id_raw`, `base_weight_raw`, `base_weight_effective`,
+`components_active`, and per-component penalty breakdowns
+(`components[component].penalty`, `components[component].count`, `components[component].terms`,
+`components[component].effective_weight`).
 
 ### Error Codes
 

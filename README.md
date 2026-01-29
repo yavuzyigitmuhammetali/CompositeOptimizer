@@ -216,3 +216,5 @@ Default behavior (if not specified) is `FAST`.
 - Unknown strategy ids emit warnings (or errors in strict mode).
 - Weight scaling/cap notes appear when coefficients are reduced or lexicographic is skipped.
 - Components that scale to zero are reported and effectively disabled for that solve.
+- Outputs include `strategy_id_raw` alongside normalized strategy id for traceability.
+- Drop-off scoped notes/warnings are returned in `solver.drop_off`.

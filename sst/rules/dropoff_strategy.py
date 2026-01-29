@@ -457,17 +457,30 @@ class DropOffStrategyRule(Rule):
         if strategy_raw is None:
             strategy_raw = params.get("strategy_id")
         strategy_id, strategy_known, strategy_norm = normalize_strategy_id(strategy_raw)
-        base_weight = _coerce_int(self.config.weight, 1)
+        base_weight_raw = _coerce_int(self.config.weight, 1)
+        base_weight = base_weight_raw
         self.notes = []
+        self.strategy_id_raw = strategy_raw
         if strategy_raw is not None and not strategy_known:
             self.notes.append(
                 f"Unknown drop-off strategy '{strategy_raw}'; using {strategy_id.value}."
+            )
+        if (
+            strategy_raw is not None
+            and strategy_known
+            and str(strategy_raw).strip()
+            and str(strategy_raw).strip() != strategy_id.value
+        ):
+            self.notes.append(
+                f"Drop-off strategy normalized from '{strategy_raw}' to {strategy_id.value}."
             )
         if base_weight <= 0:
             self.component_penalties = {}
             self.strategy_id = strategy_id.value
             self.component_ids = []
             self.component_weights = {}
+            self.base_weight_raw = base_weight_raw
+            self.base_weight_effective = 0
             if not any("scaled to zero" in str(note).lower() for note in self.notes):
                 self.notes.append(
                     "Drop-off scaling reduced component weights to zero; drop-off penalties disabled."
@@ -481,6 +494,8 @@ class DropOffStrategyRule(Rule):
             self.strategy_id = strategy_id.value
             self.component_ids = []
             self.component_weights = {}
+            self.base_weight_raw = base_weight_raw
+            self.base_weight_effective = 0
             return []
 
         drop_events = ensure_drop_events(model, vars, data)
@@ -532,6 +547,8 @@ class DropOffStrategyRule(Rule):
             self.strategy_id = strategy_id.value
             self.component_ids = []
             self.component_weights = {}
+            self.base_weight_raw = base_weight_raw
+            self.base_weight_effective = 0
             if not any("scaled to zero" in str(note).lower() for note in self.notes):
                 self.notes.append(
                     "Drop-off scaling reduced component weights to zero; drop-off penalties disabled."
@@ -628,10 +645,11 @@ class DropOffStrategyRule(Rule):
             scaled_penalties = []
             for tier in scaled_tiers:
                 scaled_penalties.extend(tier)
+            max_weight = max((weight for _, weight in scaled_penalties), default=0)
             max_obj = _objective_upper_bound(scaled_penalties)
-            if max_obj > _MAX_SAFE_OBJ:
+            if max_obj > _MAX_SAFE_OBJ or max_weight > _MAX_COEFF:
                 self.notes.append(
-                    "Lexicographic scaling exceeds objective limits; using weighted sum."
+                    "Lexicographic scaling exceeds objective/coeff limits; using weighted sum."
                 )
             else:
                 penalties = list(scaled_penalties)
@@ -677,6 +695,8 @@ class DropOffStrategyRule(Rule):
         self.component_penalties = component_penalties
         self.strategy_id = strategy_id.value
         self.component_weights = post_scale_weights
+        self.base_weight_raw = base_weight_raw
+        self.base_weight_effective = base_weight
         if component_penalties:
             self.component_ids = list(component_penalties.keys())
         else:

@@ -1,6 +1,6 @@
 import pytest
 
-from sst.api.basic_mode_service import solve_basic_mode
+from sst.api.basic_mode_service import solve_basic_mode, _parse_drop_off_config
 
 
 pytestmark = pytest.mark.unit
@@ -58,6 +58,20 @@ def test_drop_off_unknown_strategy_warns():
     response = solve_basic_mode(request).to_dict()
     warnings = response.get("warnings", [])
     assert any(w.get("code") == "DROP_OFF_STRATEGY_UNKNOWN" for w in warnings)
+
+
+def test_parse_drop_off_strict_raises_value_error():
+    with pytest.raises(ValueError):
+        _parse_drop_off_config(
+            {
+                "enabled": True,
+                "strategy_id": "NOT_A_STRATEGY",
+                "params": {"strict_strategy_id": True},
+            },
+            [],
+            [],
+            r_full=6,
+        )
 
 
 def test_drop_off_unknown_strategy_note_in_solution():

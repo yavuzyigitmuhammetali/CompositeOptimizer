@@ -672,6 +672,7 @@ class SSTProblem:
                     penalty_sum += val * weight
                     count_sum += val
             entry = {"penalty": penalty_sum, "count": count_sum}
+            entry["enabled"] = bool(rule.config.enabled)
             component_penalties = getattr(rule, "component_penalties", None)
             if component_penalties and status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
                 components = {}
@@ -686,6 +687,7 @@ class SSTProblem:
                     components[comp_name] = {
                         "penalty": comp_penalty,
                         "count": comp_count,
+                        "terms": len(items),
                         "effective_weight": int(component_weights.get(comp_name, 0)),
                     }
                 if components:
@@ -693,9 +695,21 @@ class SSTProblem:
             strategy_id = getattr(rule, "strategy_id", None)
             if strategy_id:
                 entry["strategy_id"] = strategy_id
+            strategy_id_raw = getattr(rule, "strategy_id_raw", None)
+            if strategy_id_raw is not None:
+                entry["strategy_id_raw"] = strategy_id_raw
+            base_weight_raw = getattr(rule, "base_weight_raw", None)
+            if base_weight_raw is not None:
+                entry["base_weight_raw"] = int(base_weight_raw)
+            base_weight_effective = getattr(rule, "base_weight_effective", None)
+            if base_weight_effective is not None:
+                entry["base_weight_effective"] = int(base_weight_effective)
             component_ids = getattr(rule, "component_ids", None)
             if component_ids:
                 entry["components_active"] = list(component_ids)
+            rule_notes = getattr(rule, "notes", None)
+            if rule_notes:
+                entry["notes"] = list(rule_notes)
             rule_report[rule.name] = entry
 
         if "InterlaminarShearTotal" in penalty_map and "InterlaminarShearTotal" not in rule_report:

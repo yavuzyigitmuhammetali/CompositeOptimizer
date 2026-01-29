@@ -173,6 +173,7 @@ def _default_drop_off_config() -> Dict[str, Any]:
     return {
         "enabled": True,
         "strategy_id": DEFAULT_STRATEGY_ID.value,
+        "strategy_id_raw": None,
         "weight": _DROP_OFF_DEFAULT_WEIGHT,
         "params": dict(_DROP_OFF_DEFAULT_PARAMS),
         "explicit": False,
@@ -440,32 +441,24 @@ def _parse_drop_off_config(
     if strategy_raw is not None and str(strategy_raw).strip() and not strategy_known:
         if strict_flag:
             allowed = [s.value for s in DEFAULT_STRATEGY_ID.__class__]
-            errors.append(
-                ValidationIssue(
-                    code="DROP_OFF_STRATEGY_UNKNOWN",
-                    message=(
-                        f"Unknown drop_off strategy '{strategy_raw}'. "
-                        f"Allowed: {', '.join(allowed)}."
-                    ),
-                    field_path="drop_off.strategy_id",
-                    details={"strategy_id": str(strategy_raw)},
-                )
+            raise ValueError(
+                f"Unknown drop_off strategy '{strategy_raw}'. "
+                f"Allowed: {', '.join(allowed)}."
             )
-        else:
-            warnings.append(
-                ValidationIssue(
-                    code="DROP_OFF_STRATEGY_UNKNOWN",
-                    message=(
-                        f"Unknown drop_off strategy '{strategy_raw}'; "
-                        f"using {strategy_id.value}."
-                    ),
-                    field_path="drop_off.strategy_id",
-                    details={
-                        "strategy_id": str(strategy_raw),
-                        "applied": strategy_id.value,
-                    },
-                )
+        warnings.append(
+            ValidationIssue(
+                code="DROP_OFF_STRATEGY_UNKNOWN",
+                message=(
+                    f"Unknown drop_off strategy '{strategy_raw}'; "
+                    f"using {strategy_id.value}."
+                ),
+                field_path="drop_off.strategy_id",
+                details={
+                    "strategy_id": str(strategy_raw),
+                    "applied": strategy_id.value,
+                },
             )
+        )
 
     weight = cfg.get("weight", _DROP_OFF_DEFAULT_WEIGHT)
     try:
@@ -1363,6 +1356,7 @@ def _extract_metrics(grid: List[List[str]], drop_off_cfg: Optional[Dict[str, Any
     drop_quality["strategy_id"] = (drop_off_cfg or {}).get(
         "strategy_id", DEFAULT_STRATEGY_ID.value
     )
+    drop_quality["strategy_id_raw"] = (drop_off_cfg or {}).get("strategy_id_raw")
     drop_quality["params"] = {
         "bin_count": int(bin_count),
         "cover_count": int(cover_count),
@@ -1439,9 +1433,19 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
     _validate_panel_order(panels, errors)
     r_full = max((panel.get("thickness", 0) for panel in panels), default=0)
     rules = _parse_rules(request.get("rules", []), errors, warnings, r_full=r_full)
-    drop_off_cfg = _parse_drop_off_config(
-        request.get("drop_off"), errors, warnings, r_full=r_full
-    )
+    try:
+        drop_off_cfg = _parse_drop_off_config(
+            request.get("drop_off"), errors, warnings, r_full=r_full
+        )
+    except ValueError as exc:
+        errors.append(
+            ValidationIssue(
+                code="DROP_OFF_STRATEGY_UNKNOWN",
+                message=str(exc),
+                field_path="drop_off.strategy_id",
+            )
+        )
+        drop_off_cfg = _default_drop_off_config()
     explicit_drop_off = "drop_off" in request
     existing_drop_rule = next(
         (rule for rule in rules if isinstance(rule, DropOffStrategyRule)), None
@@ -1620,7 +1624,18 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
 
     drop_off_payload = dict(drop_off_cfg or {})
     drop_off_payload.pop("explicit", None)
-    drop_off_payload.pop("strategy_id_raw", None)
+    drop_off_payload.setdefault("notes", [])
+    drop_off_payload.setdefault("warnings", [])
+    if solutions:
+        drop_notes = solutions[0].get("notes", {}).get("DropOffStrategy")
+        if drop_notes:
+            drop_off_payload["notes"] = [drop_notes]
+    drop_off_payload["warnings"] = [
+        warn.to_dict() if hasattr(warn, "to_dict") else warn
+        for warn in warnings
+        if isinstance(warn, ValidationIssue)
+        and str(warn.code).startswith("DROP_OFF")
+    ]
     solver_payload = {
         "mode": mode,
         "status": result.status,
