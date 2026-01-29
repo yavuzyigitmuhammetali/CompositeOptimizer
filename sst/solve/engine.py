@@ -246,7 +246,7 @@ def _attempt_solve(
         time_limit_s=time_limit_s,
     )
 
-    def callback_factory(vars, data, objective_terms, stage_name):
+    def callback_factory(vars, data, objective_terms, stage_name, **_kwargs):
         return SolutionCollector(
             vars=vars,
             data=data,

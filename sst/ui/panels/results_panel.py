@@ -26,6 +26,9 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSlider,
     QSplitter,
+    QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -44,12 +47,32 @@ class ResultsPanel(QWidget):
         self._image_files: List[Path] = []
         self._current_index: int = -1
         self._zoom_factor: float = 1.0
+        self._leaderboard_entries: List[Dict[str, Any]] = []
+        self._leaderboard_fingerprint: List[tuple] = []
+        self._leaderboard_selected_signature: Optional[str] = None
         self._setup_ui()
 
     def _setup_ui(self) -> None:
         """Set up the UI."""
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+
+        # Live Top-N leaderboard (shared for TEST/LIVE)
+        self._leaderboard_group = QGroupBox(self.tr("Top-N Live Leaderboard"))
+        leaderboard_layout = QVBoxLayout(self._leaderboard_group)
+        self._leaderboard_table = QTableWidget(0, 4)
+        self._leaderboard_table.setHorizontalHeaderLabels(
+            [self.tr("Rank"), self.tr("Penalty"), self.tr("Solution ID"), self.tr("Signature")]
+        )
+        self._leaderboard_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._leaderboard_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self._leaderboard_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self._leaderboard_table.verticalHeader().setVisible(False)
+        self._leaderboard_table.horizontalHeader().setStretchLastSection(True)
+        self._leaderboard_table.itemSelectionChanged.connect(self._on_leaderboard_selection_changed)
+        leaderboard_layout.addWidget(self._leaderboard_table)
+        self._leaderboard_group.setVisible(False)
+        layout.addWidget(self._leaderboard_group)
 
         # Main splitter (preview top, thumbnails bottom)
         self._main_splitter = QSplitter(Qt.Orientation.Vertical)
@@ -94,11 +117,23 @@ class ResultsPanel(QWidget):
         self._preview_scroll.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._preview_scroll.setStyleSheet("QScrollArea { background-color: #f5f5f5; border: 1px solid #ddd; }")
 
+        self._preview_stack = QStackedWidget()
+
         self._preview_label = QLabel()
         self._preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._preview_label.setText(self.tr("No solution to display"))
         self._preview_label.setStyleSheet("color: #666;")
-        self._preview_scroll.setWidget(self._preview_label)
+        self._preview_stack.addWidget(self._preview_label)
+
+        self._grid_table = QTableWidget(0, 0)
+        self._grid_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._grid_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self._grid_table.verticalHeader().setVisible(False)
+        self._grid_table.horizontalHeader().setVisible(False)
+        self._grid_table.setStyleSheet("QTableWidget { background-color: white; }")
+        self._preview_stack.addWidget(self._grid_table)
+
+        self._preview_scroll.setWidget(self._preview_stack)
 
         preview_layout.addWidget(self._preview_scroll, 1)
 
@@ -162,6 +197,119 @@ class ResultsPanel(QWidget):
 
         layout.addWidget(self._main_splitter)
 
+    def clear_leaderboard(self) -> None:
+        self._leaderboard_entries = []
+        self._leaderboard_fingerprint = []
+        self._leaderboard_selected_signature = None
+        self._leaderboard_table.setRowCount(0)
+        self._leaderboard_group.setVisible(False)
+
+    def update_leaderboard(self, entries: List[Dict[str, Any]]) -> None:
+        if not isinstance(entries, list):
+            return
+        fingerprint = [
+            (
+                str(e.get("signature", "")),
+                int(e.get("soft_penalty_total", 0) or 0),
+                int(e.get("solution_id", 0) or 0),
+            )
+            for e in entries
+            if isinstance(e, dict)
+        ]
+        if fingerprint == self._leaderboard_fingerprint:
+            return
+        self._leaderboard_fingerprint = fingerprint
+        self._leaderboard_entries = list(entries)
+        self._leaderboard_table.setRowCount(len(self._leaderboard_entries))
+        for row, entry in enumerate(self._leaderboard_entries):
+            rank_item = QTableWidgetItem(str(row + 1))
+            penalty_item = QTableWidgetItem(str(entry.get("soft_penalty_total", "")))
+            sol_id_item = QTableWidgetItem(str(entry.get("solution_id", "")))
+            sig_item = QTableWidgetItem(str(entry.get("signature", ""))[:16])
+            self._leaderboard_table.setItem(row, 0, rank_item)
+            self._leaderboard_table.setItem(row, 1, penalty_item)
+            self._leaderboard_table.setItem(row, 2, sol_id_item)
+            self._leaderboard_table.setItem(row, 3, sig_item)
+        self._leaderboard_group.setVisible(True)
+
+        # Keep row selection stable while streaming updates arrive.
+        if self._leaderboard_selected_signature:
+            for row, entry in enumerate(self._leaderboard_entries):
+                if str(entry.get("signature", "")) == self._leaderboard_selected_signature:
+                    self._leaderboard_table.blockSignals(True)
+                    self._leaderboard_table.setCurrentCell(row, 0)
+                    self._leaderboard_table.blockSignals(False)
+                    break
+
+    def _on_leaderboard_selection_changed(self) -> None:
+        selected_rows = self._leaderboard_table.selectionModel().selectedRows()
+        if not selected_rows:
+            return
+        row = int(selected_rows[0].row())
+        if row < 0 or row >= len(self._leaderboard_entries):
+            return
+        entry = self._leaderboard_entries[row]
+        signature = str(entry.get("signature", ""))
+        if signature:
+            self._leaderboard_selected_signature = signature
+        self._render_streaming_solution(entry, rank=row + 1)
+
+    def _render_streaming_solution(self, entry: Dict[str, Any], *, rank: int) -> None:
+        payload = entry.get("payload") or {}
+        if not isinstance(payload, dict):
+            payload = {}
+
+        grid = payload.get("grid")
+        if isinstance(grid, list) and grid and all(isinstance(row, list) for row in grid):
+            self._render_grid([[str(cell) for cell in row] for row in grid])
+        else:
+            self._preview_stack.setCurrentWidget(self._preview_label)
+            self._preview_label.setText(self.tr("No grid payload available for this solution."))
+
+        lines: List[str] = []
+        lines.append(f"Rank: {rank}")
+        lines.append(f"Solution ID: {entry.get('solution_id', 'N/A')}")
+        lines.append(f"Soft penalty: {entry.get('soft_penalty_total', 'N/A')}")
+
+        status = entry.get("status")
+        if not status and isinstance(payload.get("summary"), dict):
+            status = payload.get("summary", {}).get("status")
+        if status:
+            lines.append(f"Status: {status}")
+
+        signature = entry.get("signature")
+        if signature:
+            lines.append(f"Signature: {str(signature)[:16]}…")
+
+        breakdown = entry.get("soft_breakdown")
+        if isinstance(breakdown, dict) and breakdown:
+            lines.append("")
+            lines.append("Rule Penalties:")
+            for rule_name, penalty in sorted(breakdown.items()):
+                penalty_i = int(penalty or 0)
+                if penalty_i > 0:
+                    lines.append(f"  {rule_name}: {penalty_i}")
+
+        self._details_text.setText("\n".join(lines))
+
+    def _render_grid(self, grid: List[List[str]]) -> None:
+        rows = len(grid)
+        cols = max((len(r) for r in grid), default=0)
+        self._grid_table.clear()
+        self._grid_table.setRowCount(rows)
+        self._grid_table.setColumnCount(cols)
+        for r, row in enumerate(grid):
+            for c in range(cols):
+                value = row[c] if c < len(row) else ""
+                item = QTableWidgetItem(value)
+                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                if value.upper() == "DROP":
+                    item.setBackground(Qt.GlobalColor.lightGray)
+                self._grid_table.setItem(r, c, item)
+        self._grid_table.resizeColumnsToContents()
+        self._grid_table.resizeRowsToContents()
+        self._preview_stack.setCurrentWidget(self._grid_table)
+
     def _on_zoom_changed(self, value: int) -> None:
         """Handle zoom slider change."""
         self._zoom_factor = value / 100.0
@@ -187,16 +335,19 @@ class ResultsPanel(QWidget):
         if self._current_index < 0 or self._current_index >= len(self._image_files):
             self._preview_label.setText(self.tr("No solution to display"))
             self._preview_label.setPixmap(QPixmap())
+            self._preview_stack.setCurrentWidget(self._preview_label)
             return
 
         image_path = self._image_files[self._current_index]
         if not image_path.exists():
             self._preview_label.setText(self.tr("Image not found"))
+            self._preview_stack.setCurrentWidget(self._preview_label)
             return
 
         pixmap = QPixmap(str(image_path))
         if pixmap.isNull():
             self._preview_label.setText(self.tr("Failed to load image"))
+            self._preview_stack.setCurrentWidget(self._preview_label)
             return
 
         # Scale the pixmap
@@ -212,6 +363,7 @@ class ResultsPanel(QWidget):
 
         self._preview_label.setPixmap(pixmap)
         self._preview_label.resize(pixmap.size())
+        self._preview_stack.setCurrentWidget(self._preview_label)
 
     def _update_details(self) -> None:
         """Update the details panel."""
@@ -414,6 +566,7 @@ class ResultsPanel(QWidget):
         self._thumbnails_list.clear()
         self._preview_label.setText(self.tr("No solution to display"))
         self._preview_label.setPixmap(QPixmap())
+        self._preview_stack.setCurrentWidget(self._preview_label)
         self._details_text.setText("")
         self._export_json_button.setEnabled(False)
         self._export_png_button.setEnabled(False)

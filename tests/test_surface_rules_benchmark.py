@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 import time
 
 import pytest
@@ -48,7 +49,7 @@ def _build_rules(*, ext_weight, drop_weight):
     ]
 
 
-def test_surface_rules_benchmark_runtime():
+def test_surface_rules_benchmark_runtime(tmp_path: Path):
     T, targets = _build_instance()
     phase1_budget = 0.8
     phase2_budget = 3.2
@@ -123,10 +124,12 @@ def test_surface_rules_benchmark_runtime():
             else {},
         },
     }
-    os.makedirs("artifacts/perf", exist_ok=True)
-    with open(
-        os.path.join("artifacts", "perf", "surface_rules_benchmark.json"),
-        "w",
-        encoding="utf-8",
-    ) as handle:
-        json.dump(summary, handle, indent=2)
+    # Keep tests hermetic by default (no writes into the tracked `artifacts/` tree).
+    out_path = tmp_path / "surface_rules_benchmark.json"
+    out_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+
+    # Optional: allow local perf artifact updates when explicitly requested.
+    if os.environ.get("SST_WRITE_BENCH_ARTIFACTS") == "1":
+        artifacts_path = Path("artifacts") / "perf" / "surface_rules_benchmark.json"
+        artifacts_path.parent.mkdir(parents=True, exist_ok=True)
+        artifacts_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")

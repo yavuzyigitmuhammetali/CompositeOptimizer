@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-from typing import Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from ortools.sat.python import cp_model
 
@@ -401,6 +401,10 @@ class SSTProblem:
         penalty_upper_bounds: Optional[Dict[str, int]] = None,
         validate_inputs: bool = True,
         solution_callback_factory=None,
+        *,
+        enable_objective: bool = True,
+        enumerate_all_solutions: bool = False,
+        on_solver_created: Optional[Callable[[cp_model.CpSolver], None]] = None,
     ) -> SSTSolution:
         if validate_inputs:
             errors = InputValidator.validate_feasibility(
@@ -606,10 +610,17 @@ class SSTProblem:
                 for items in penalty_map.values():
                     objective_terms.extend(items)
 
-        if objective_terms and stage_name != "feasible":
+        has_objective_in_model = bool(
+            enable_objective and objective_terms and stage_name != "feasible"
+        )
+        if has_objective_in_model:
             model.Minimize(sum(weight * var for var, weight in objective_terms))
 
         solver = cp_model.CpSolver()
+        if enumerate_all_solutions:
+            if has_objective_in_model:
+                raise ValueError("enumerate_all_solutions requires objective disabled.")
+            solver.parameters.enumerate_all_solutions = True
         solver.parameters.num_search_workers = self.num_search_workers
         solver.parameters.random_seed = self.random_seed
         stage_limit = time_limit_s if time_limit_s is not None else self.time_limit_s
@@ -624,8 +635,18 @@ class SSTProblem:
         if collect_stats:
             stats = self._collect_model_stats(model)
 
+        if on_solver_created is not None:
+            on_solver_created(solver)
+
         if solution_callback_factory is not None:
-            callback = solution_callback_factory(vars, data, objective_terms, stage_name)
+            callback = solution_callback_factory(
+                vars,
+                data,
+                objective_terms,
+                stage_name,
+                penalty_map=penalty_map,
+                has_objective=has_objective_in_model,
+            )
             status = solver.SolveWithSolutionCallback(model, callback)
         else:
             status = solver.Solve(model)
@@ -638,7 +659,7 @@ class SSTProblem:
             grid = self._extract_grid(solver, vars, data)
             objective_value = (
                 int(solver.ObjectiveValue())
-                if objective_terms and stage_name != "feasible"
+                if has_objective_in_model
                 else 0
             )
         else:

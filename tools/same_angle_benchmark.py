@@ -64,7 +64,7 @@ def _run_case(label: str, *, include_same_angle: bool, time_limit_s: float) -> D
     start = time.perf_counter()
     timer = FirstSolutionTimer(start)
 
-    def callback_factory(vars, data, objective_terms, stage_name):
+    def callback_factory(vars, data, objective_terms, stage_name, **_kwargs):
         return timer
 
     sol = problem.solve(

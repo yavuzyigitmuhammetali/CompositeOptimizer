@@ -1,0 +1,489 @@
+from __future__ import annotations
+
+import threading
+import time
+import uuid
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, Optional, Protocol
+
+from sst.leaderboard import Leaderboard, signature_from_payload
+from sst.run_modes import LiveNextReason, LivePhase, RunMode
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+class WorkerClient(Protocol):
+    def start(self, *, job_id: str, request: Dict[str, Any]) -> None: ...
+    def stop(self, *, job_id: str) -> None: ...
+
+
+EventEmitter = Callable[[Dict[str, Any]], None]
+
+
+@dataclass(frozen=True)
+class _PendingNext:
+    reason: LiveNextReason
+    seed_old: int
+    seed_new: int
+    from_run_id: int
+    to_run_id: int
+    best_penalty_at_trigger: Optional[int]
+    elapsed_since_first_solution_sec: Optional[float]
+
+
+class RunController:
+    """Run lifecycle + Top-N leaderboard for TEST/LIVE.
+
+    Thread-safe core logic; UI should deliver worker messages on a single thread.
+    """
+
+    def __init__(
+        self,
+        *,
+        worker: WorkerClient,
+        emit: EventEmitter,
+        now_ms: Callable[[], int] = _now_ms,
+    ) -> None:
+        self._worker = worker
+        self._emit = emit
+        self._now_ms = now_ms
+        self._lock = threading.RLock()
+
+        self._run_id = 0
+        self._job_id: Optional[str] = None
+        self._mode: Optional[RunMode] = None
+        self._phase: LivePhase = LivePhase.STOPPED
+
+        self._seed = 1
+        self._top_n = 5
+        self._auto_next_time_sec = 0
+        self._auto_next_penalty = 0
+
+        self._leaderboard: Optional[Leaderboard] = None
+        self._solution_id = 0
+        self._solutions_seen_total = 0
+        self._solutions_seen_unique = 0
+        self._best_penalty_so_far: Optional[int] = None
+
+        self._start_time_ms: Optional[int] = None
+        self._first_solution_time_ms: Optional[int] = None
+        self._last_solution_time_ms: Optional[int] = None
+
+        self._stop_requested = False
+        self._pending_next: Optional[_PendingNext] = None
+
+        self._base_request: Optional[Dict[str, Any]] = None
+
+    def is_running(self) -> bool:
+        with self._lock:
+            return self._job_id is not None and not self._stop_requested
+
+    def current_seed(self) -> int:
+        with self._lock:
+            return int(self._seed)
+
+    def current_run_id(self) -> int:
+        with self._lock:
+            return int(self._run_id)
+
+    def current_mode(self) -> Optional[RunMode]:
+        with self._lock:
+            return self._mode
+
+    def current_phase(self) -> LivePhase:
+        with self._lock:
+            return self._phase
+
+    def start_test(self, *, base_request: Dict[str, Any], top_n: int, seed: int) -> None:
+        with self._lock:
+            if self.is_running():
+                raise RuntimeError("A run is already active.")
+            self._base_request = dict(base_request)
+            self._mode = RunMode.TEST
+            self._run_id += 1
+            self._seed = int(seed)
+            self._top_n = int(top_n)
+            self._auto_next_time_sec = 0
+            self._auto_next_penalty = 0
+            self._phase = LivePhase.STOPPED
+            self._reset_run_state_locked()
+            self._start_time_ms = self._now_ms()
+
+            job_id = self._new_job_id_locked()
+            request = self._build_worker_request_locked(mode="test", seed=self._seed)
+            self._worker.start(job_id=job_id, request=request)
+
+            self._emit(
+                {
+                    "type": "TEST_RUN_STARTED",
+                    "payload": {
+                        "run_id": self._run_id,
+                        "seed": self._seed,
+                        "top_n": self._top_n,
+                        "start_time_ms": self._start_time_ms,
+                    },
+                }
+            )
+
+    def start_live(
+        self,
+        *,
+        base_request: Dict[str, Any],
+        top_n: int,
+        seed: int,
+        auto_next_time_sec: int = 0,
+        auto_next_penalty_threshold: int = 0,
+    ) -> None:
+        with self._lock:
+            if self.is_running():
+                raise RuntimeError("A run is already active.")
+            self._base_request = dict(base_request)
+            self._mode = RunMode.LIVE
+            self._run_id += 1
+            self._seed = int(seed)
+            self._top_n = int(top_n)
+            self._auto_next_time_sec = int(auto_next_time_sec)
+            self._auto_next_penalty = int(auto_next_penalty_threshold)
+            self._phase = LivePhase.FINDING_FIRST
+            self._reset_run_state_locked()
+            self._start_time_ms = self._now_ms()
+
+            job_id = self._new_job_id_locked()
+            request = self._build_worker_request_locked(mode="live", seed=self._seed)
+            self._worker.start(job_id=job_id, request=request)
+
+            self._emit(
+                {
+                    "type": "LIVE_RUN_STARTED",
+                    "payload": {
+                        "run_id": self._run_id,
+                        "seed": self._seed,
+                        "top_n": self._top_n,
+                        "auto_next_time_sec": self._auto_next_time_sec,
+                        "auto_next_penalty": self._auto_next_penalty,
+                        "start_time_ms": self._start_time_ms,
+                    },
+                }
+            )
+            self._emit(
+                {
+                    "type": "LIVE_PHASE_CHANGED",
+                    "payload": {"run_id": self._run_id, "phase": self._phase.value},
+                }
+            )
+
+    def stop(self) -> None:
+        with self._lock:
+            if self._job_id is None:
+                return
+            self._stop_requested = True
+            self._pending_next = None
+            self._worker.stop(job_id=self._job_id)
+
+    def next(self) -> None:
+        with self._lock:
+            if self._mode != RunMode.LIVE or self._job_id is None:
+                return
+            reason = (
+                LiveNextReason.NO_FEASIBLE_MANUAL
+                if self._phase == LivePhase.FINDING_FIRST and self._first_solution_time_ms is None
+                else LiveNextReason.MANUAL
+            )
+            self._trigger_next_locked(reason)
+
+    def tick(self) -> None:
+        """Call periodically (e.g. every 100-250ms) to evaluate auto-next triggers."""
+        with self._lock:
+            if self._mode != RunMode.LIVE or self._job_id is None or self._stop_requested:
+                return
+            if self._pending_next is not None:
+                return
+            if self._first_solution_time_ms is None:
+                return
+            if self._best_penalty_so_far is None:
+                return
+
+            if self._best_penalty_so_far == 0:
+                self._trigger_next_locked(LiveNextReason.PERFECT_ZERO)
+                return
+
+            if self._auto_next_penalty > 0 and self._best_penalty_so_far <= self._auto_next_penalty:
+                self._trigger_next_locked(LiveNextReason.PENALTY)
+                return
+
+            if self._auto_next_time_sec > 0:
+                now = self._now_ms()
+                elapsed_ms = now - self._first_solution_time_ms
+                if elapsed_ms >= int(self._auto_next_time_sec * 1000):
+                    self._trigger_next_locked(LiveNextReason.TIME)
+
+    def on_worker_message(self, message: Dict[str, Any]) -> None:
+        msg_type = str(message.get("type", ""))
+        job_id = str(message.get("job_id", ""))
+
+        with self._lock:
+            if self._job_id is None or job_id != self._job_id:
+                return
+            if msg_type == "SOLUTION":
+                if self._stop_requested:
+                    return
+                payload = message.get("payload", {})
+                if not isinstance(payload, dict):
+                    return
+                self._handle_solution_locked(payload)
+                return
+            if msg_type == "DONE":
+                done_payload = message.get("payload", {})
+                if not isinstance(done_payload, dict):
+                    done_payload = {}
+                self._handle_done_locked(done_payload)
+                return
+            if msg_type == "ERROR":
+                self._handle_done_locked({"status": "ERROR"})
+                return
+
+    def _reset_run_state_locked(self) -> None:
+        self._leaderboard = Leaderboard(self._top_n)
+        self._solution_id = 0
+        self._solutions_seen_total = 0
+        self._solutions_seen_unique = 0
+        self._best_penalty_so_far = None
+        self._start_time_ms = None
+        self._first_solution_time_ms = None
+        self._last_solution_time_ms = None
+        self._stop_requested = False
+        self._pending_next = None
+
+    def _new_job_id_locked(self) -> str:
+        self._job_id = str(uuid.uuid4())[:8]
+        return self._job_id
+
+    def _build_worker_request_locked(self, *, mode: str, seed: int) -> Dict[str, Any]:
+        base = dict(self._base_request or {})
+        solve = dict(base.get("solve") or {})
+        solve["mode"] = str(mode)
+        solve["random_seed"] = int(seed)
+        # Critical contract flags interpreted by worker for TEST/LIVE.
+        if str(mode).lower() == "test":
+            solve["objective"] = "off"
+            solve["stream_all_feasible"] = True
+        if str(mode).lower() == "live":
+            solve["objective"] = "on"
+            solve["stream_improvements_only"] = True
+        base["solve"] = solve
+        return base
+
+    def _compute_soft_penalty(self, payload: Dict[str, Any]) -> tuple[int, Dict[str, int]]:
+        rule_report = payload.get("rule_report") or {}
+        if isinstance(rule_report, dict) and rule_report:
+            breakdown: Dict[str, int] = {}
+            for name, entry in rule_report.items():
+                if not isinstance(entry, dict):
+                    continue
+                breakdown[str(name)] = int(entry.get("penalty", 0) or 0)
+            return int(sum(breakdown.values())), breakdown
+        summary = payload.get("summary") or {}
+        if isinstance(summary, dict) and summary.get("objective_value") is not None:
+            return int(summary.get("objective_value")), {}
+        if payload.get("objective_value") is not None:
+            return int(payload.get("objective_value")), {}
+        return 0, {}
+
+    def _handle_solution_locked(self, payload: Dict[str, Any]) -> None:
+        timestamp_ms = self._now_ms()
+        if self._start_time_ms is None:
+            self._start_time_ms = timestamp_ms
+
+        self._solutions_seen_total += 1
+        self._solution_id += 1
+
+        if self._first_solution_time_ms is None:
+            self._first_solution_time_ms = timestamp_ms
+            if self._mode == RunMode.LIVE and self._phase == LivePhase.FINDING_FIRST:
+                self._phase = LivePhase.IMPROVING_CURRENT
+                self._emit(
+                    {
+                        "type": "LIVE_PHASE_CHANGED",
+                        "payload": {"run_id": self._run_id, "phase": self._phase.value},
+                    }
+                )
+
+        soft_total, soft_breakdown = self._compute_soft_penalty(payload)
+        if self._best_penalty_so_far is None or soft_total < self._best_penalty_so_far:
+            self._best_penalty_so_far = soft_total
+            if self._mode == RunMode.LIVE:
+                self._emit(
+                    {
+                        "type": "LIVE_BEST_UPDATED",
+                        "payload": {
+                            "best_penalty_so_far": self._best_penalty_so_far,
+                            "time_since_start": (
+                                (timestamp_ms - self._start_time_ms) / 1000.0
+                                if self._start_time_ms is not None
+                                else 0.0
+                            ),
+                            "time_since_first_solution": (
+                                (timestamp_ms - self._first_solution_time_ms) / 1000.0
+                                if self._first_solution_time_ms is not None
+                                else None
+                            ),
+                        },
+                    }
+                )
+
+        self._last_solution_time_ms = timestamp_ms
+
+        signature = signature_from_payload(payload)
+        status = "OPTIMAL" if soft_total == 0 else "FEASIBLE"
+
+        entry = {
+            "solution_id": self._solution_id,
+            "timestamp_ms": timestamp_ms,
+            "mode": self._mode.value if self._mode else None,
+            "run_id": self._run_id,
+            "seed": self._seed,
+            "status": status,
+            "soft_penalty_total": soft_total,
+            "soft_breakdown": soft_breakdown,
+            "hard_summary": 0,
+            "signature": signature,
+            "payload": payload,
+        }
+
+        leaderboard = self._leaderboard or Leaderboard(self._top_n)
+        snapshot = leaderboard.add_solution(entry)
+        self._leaderboard = leaderboard
+        if not snapshot.is_duplicate:
+            self._solutions_seen_unique += 1
+
+        if self._mode == RunMode.TEST:
+            out_payload: Dict[str, Any] = {
+                "run_id": self._run_id,
+                "solution_id": self._solution_id,
+                "timestamp_ms": timestamp_ms,
+                "soft_penalty_total": soft_total,
+                "signature": signature,
+                "payload": payload,
+            }
+            if snapshot.changed:
+                out_payload["leaderboard"] = snapshot.entries
+            self._emit({"type": "TEST_SOLUTION_FOUND", "payload": out_payload})
+        elif self._mode == RunMode.LIVE:
+            self._emit(
+                {
+                    "type": "LIVE_SOLUTION_FOUND",
+                    "payload": {
+                        "run_id": self._run_id,
+                        "solution_id": self._solution_id,
+                        "timestamp_ms": timestamp_ms,
+                        "soft_penalty_total": soft_total,
+                        "signature": signature,
+                        "payload": payload,
+                        "leaderboard": snapshot.entries,
+                    },
+                }
+            )
+
+            # Evaluate auto-next triggers on solution arrival too.
+            if self._pending_next is None and self._first_solution_time_ms is not None:
+                best = self._best_penalty_so_far
+                if best == 0:
+                    self._trigger_next_locked(LiveNextReason.PERFECT_ZERO)
+                elif best is not None and self._auto_next_penalty > 0 and best <= self._auto_next_penalty:
+                    self._trigger_next_locked(LiveNextReason.PENALTY)
+
+    def _handle_done_locked(self, done_payload: Dict[str, Any]) -> None:
+        stop_time_ms = self._now_ms()
+        run_id = self._run_id
+        mode = self._mode
+        best_penalty = self._best_penalty_so_far
+        total_seen = self._solutions_seen_total
+        unique_seen = self._solutions_seen_unique
+
+        pending_next = self._pending_next
+        self._job_id = None
+        self._stop_requested = False
+        self._phase = LivePhase.STOPPED
+
+        if mode == RunMode.TEST:
+            self._emit(
+                {
+                    "type": "TEST_RUN_STOPPED",
+                    "payload": {
+                        "run_id": run_id,
+                        "stop_time_ms": stop_time_ms,
+                        "total_solutions_seen": total_seen,
+                        "unique_solutions_seen": unique_seen,
+                        "best_penalty": best_penalty,
+                    },
+                }
+            )
+            return
+
+        if mode == RunMode.LIVE:
+            self._emit(
+                {
+                    "type": "LIVE_RUN_STOPPED",
+                    "payload": {
+                        "run_id": run_id,
+                        "stop_time_ms": stop_time_ms,
+                        "total_solutions_seen": total_seen,
+                        "unique_solutions_seen": unique_seen,
+                        "best_penalty": best_penalty,
+                    },
+                }
+            )
+
+        if pending_next is not None:
+            # Immediately start the queued next run.
+            self._pending_next = None
+            self._run_id = pending_next.to_run_id - 1  # start_live increments
+            self.start_live(
+                base_request=self._base_request or {},
+                top_n=self._top_n,
+                seed=pending_next.seed_new,
+                auto_next_time_sec=self._auto_next_time_sec,
+                auto_next_penalty_threshold=self._auto_next_penalty,
+            )
+
+    def _trigger_next_locked(self, reason: LiveNextReason) -> None:
+        if self._mode != RunMode.LIVE or self._job_id is None or self._pending_next is not None:
+            return
+        seed_old = int(self._seed)
+        seed_new = seed_old + 1
+        from_run_id = int(self._run_id)
+        to_run_id = from_run_id + 1
+        elapsed_since_first_solution_sec = None
+        if self._first_solution_time_ms is not None:
+            elapsed_since_first_solution_sec = (
+                (self._now_ms() - self._first_solution_time_ms) / 1000.0
+            )
+        pending = _PendingNext(
+            reason=reason,
+            seed_old=seed_old,
+            seed_new=seed_new,
+            from_run_id=from_run_id,
+            to_run_id=to_run_id,
+            best_penalty_at_trigger=self._best_penalty_so_far,
+            elapsed_since_first_solution_sec=elapsed_since_first_solution_sec,
+        )
+        self._pending_next = pending
+        self._emit(
+            {
+                "type": "LIVE_NEXT_TRIGGERED",
+                "payload": {
+                    "from_run_id": pending.from_run_id,
+                    "to_run_id": pending.to_run_id,
+                    "reason": pending.reason.value,
+                    "seed_old": pending.seed_old,
+                    "seed_new": pending.seed_new,
+                    "best_penalty_at_trigger": pending.best_penalty_at_trigger,
+                    "elapsed_since_first_solution_sec": pending.elapsed_since_first_solution_sec,
+                },
+            }
+        )
+        self._seed = seed_new
+        self._stop_requested = True
+        self._worker.stop(job_id=self._job_id)

@@ -28,6 +28,8 @@ class SolveModePanel(QGroupBox):
     """Panel for configuring solve mode and parameters."""
 
     start_requested = Signal()
+    stop_requested = Signal()
+    next_requested = Signal()
     config_changed = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
@@ -62,6 +64,16 @@ class SolveModePanel(QGroupBox):
         self._n_best_radio.setToolTip(self.tr("Find the top N unique solutions"))
         self._mode_group.addButton(self._n_best_radio, 2)
         mode_layout.addWidget(self._n_best_radio)
+
+        self._test_radio = QRadioButton(self.tr("TEST (Stream Feasible)"))
+        self._test_radio.setToolTip(self.tr("Objective OFF; stream every feasible solution until Stop"))
+        self._mode_group.addButton(self._test_radio, 3)
+        mode_layout.addWidget(self._test_radio)
+
+        self._live_radio = QRadioButton(self.tr("LIVE (Improve + Next)"))
+        self._live_radio.setToolTip(self.tr("Objective ON; improve until Next triggers a new run"))
+        self._mode_group.addButton(self._live_radio, 4)
+        mode_layout.addWidget(self._live_radio)
 
         self._single_best_radio.setChecked(True)
         self._mode_group.idClicked.connect(self._on_mode_changed)
@@ -162,12 +174,47 @@ class SolveModePanel(QGroupBox):
 
         self._params_stack.addWidget(nbest_widget)
 
+        # TEST params
+        test_widget = QWidget()
+        test_layout = QFormLayout(test_widget)
+        test_layout.setContentsMargins(0, 0, 0, 0)
+
+        self._test_topn = QSpinBox()
+        self._test_topn.setRange(1, 100)
+        self._test_topn.setValue(10)
+        test_layout.addRow(self.tr("TopN:"), self._test_topn)
+
+        self._params_stack.addWidget(test_widget)
+
+        # LIVE params
+        live_widget = QWidget()
+        live_layout = QFormLayout(live_widget)
+        live_layout.setContentsMargins(0, 0, 0, 0)
+
+        self._live_topn = QSpinBox()
+        self._live_topn.setRange(1, 100)
+        self._live_topn.setValue(10)
+        live_layout.addRow(self.tr("TopN:"), self._live_topn)
+
+        self._live_auto_next_time = QSpinBox()
+        self._live_auto_next_time.setRange(0, 3600)
+        self._live_auto_next_time.setValue(0)
+        self._live_auto_next_time.setSuffix(" s")
+        live_layout.addRow(self.tr("AutoNext Time:"), self._live_auto_next_time)
+
+        self._live_auto_next_penalty = QSpinBox()
+        self._live_auto_next_penalty.setRange(0, 1_000_000)
+        self._live_auto_next_penalty.setValue(0)
+        live_layout.addRow(self.tr("AutoNext Penalty ≤"), self._live_auto_next_penalty)
+
+        self._params_stack.addWidget(live_widget)
+
         layout.addWidget(self._params_stack)
 
         # Engine settings (collapsible)
         self._engine_group = QGroupBox(self.tr("Engine Settings"))
         self._engine_group.setCheckable(True)
-        self._engine_group.setChecked(False)
+        self._engine_group.setChecked(True)
         engine_layout = QFormLayout(self._engine_group)
 
         self._workers_spin = QSpinBox()
@@ -198,9 +245,37 @@ class SolveModePanel(QGroupBox):
         self._start_button.clicked.connect(self._on_start_clicked)
         layout.addWidget(self._start_button)
 
+        # Stop / Next row
+        action_row = QHBoxLayout()
+
+        self._stop_button = QPushButton(self.tr("Stop"))
+        self._stop_button.setEnabled(False)
+        self._stop_button.setStyleSheet(
+            "QPushButton { background-color: #dc3545; color: white; font-weight: bold; "
+            "padding: 8px 12px; border-radius: 4px; } "
+            "QPushButton:hover { background-color: #c82333; } "
+            "QPushButton:disabled { background-color: #6c757d; }"
+        )
+        self._stop_button.clicked.connect(self._on_stop_clicked)
+        action_row.addWidget(self._stop_button)
+
+        self._next_button = QPushButton(self.tr("Next"))
+        self._next_button.setEnabled(False)
+        self._next_button.setStyleSheet(
+            "QPushButton { background-color: #007bff; color: white; font-weight: bold; "
+            "padding: 8px 12px; border-radius: 4px; } "
+            "QPushButton:hover { background-color: #0069d9; } "
+            "QPushButton:disabled { background-color: #6c757d; }"
+        )
+        self._next_button.clicked.connect(self._on_next_clicked)
+        action_row.addWidget(self._next_button)
+
+        layout.addLayout(action_row)
+
     def _on_mode_changed(self, button_id: int) -> None:
         """Handle mode selection change."""
         self._params_stack.setCurrentIndex(button_id)
+        self._update_button_texts()
         self.config_changed.emit()
 
     def _on_deterministic_changed(self, state: int) -> None:
@@ -216,12 +291,31 @@ class SolveModePanel(QGroupBox):
         if not self._is_running:
             self.start_requested.emit()
 
+    def _on_stop_clicked(self) -> None:
+        if self._is_running:
+            self.stop_requested.emit()
+
+    def _on_next_clicked(self) -> None:
+        if self._is_running and self._mode_group.checkedId() == 4:
+            self.next_requested.emit()
+
     def set_running(self, running: bool) -> None:
         """Set the running state."""
         self._is_running = running
         self._start_button.setEnabled(not running)
+        self._stop_button.setEnabled(running)
+        self._next_button.setEnabled(running and self._mode_group.checkedId() == 4)
         if running:
             self._start_button.setText(self.tr("SOLVING..."))
+        else:
+            self._update_button_texts()
+
+    def _update_button_texts(self) -> None:
+        mode_id = self._mode_group.checkedId()
+        if mode_id == 3:
+            self._start_button.setText(self.tr("START TEST"))
+        elif mode_id == 4:
+            self._start_button.setText(self.tr("START LIVE"))
         else:
             self._start_button.setText(self.tr("START"))
 
@@ -248,7 +342,7 @@ class SolveModePanel(QGroupBox):
             per_attempt = self._timed_per_attempt.value()
             if per_attempt > 0:
                 config["per_attempt_cut_time_s"] = per_attempt
-        else:  # N-Best
+        elif mode_id == 2:  # N-Best
             config["mode"] = "n_best"
             config["n_best"] = self._nbest_n.value()
             budget = self._nbest_budget.value()
@@ -261,5 +355,16 @@ class SolveModePanel(QGroupBox):
             if patience > 0:
                 config["stall_patience"] = patience
             config["slice_time_s"] = self._nbest_slice.value()
+        elif mode_id == 3:  # TEST
+            config["mode"] = "test"
+            config["top_n"] = self._test_topn.value()
+        else:  # LIVE
+            config["mode"] = "live"
+            config["top_n"] = self._live_topn.value()
+            config["auto_next_time_sec"] = self._live_auto_next_time.value()
+            config["auto_next_penalty_threshold"] = self._live_auto_next_penalty.value()
 
         return config
+
+    def set_seed(self, seed: int) -> None:
+        self._seed_spin.setValue(int(seed))
