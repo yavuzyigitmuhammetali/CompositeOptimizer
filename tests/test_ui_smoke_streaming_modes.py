@@ -186,3 +186,45 @@ def test_ui_ignores_invalid_run_event(qapp, monkeypatch):
     window.run_event_received.emit({"type": "TEST_SOLUTION_FOUND", "payload": None})
     QTest.qWait(10)
     window.close()
+
+
+@pytest.mark.smoke
+def test_ui_smoke_live_autonext_set_updates_controller(qapp, monkeypatch):
+    from PySide6.QtTest import QTest
+
+    worker = _FakeWorkerClient()
+    from sst.ui.main_window import MainWindow
+
+    window = MainWindow(worker_client=worker)
+    _patch_window_for_smoke(
+        window,
+        solve_cfg={
+            "mode": "live",
+            "top_n": 3,
+            "random_seed": 10,
+            "auto_next_time_sec": 0,
+            "auto_next_penalty_threshold": 0,
+        },
+        monkeypatch=monkeypatch,
+    )
+    window.show()
+    QTest.qWait(10)
+
+    window._solve_mode_panel._live_radio.click()
+    window._solve_mode_panel._start_button.click()
+    QTest.qWait(10)
+
+    calls = []
+
+    def _spy(*, auto_next_time_sec: int, auto_next_penalty_threshold: int) -> None:
+        calls.append((int(auto_next_time_sec), int(auto_next_penalty_threshold)))
+
+    monkeypatch.setattr(window._run_controller, "update_live_autonext", _spy, raising=True)
+
+    window._solve_mode_panel._live_auto_next_time.setValue(12)
+    window._solve_mode_panel._live_auto_next_penalty.setValue(34)
+    window._solve_mode_panel._live_autonext_set_button.click()
+    QTest.qWait(10)
+
+    assert calls == [(12, 34)]
+    window.close()

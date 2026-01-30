@@ -210,3 +210,50 @@ def test_controller_stop_ignores_subsequent_solutions():
     )
     assert len(_events_of(events, "TEST_SOLUTION_FOUND")) == 1
 
+
+def test_controller_live_autonext_set_time_applies_without_restart():
+    worker = FakeWorker()
+    clock = FakeClock(now=0)
+    events: List[Dict[str, Any]] = []
+    ctrl = RunController(worker=worker, emit=events.append, now_ms=clock.now_ms)
+
+    ctrl.start_live(base_request={}, top_n=3, seed=1, auto_next_time_sec=0, auto_next_penalty_threshold=0)
+    job_id, _ = worker.starts[-1]
+
+    ctrl.on_worker_message(
+        {"type": "SOLUTION", "job_id": job_id, "payload": _solution_payload(grid=[["0"]], penalties={"R1": 10})}
+    )
+    assert not _events_of(events, "LIVE_NEXT_TRIGGERED")
+    assert len(worker.starts) == 1
+
+    ctrl.update_live_autonext(auto_next_time_sec=2, auto_next_penalty_threshold=0)
+    assert len(worker.starts) == 1, "SET must not restart the solver"
+
+    clock.advance(1999)
+    ctrl.tick()
+    assert not _events_of(events, "LIVE_NEXT_TRIGGERED")
+
+    clock.advance(1)
+    ctrl.tick()
+    next_evts = _events_of(events, "LIVE_NEXT_TRIGGERED")
+    assert next_evts and next_evts[-1]["payload"]["reason"] == LiveNextReason.TIME.value
+
+
+def test_controller_live_autonext_set_penalty_can_trigger_immediately():
+    worker = FakeWorker()
+    clock = FakeClock(now=0)
+    events: List[Dict[str, Any]] = []
+    ctrl = RunController(worker=worker, emit=events.append, now_ms=clock.now_ms)
+
+    ctrl.start_live(base_request={}, top_n=3, seed=1, auto_next_time_sec=0, auto_next_penalty_threshold=0)
+    job_id, _ = worker.starts[-1]
+
+    ctrl.on_worker_message(
+        {"type": "SOLUTION", "job_id": job_id, "payload": _solution_payload(grid=[["0"]], penalties={"R1": 10})}
+    )
+    assert not _events_of(events, "LIVE_NEXT_TRIGGERED")
+
+    ctrl.update_live_autonext(auto_next_time_sec=0, auto_next_penalty_threshold=10)
+    next_evts = _events_of(events, "LIVE_NEXT_TRIGGERED")
+    assert next_evts and next_evts[-1]["payload"]["reason"] == LiveNextReason.PENALTY.value
+    assert worker.stops and worker.stops[-1] == job_id

@@ -7,12 +7,14 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import Signal, Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
+    QComboBox,
     QFileDialog,
     QFrame,
     QGroupBox,
@@ -47,9 +49,16 @@ class ResultsPanel(QWidget):
         self._image_files: List[Path] = []
         self._current_index: int = -1
         self._zoom_factor: float = 1.0
+        self._streaming_preview_pixmap: Optional[QPixmap] = None
         self._leaderboard_entries: List[Dict[str, Any]] = []
         self._leaderboard_fingerprint: List[tuple] = []
         self._leaderboard_selected_signature: Optional[str] = None
+        self._live_run_archive: Dict[int, List[Dict[str, Any]]] = {}
+        self._live_run_seeds: Dict[int, int] = {}
+        self._live_run_selected_signature: Dict[int, Optional[str]] = {}
+        self._live_current_run_id: Optional[int] = None
+        self._live_current_seed: Optional[int] = None
+        self._live_displayed_run_id: Optional[int] = None
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -60,6 +69,22 @@ class ResultsPanel(QWidget):
         # Live Top-N leaderboard (shared for TEST/LIVE)
         self._leaderboard_group = QGroupBox(self.tr("Top-N Live Leaderboard"))
         leaderboard_layout = QVBoxLayout(self._leaderboard_group)
+
+        history_row = QHBoxLayout()
+        self._run_history_label = QLabel(self.tr("Run:"))
+        self._run_history_combo = QComboBox()
+        self._run_history_combo.currentIndexChanged.connect(self._on_run_history_changed)
+        self._go_live_button = QPushButton(self.tr("Go to Live"))
+        self._go_live_button.clicked.connect(self._go_to_live_run)
+        history_row.addWidget(self._run_history_label)
+        history_row.addWidget(self._run_history_combo, 1)
+        history_row.addWidget(self._go_live_button)
+        leaderboard_layout.addLayout(history_row)
+
+        self._history_indicator_label = QLabel()
+        self._history_indicator_label.setStyleSheet("color: #666; font-size: 11px;")
+        leaderboard_layout.addWidget(self._history_indicator_label)
+
         self._leaderboard_table = QTableWidget(0, 4)
         self._leaderboard_table.setHorizontalHeaderLabels(
             [self.tr("Rank"), self.tr("Penalty"), self.tr("Solution ID"), self.tr("Signature")]
@@ -72,6 +97,13 @@ class ResultsPanel(QWidget):
         self._leaderboard_table.itemSelectionChanged.connect(self._on_leaderboard_selection_changed)
         leaderboard_layout.addWidget(self._leaderboard_table)
         self._leaderboard_group.setVisible(False)
+
+        self._run_history_label.setVisible(False)
+        self._run_history_combo.setVisible(False)
+        self._go_live_button.setVisible(False)
+        self._go_live_button.setEnabled(False)
+        self._history_indicator_label.setVisible(False)
+
         layout.addWidget(self._leaderboard_group)
 
         # Main splitter (preview top, thumbnails bottom)
@@ -201,8 +233,81 @@ class ResultsPanel(QWidget):
         self._leaderboard_entries = []
         self._leaderboard_fingerprint = []
         self._leaderboard_selected_signature = None
+        self._streaming_preview_pixmap = None
         self._leaderboard_table.setRowCount(0)
         self._leaderboard_group.setVisible(False)
+        self._history_indicator_label.setVisible(False)
+        self._run_history_label.setVisible(False)
+        self._run_history_combo.setVisible(False)
+        self._go_live_button.setVisible(False)
+        self._go_live_button.setEnabled(False)
+
+    def clear_live_history(self) -> None:
+        self._live_run_archive = {}
+        self._live_run_seeds = {}
+        self._live_run_selected_signature = {}
+        self._live_current_run_id = None
+        self._live_current_seed = None
+        self._live_displayed_run_id = None
+        self._run_history_combo.blockSignals(True)
+        self._run_history_combo.clear()
+        self._run_history_combo.blockSignals(False)
+        self._history_indicator_label.setVisible(False)
+        self._run_history_label.setVisible(False)
+        self._run_history_combo.setVisible(False)
+        self._go_live_button.setVisible(False)
+        self._go_live_button.setEnabled(False)
+
+    def on_live_run_started(self, *, run_id: int, seed: int) -> None:
+        run_id_i = int(run_id)
+        seed_i = int(seed)
+        self._live_current_run_id = run_id_i
+        self._live_current_seed = seed_i
+
+        if run_id_i not in self._live_run_archive:
+            self._live_run_archive[run_id_i] = []
+            self._live_run_seeds[run_id_i] = seed_i
+            self._run_history_combo.addItem(
+                self.tr(f"Seed {seed_i} (Run {run_id_i})"),
+                run_id_i,
+            )
+
+        self._run_history_label.setVisible(True)
+        self._run_history_combo.setVisible(True)
+        self._go_live_button.setVisible(True)
+        self._leaderboard_group.setVisible(True)
+
+        index = self._index_for_run_id(run_id_i)
+        if index >= 0:
+            self._run_history_combo.setCurrentIndex(index)
+        else:
+            self._display_live_run(run_id_i)
+
+        self._update_history_indicator()
+
+    def update_live_leaderboard(self, *, run_id: int, entries: List[Dict[str, Any]]) -> None:
+        run_id_i = int(run_id)
+        if run_id_i not in self._live_run_archive:
+            seed_guess = 0
+            if entries:
+                try:
+                    seed_guess = int(entries[0].get("seed", 0) or 0)
+                except Exception:
+                    seed_guess = 0
+            self.on_live_run_started(run_id=run_id_i, seed=seed_guess)
+
+        self._live_run_archive[run_id_i] = list(entries)
+        if entries and run_id_i not in self._live_run_seeds:
+            try:
+                self._live_run_seeds[run_id_i] = int(entries[0].get("seed", 0) or 0)
+            except Exception:
+                pass
+
+        if self._live_displayed_run_id == run_id_i:
+            self.update_leaderboard(entries)
+        else:
+            # Viewing history: store updates, but do not re-render the table.
+            self._update_history_indicator()
 
     def update_leaderboard(self, entries: List[Dict[str, Any]]) -> None:
         if not isinstance(entries, list):
@@ -252,7 +357,62 @@ class ResultsPanel(QWidget):
         signature = str(entry.get("signature", ""))
         if signature:
             self._leaderboard_selected_signature = signature
+            if self._live_displayed_run_id is not None:
+                self._live_run_selected_signature[self._live_displayed_run_id] = signature
         self._render_streaming_solution(entry, rank=row + 1)
+
+    def _index_for_run_id(self, run_id: int) -> int:
+        for idx in range(self._run_history_combo.count()):
+            if self._run_history_combo.itemData(idx) == run_id:
+                return idx
+        return -1
+
+    def _on_run_history_changed(self, _index: int) -> None:
+        data = self._run_history_combo.currentData()
+        if data is None:
+            return
+        try:
+            run_id = int(data)
+        except Exception:
+            return
+        self._display_live_run(run_id)
+
+    def _display_live_run(self, run_id: int) -> None:
+        run_id_i = int(run_id)
+        self._live_displayed_run_id = run_id_i
+        self._leaderboard_selected_signature = self._live_run_selected_signature.get(run_id_i)
+        self.update_leaderboard(self._live_run_archive.get(run_id_i, []))
+        self._update_history_indicator()
+
+    def _go_to_live_run(self) -> None:
+        if self._live_current_run_id is None:
+            return
+        idx = self._index_for_run_id(self._live_current_run_id)
+        if idx >= 0:
+            self._run_history_combo.setCurrentIndex(idx)
+
+    def _update_history_indicator(self) -> None:
+        if (
+            self._live_displayed_run_id is None
+            or self._live_current_run_id is None
+            or self._live_displayed_run_id == self._live_current_run_id
+        ):
+            self._history_indicator_label.setVisible(False)
+            self._go_live_button.setEnabled(False)
+            return
+        viewing_seed = self._live_run_seeds.get(self._live_displayed_run_id)
+        live_seed = self._live_current_seed
+        if viewing_seed is None or live_seed is None:
+            self._history_indicator_label.setVisible(False)
+            self._go_live_button.setEnabled(True)
+            return
+        self._history_indicator_label.setText(
+            self.tr(
+                f"Viewing history (Seed {viewing_seed}). Live run Seed {live_seed} is still running."
+            )
+        )
+        self._history_indicator_label.setVisible(True)
+        self._go_live_button.setEnabled(True)
 
     def _render_streaming_solution(self, entry: Dict[str, Any], *, rank: int) -> None:
         payload = entry.get("payload") or {}
@@ -261,7 +421,17 @@ class ResultsPanel(QWidget):
 
         grid = payload.get("grid")
         if isinstance(grid, list) and grid and all(isinstance(row, list) for row in grid):
-            self._render_grid([[str(cell) for cell in row] for row in grid])
+            grid_norm = [[str(cell) for cell in row] for row in grid]
+            pixmap = self._render_streaming_pixmap(
+                grid=grid_norm,
+                payload=payload,
+                title="",
+            )
+            if pixmap is not None and not pixmap.isNull():
+                self._streaming_preview_pixmap = pixmap
+                self._set_preview_pixmap(pixmap)
+            else:
+                self._render_grid(grid_norm)
         else:
             self._preview_stack.setCurrentWidget(self._preview_label)
             self._preview_label.setText(self.tr("No grid payload available for this solution."))
@@ -291,6 +461,73 @@ class ResultsPanel(QWidget):
                     lines.append(f"  {rule_name}: {penalty_i}")
 
         self._details_text.setText("\n".join(lines))
+
+    def _render_streaming_pixmap(
+        self, *, grid: List[List[str]], payload: Dict[str, Any], title: str
+    ) -> Optional[QPixmap]:
+        try:
+            from sst.visualization.render_sst import render_sst
+        except Exception:
+            return None
+
+        panel_names: List[str] = []
+        raw_panels = payload.get("panel_names")
+        if isinstance(raw_panels, list) and all(isinstance(p, str) for p in raw_panels):
+            panel_names = [str(p) for p in raw_panels]
+        elif isinstance(payload.get("panels"), list):
+            candidates = payload.get("panels") or []
+            if all(isinstance(p, str) for p in candidates):
+                panel_names = [str(p) for p in candidates]
+            elif all(isinstance(p, dict) for p in candidates):
+                panel_names = [
+                    str(p.get("name") or f"P{i + 1}") for i, p in enumerate(candidates)
+                ]
+
+        if not panel_names and grid and isinstance(grid[0], list):
+            panel_names = [f"P{i + 1}" for i in range(len(grid[0]))]
+        if grid and panel_names and len(panel_names) != len(grid[0]):
+            # Fall back to generic panel labels to satisfy renderer contract.
+            panel_names = [f"P{i + 1}" for i in range(len(grid[0]))]
+
+        symmetry_line = bool(payload.get("symmetry_line", True))
+
+        tmp_path: Optional[str] = None
+        try:
+            fd, tmp_path = tempfile.mkstemp(suffix=".png", prefix="sst_preview_")
+            os.close(fd)
+            render_sst(
+                panels=panel_names,
+                grid=grid,
+                output_path=tmp_path,
+                symmetry_line=symmetry_line,
+                title=title,
+            )
+            pixmap = QPixmap(tmp_path)
+            return pixmap if not pixmap.isNull() else None
+        except Exception:
+            return None
+        finally:
+            if tmp_path is not None:
+                try:
+                    os.remove(tmp_path)
+                except Exception:
+                    pass
+
+    def _set_preview_pixmap(self, pixmap: QPixmap) -> None:
+        display = pixmap
+        if self._zoom_factor != 1.0 and not pixmap.isNull():
+            new_width = max(1, int(pixmap.width() * self._zoom_factor))
+            new_height = max(1, int(pixmap.height() * self._zoom_factor))
+            display = pixmap.scaled(
+                new_width,
+                new_height,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        self._preview_label.setText("")
+        self._preview_label.setPixmap(display)
+        self._preview_label.resize(display.size())
+        self._preview_stack.setCurrentWidget(self._preview_label)
 
     def _render_grid(self, grid: List[List[str]]) -> None:
         rows = len(grid)
@@ -333,6 +570,9 @@ class ResultsPanel(QWidget):
     def _update_preview(self) -> None:
         """Update the preview image."""
         if self._current_index < 0 or self._current_index >= len(self._image_files):
+            if self._streaming_preview_pixmap is not None and not self._streaming_preview_pixmap.isNull():
+                self._set_preview_pixmap(self._streaming_preview_pixmap)
+                return
             self._preview_label.setText(self.tr("No solution to display"))
             self._preview_label.setPixmap(QPixmap())
             self._preview_stack.setCurrentWidget(self._preview_label)

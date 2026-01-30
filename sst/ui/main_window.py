@@ -155,6 +155,7 @@ class MainWindow(QMainWindow):
         self._solve_mode_panel.start_requested.connect(self._on_start_solve)
         self._solve_mode_panel.stop_requested.connect(self._on_stop_clicked)
         self._solve_mode_panel.next_requested.connect(self._on_next_clicked)
+        self._solve_mode_panel.autonext_set_requested.connect(self._on_autonext_set_requested)
 
         left_layout.addStretch()
         left_scroll.setWidget(left_widget)
@@ -361,6 +362,7 @@ class MainWindow(QMainWindow):
             payload = {}
 
         if event_type in {"TEST_RUN_STARTED", "LIVE_RUN_STARTED"}:
+            was_pending_restart = bool(self._controller_pending_restart)
             self._controller_mode_active = True
             self._controller_pending_restart = False
             self._controller_run_mode = RunMode.TEST if event_type == "TEST_RUN_STARTED" else RunMode.LIVE
@@ -375,10 +377,25 @@ class MainWindow(QMainWindow):
             self._solutions_label.setText(self.tr("Solutions: 0"))
             self._unique_label.setText(self.tr("Unique: 0"))
             self._best_score_label.setText(self.tr("Best Score: --"))
-            try:
-                self._results_panel.clear_leaderboard()
-            except Exception:
-                pass
+            if self._controller_run_mode == RunMode.TEST:
+                try:
+                    self._results_panel.clear_live_history()
+                except Exception:
+                    pass
+                try:
+                    self._results_panel.clear_leaderboard()
+                except Exception:
+                    pass
+            elif self._controller_run_mode == RunMode.LIVE:
+                try:
+                    if not was_pending_restart:
+                        self._results_panel.clear_live_history()
+                    self._results_panel.on_live_run_started(
+                        run_id=int(payload.get("run_id") or 0),
+                        seed=int(payload.get("seed") or 0),
+                    )
+                except Exception:
+                    pass
 
             if self._controller_run_mode == RunMode.LIVE:
                 self._phase_label.setText(self.tr("Phase: FINDING_FIRST"))
@@ -439,7 +456,13 @@ class MainWindow(QMainWindow):
                     )
             if leaderboard is not None:
                 try:
-                    self._results_panel.update_leaderboard(leaderboard)
+                    if self._controller_run_mode == RunMode.LIVE:
+                        self._results_panel.update_live_leaderboard(
+                            run_id=int(payload.get("run_id") or 0),
+                            entries=leaderboard,
+                        )
+                    else:
+                        self._results_panel.update_leaderboard(leaderboard)
                 except Exception:
                     pass
             return
@@ -891,6 +914,20 @@ class MainWindow(QMainWindow):
             return
         self._log("Next requested")
         self._run_controller.next()
+
+    @Slot(int, int)
+    def _on_autonext_set_requested(self, auto_next_time_sec: int, auto_next_penalty_threshold: int) -> None:
+        if not self._controller_mode_active or self._run_controller.current_mode() != RunMode.LIVE:
+            return
+        if not self._run_controller.is_running():
+            return
+        self._log(
+            f"AutoNext updated: time={int(auto_next_time_sec)}s, penalty≤{int(auto_next_penalty_threshold)}"
+        )
+        self._run_controller.update_live_autonext(
+            auto_next_time_sec=int(auto_next_time_sec),
+            auto_next_penalty_threshold=int(auto_next_penalty_threshold),
+        )
 
     def _cancel_force_stop(self) -> None:
         if self._force_stop_target is not None:

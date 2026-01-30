@@ -219,6 +219,39 @@ class RunController:
                 if elapsed_ms >= int(self._auto_next_time_sec * 1000):
                     self._trigger_next_locked(LiveNextReason.TIME)
 
+    def update_live_autonext(
+        self, *, auto_next_time_sec: int, auto_next_penalty_threshold: int
+    ) -> None:
+        """Update LIVE auto-next criteria without restarting the solver/run."""
+        with self._lock:
+            self._auto_next_time_sec = int(auto_next_time_sec)
+            self._auto_next_penalty = int(auto_next_penalty_threshold)
+
+            if self._mode != RunMode.LIVE or self._job_id is None or self._stop_requested:
+                return
+            if self._pending_next is not None:
+                return
+            if self._first_solution_time_ms is None:
+                return
+            if self._best_penalty_so_far is None:
+                return
+
+            # Apply rules immediately; may trigger an immediate Next.
+            if self._best_penalty_so_far == 0:
+                self._trigger_next_locked(LiveNextReason.PERFECT_ZERO)
+                return
+            if (
+                self._auto_next_penalty > 0
+                and self._best_penalty_so_far <= self._auto_next_penalty
+            ):
+                self._trigger_next_locked(LiveNextReason.PENALTY)
+                return
+            if self._auto_next_time_sec > 0:
+                now = self._now_ms()
+                elapsed_ms = now - self._first_solution_time_ms
+                if elapsed_ms >= int(self._auto_next_time_sec * 1000):
+                    self._trigger_next_locked(LiveNextReason.TIME)
+
     def on_worker_message(self, message: Dict[str, Any]) -> None:
         msg_type = str(message.get("type", ""))
         job_id = str(message.get("job_id", ""))
@@ -274,6 +307,27 @@ class RunController:
             solve["stream_improvements_only"] = True
         base["solve"] = solve
         return base
+
+    def _panel_names_from_request_locked(self) -> list[str]:
+        base = self._base_request or {}
+        raw_panels = base.get("panels") or []
+        names: list[str] = []
+        if isinstance(raw_panels, list):
+            for idx, panel in enumerate(raw_panels):
+                if isinstance(panel, dict):
+                    name = panel.get("name")
+                    if name:
+                        names.append(str(name))
+                        continue
+                names.append(f"P{idx + 1}")
+        return names
+
+    def _symmetry_line_from_request_locked(self) -> bool:
+        base = self._base_request or {}
+        artifacts = base.get("artifacts") or {}
+        if isinstance(artifacts, dict):
+            return bool(artifacts.get("symmetry_line", True))
+        return True
 
     def _compute_soft_penalty(self, payload: Dict[str, Any]) -> tuple[int, Dict[str, int]]:
         rule_report = payload.get("rule_report") or {}
@@ -335,7 +389,13 @@ class RunController:
 
         self._last_solution_time_ms = timestamp_ms
 
-        signature = signature_from_payload(payload)
+        payload_for_ui = dict(payload)
+        if "panel_names" not in payload_for_ui:
+            payload_for_ui["panel_names"] = self._panel_names_from_request_locked()
+        if "symmetry_line" not in payload_for_ui:
+            payload_for_ui["symmetry_line"] = self._symmetry_line_from_request_locked()
+
+        signature = signature_from_payload(payload_for_ui)
         status = "OPTIMAL" if soft_total == 0 else "FEASIBLE"
 
         entry = {
@@ -349,7 +409,7 @@ class RunController:
             "soft_breakdown": soft_breakdown,
             "hard_summary": 0,
             "signature": signature,
-            "payload": payload,
+            "payload": payload_for_ui,
         }
 
         leaderboard = self._leaderboard or Leaderboard(self._top_n)
@@ -365,7 +425,7 @@ class RunController:
                 "timestamp_ms": timestamp_ms,
                 "soft_penalty_total": soft_total,
                 "signature": signature,
-                "payload": payload,
+                "payload": payload_for_ui,
             }
             if snapshot.changed:
                 out_payload["leaderboard"] = snapshot.entries
@@ -380,7 +440,7 @@ class RunController:
                         "timestamp_ms": timestamp_ms,
                         "soft_penalty_total": soft_total,
                         "signature": signature,
-                        "payload": payload,
+                        "payload": payload_for_ui,
                         "leaderboard": snapshot.entries,
                     },
                 }

@@ -30,6 +30,7 @@ class SolveModePanel(QGroupBox):
     start_requested = Signal()
     stop_requested = Signal()
     next_requested = Signal()
+    autonext_set_requested = Signal(int, int)
     config_changed = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
@@ -207,6 +208,16 @@ class SolveModePanel(QGroupBox):
         self._live_auto_next_penalty.setValue(0)
         live_layout.addRow(self.tr("AutoNext Penalty ≤"), self._live_auto_next_penalty)
 
+        set_widget = QWidget()
+        set_layout = QHBoxLayout(set_widget)
+        set_layout.setContentsMargins(0, 0, 0, 0)
+        set_layout.addStretch()
+        self._live_autonext_set_button = QPushButton(self.tr("SET"))
+        self._live_autonext_set_button.setEnabled(False)
+        self._live_autonext_set_button.clicked.connect(self._on_autonext_set_clicked)
+        set_layout.addWidget(self._live_autonext_set_button)
+        live_layout.addRow("", set_widget)
+
         self._params_stack.addWidget(live_widget)
 
         layout.addWidget(self._params_stack)
@@ -276,6 +287,7 @@ class SolveModePanel(QGroupBox):
         """Handle mode selection change."""
         self._params_stack.setCurrentIndex(button_id)
         self._update_button_texts()
+        self._live_autonext_set_button.setEnabled(self._is_running and button_id == 4)
         self.config_changed.emit()
 
     def _on_deterministic_changed(self, state: int) -> None:
@@ -299,12 +311,21 @@ class SolveModePanel(QGroupBox):
         if self._is_running and self._mode_group.checkedId() == 4:
             self.next_requested.emit()
 
+    def _on_autonext_set_clicked(self) -> None:
+        if not self._is_running or self._mode_group.checkedId() != 4:
+            return
+        self.autonext_set_requested.emit(
+            int(self._live_auto_next_time.value()),
+            int(self._live_auto_next_penalty.value()),
+        )
+
     def set_running(self, running: bool) -> None:
         """Set the running state."""
         self._is_running = running
         self._start_button.setEnabled(not running)
         self._stop_button.setEnabled(running)
         self._next_button.setEnabled(running and self._mode_group.checkedId() == 4)
+        self._live_autonext_set_button.setEnabled(running and self._mode_group.checkedId() == 4)
         if running:
             self._start_button.setText(self.tr("SOLVING..."))
         else:
