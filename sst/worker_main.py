@@ -61,8 +61,23 @@ def _send_solution(job_id: str, rank: int, sol: Dict[str, Any]) -> None:
             "rule_report": sol.get("rule_report"),
             "metrics": sol.get("metrics"),
             "artifacts": sol.get("artifacts", {}),
+            "found_elapsed_ms": sol.get("found_elapsed_ms"),
         },
     })
+
+
+def _send_idle(job_id: str, *, status: str, solution_count: Optional[int], elapsed_s: float) -> None:
+    _write_message(
+        {
+            "type": "IDLE",
+            "job_id": job_id,
+            "payload": {
+                "status": status,
+                "solution_count": solution_count,
+                "elapsed_s": elapsed_s,
+            },
+        }
+    )
 
 def _parse_int(value: Any, *, default: int, min_value: int = 0) -> int:
     try:
@@ -207,6 +222,7 @@ class _StreamingCallback(cp_model.CpSolverSolutionCallback):
         report_improvements_only: bool,
         stop_event: threading.Event,
         start_time: float,
+        run_start_monotonic: float,
     ) -> None:
         super().__init__()
         self._job_id = job_id
@@ -218,6 +234,7 @@ class _StreamingCallback(cp_model.CpSolverSolutionCallback):
         self._report_improvements_only = bool(report_improvements_only)
         self._stop_event = stop_event
         self._start_time = start_time
+        self._run_start_monotonic = float(run_start_monotonic)
         self._solution_idx = 0
         self._best_obj: Optional[int] = None
 
@@ -251,6 +268,8 @@ class _StreamingCallback(cp_model.CpSolverSolutionCallback):
         grid = self._extract_grid()
         self._solution_idx += 1
 
+        found_elapsed_ms = int((time.monotonic() - self._run_start_monotonic) * 1000)
+
         if self._stop_event.is_set():
             self.StopSearch()
             return
@@ -266,6 +285,7 @@ class _StreamingCallback(cp_model.CpSolverSolutionCallback):
                 "metrics": {},
                 "seed": self._seed,
                 "time_s": time.perf_counter() - self._start_time,
+                "found_elapsed_ms": found_elapsed_ms,
             },
         )
 
@@ -326,6 +346,13 @@ class _JobRunner:
 
         try:
             if mode in {"test", "live"}:
+                # OR-Tools CP-SAT enumerate_all_solutions requires num_search_workers=1.
+                if mode == "test" and isinstance(solve_cfg, dict):
+                    requested_workers = solve_cfg.get("num_search_workers")
+                    requested_int = _parse_int(requested_workers, default=1, min_value=1)
+                    if requested_int != 1:
+                        solve_cfg["num_search_workers_requested"] = requested_int
+                        solve_cfg["num_search_workers"] = 1
                 problem = _build_problem_for_streaming(self.request)
                 seed = int(problem.random_seed)
                 report_improvements_only = mode == "live"
@@ -345,6 +372,7 @@ class _JobRunner:
                         report_improvements_only=report_improvements_only,
                         stop_event=self.stop_event,
                         start_time=perf_start,
+                        run_start_monotonic=start_time,
                     )
                     callback_holder["cb"] = callback
                     return callback
@@ -366,6 +394,23 @@ class _JobRunner:
                 callback = callback_holder.get("cb")
                 if callback is not None:
                     solution_count = callback.solution_count
+
+                # Streaming modes contract: do not emit DONE unless stop is requested.
+                # If the underlying CP-SAT solve ends naturally, keep the job alive
+                # and wait for Stop/Next while reporting an IDLE state.
+                if not self.stop_event.is_set():
+                    _send_idle(
+                        self.job_id,
+                        status=str(final_status),
+                        solution_count=solution_count,
+                        elapsed_s=elapsed,
+                    )
+                    # Wait until the UI requests Stop/Next.
+                    while not self.stop_event.wait(timeout=0.2):
+                        pass
+                    elapsed = time.monotonic() - start_time
+                    final_status = "STOPPED"
+
                 _write_message(
                     {
                         "type": "DONE",

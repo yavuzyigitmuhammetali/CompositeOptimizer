@@ -8,6 +8,8 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -37,6 +39,15 @@ from PySide6.QtWidgets import (
 )
 
 
+@dataclass
+class RunSnapshot:
+    run_id: int
+    seed: int
+    mode: str
+    started_at_monotonic: Optional[float] = None
+    topn_entries: List[Dict[str, Any]] = field(default_factory=list)
+
+
 class ResultsPanel(QWidget):
     """Panel for displaying solve results."""
 
@@ -53,12 +64,12 @@ class ResultsPanel(QWidget):
         self._leaderboard_entries: List[Dict[str, Any]] = []
         self._leaderboard_fingerprint: List[tuple] = []
         self._leaderboard_selected_signature: Optional[str] = None
-        self._live_run_archive: Dict[int, List[Dict[str, Any]]] = {}
-        self._live_run_seeds: Dict[int, int] = {}
-        self._live_run_selected_signature: Dict[int, Optional[str]] = {}
-        self._live_current_run_id: Optional[int] = None
-        self._live_current_seed: Optional[int] = None
-        self._live_displayed_run_id: Optional[int] = None
+        self._selected_leaderboard_entry: Optional[Dict[str, Any]] = None
+        self._live_run_id: Optional[int] = None
+        self._runs: Dict[int, RunSnapshot] = {}
+        self._selected_run_id: Optional[int] = None
+        self._live_session_active: bool = False
+        self._selected_signature_by_run: Dict[Optional[int], Optional[str]] = {}
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -70,24 +81,43 @@ class ResultsPanel(QWidget):
         self._leaderboard_group = QGroupBox(self.tr("Top-N Live Leaderboard"))
         leaderboard_layout = QVBoxLayout(self._leaderboard_group)
 
-        history_row = QHBoxLayout()
-        self._run_history_label = QLabel(self.tr("Run:"))
-        self._run_history_combo = QComboBox()
-        self._run_history_combo.currentIndexChanged.connect(self._on_run_history_changed)
+        run_row = QHBoxLayout()
+        self._run_selector_label = QLabel(self.tr("Run:"))
+        self._run_selector_combo = QComboBox()
         self._go_live_button = QPushButton(self.tr("Go to Live"))
         self._go_live_button.clicked.connect(self._go_to_live_run)
-        history_row.addWidget(self._run_history_label)
-        history_row.addWidget(self._run_history_combo, 1)
-        history_row.addWidget(self._go_live_button)
-        leaderboard_layout.addLayout(history_row)
+        run_row.addWidget(self._run_selector_label)
+        run_row.addWidget(self._run_selector_combo, 1)
+        run_row.addWidget(self._go_live_button)
+        leaderboard_layout.addLayout(run_row)
 
-        self._history_indicator_label = QLabel()
+        self._history_indicator_label = QLabel(
+            self.tr("Viewing history — live updates continue in background")
+        )
         self._history_indicator_label.setStyleSheet("color: #666; font-size: 11px;")
         leaderboard_layout.addWidget(self._history_indicator_label)
 
-        self._leaderboard_table = QTableWidget(0, 4)
+        self._run_selector_label.setVisible(False)
+        self._run_selector_combo.setVisible(False)
+        self._go_live_button.setVisible(False)
+        self._go_live_button.setEnabled(False)
+        self._history_indicator_label.setVisible(False)
+
+        # Avoid QComboBox emitting currentIndexChanged during widget construction on some platforms.
+        self._run_selector_combo.blockSignals(True)
+        self._run_selector_combo.addItem(self.tr("Live (current run)"), None)
+        self._run_selector_combo.setCurrentIndex(0)
+        self._run_selector_combo.blockSignals(False)
+
+        self._leaderboard_table = QTableWidget(0, 5)
         self._leaderboard_table.setHorizontalHeaderLabels(
-            [self.tr("Rank"), self.tr("Penalty"), self.tr("Solution ID"), self.tr("Signature")]
+            [
+                self.tr("Rank"),
+                self.tr("Penalty"),
+                self.tr("Found (s)"),
+                self.tr("Solution ID"),
+                self.tr("Signature"),
+            ]
         )
         self._leaderboard_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._leaderboard_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -97,12 +127,6 @@ class ResultsPanel(QWidget):
         self._leaderboard_table.itemSelectionChanged.connect(self._on_leaderboard_selection_changed)
         leaderboard_layout.addWidget(self._leaderboard_table)
         self._leaderboard_group.setVisible(False)
-
-        self._run_history_label.setVisible(False)
-        self._run_history_combo.setVisible(False)
-        self._go_live_button.setVisible(False)
-        self._go_live_button.setEnabled(False)
-        self._history_indicator_label.setVisible(False)
 
         layout.addWidget(self._leaderboard_group)
 
@@ -206,6 +230,20 @@ class ResultsPanel(QWidget):
 
         details_layout.addLayout(export_layout)
 
+        save_layout = QHBoxLayout()
+        self._save_run_button = QPushButton(self.tr("Save Run…"))
+        self._save_run_button.setEnabled(False)
+        self._save_run_button.clicked.connect(self._on_save_run)
+        save_layout.addWidget(self._save_run_button)
+
+        self._save_session_button = QPushButton(self.tr("Save Session…"))
+        self._save_session_button.setEnabled(False)
+        self._save_session_button.clicked.connect(self._on_save_session)
+        save_layout.addWidget(self._save_session_button)
+
+        save_layout.addStretch()
+        details_layout.addLayout(save_layout)
+
         bottom_layout.addWidget(details_group, 2)
 
         # Thumbnails list
@@ -229,98 +267,213 @@ class ResultsPanel(QWidget):
 
         layout.addWidget(self._main_splitter)
 
-    def clear_leaderboard(self) -> None:
-        self._leaderboard_entries = []
-        self._leaderboard_fingerprint = []
-        self._leaderboard_selected_signature = None
-        self._streaming_preview_pixmap = None
-        self._leaderboard_table.setRowCount(0)
-        self._leaderboard_group.setVisible(False)
-        self._history_indicator_label.setVisible(False)
-        self._run_history_label.setVisible(False)
-        self._run_history_combo.setVisible(False)
-        self._go_live_button.setVisible(False)
-        self._go_live_button.setEnabled(False)
+        # Connect after all controls are created; otherwise early signals can fire before attributes exist.
+        self._run_selector_combo.currentIndexChanged.connect(self._on_run_selector_changed)
 
-    def clear_live_history(self) -> None:
-        self._live_run_archive = {}
-        self._live_run_seeds = {}
-        self._live_run_selected_signature = {}
-        self._live_current_run_id = None
-        self._live_current_seed = None
-        self._live_displayed_run_id = None
-        self._run_history_combo.blockSignals(True)
-        self._run_history_combo.clear()
-        self._run_history_combo.blockSignals(False)
-        self._history_indicator_label.setVisible(False)
-        self._run_history_label.setVisible(False)
-        self._run_history_combo.setVisible(False)
+    def reset_session(self) -> None:
+        """Reset LIVE session history (called on Stop → Start)."""
+        self._runs = {}
+        self._live_run_id = None
+        self._selected_run_id = None
+        self._selected_signature_by_run = {}
+        self._live_session_active = False
+
+        self._run_selector_combo.blockSignals(True)
+        self._run_selector_combo.clear()
+        self._run_selector_combo.addItem(self.tr("Live (current run)"), None)
+        self._run_selector_combo.setCurrentIndex(0)
+        self._run_selector_combo.blockSignals(False)
+
+        self._run_selector_label.setVisible(False)
+        self._run_selector_combo.setVisible(False)
         self._go_live_button.setVisible(False)
         self._go_live_button.setEnabled(False)
+        self._history_indicator_label.setVisible(False)
+
+        self._save_run_button.setEnabled(False)
+        self._save_session_button.setEnabled(False)
+
+        self.clear_leaderboard(hide_group=True)
 
     def on_live_run_started(self, *, run_id: int, seed: int) -> None:
+        """Start a new LIVE run (new seed/run_id) inside the current session."""
         run_id_i = int(run_id)
         seed_i = int(seed)
-        self._live_current_run_id = run_id_i
-        self._live_current_seed = seed_i
 
-        if run_id_i not in self._live_run_archive:
-            self._live_run_archive[run_id_i] = []
-            self._live_run_seeds[run_id_i] = seed_i
-            self._run_history_combo.addItem(
+        self._live_session_active = True
+        self._leaderboard_group.setVisible(True)
+        self._run_selector_label.setVisible(True)
+        self._run_selector_combo.setVisible(True)
+        self._go_live_button.setVisible(True)
+
+        self._live_run_id = run_id_i
+        self._selected_run_id = None
+
+        snapshot = self._runs.get(run_id_i)
+        if snapshot is None:
+            snapshot = RunSnapshot(
+                run_id=run_id_i,
+                seed=seed_i,
+                mode="LIVE",
+                started_at_monotonic=time.monotonic(),
+            )
+            self._runs[run_id_i] = snapshot
+        else:
+            snapshot.seed = seed_i
+            snapshot.mode = "LIVE"
+            snapshot.started_at_monotonic = snapshot.started_at_monotonic or time.monotonic()
+
+        # Clear only the live view for the new run.
+        snapshot.topn_entries = []
+        self._selected_leaderboard_entry = None
+        self._leaderboard_selected_signature = None
+        self._selected_signature_by_run[None] = None
+
+        self._run_selector_combo.blockSignals(True)
+        self._run_selector_combo.setCurrentIndex(0)
+        self._run_selector_combo.blockSignals(False)
+        self._update_history_indicator()
+
+        self.update_leaderboard([])
+        self._preview_label.setText(self.tr("No solution to display"))
+        self._preview_label.setPixmap(QPixmap())
+        self._preview_stack.setCurrentWidget(self._preview_label)
+        self._details_text.setText("")
+        self._export_json_button.setEnabled(False)
+        self._export_png_button.setEnabled(False)
+        self._open_folder_button.setEnabled(False)
+
+        self._save_run_button.setEnabled(True)
+        self._save_session_button.setEnabled(True)
+
+    def archive_run(self, *, run_id: int, seed: int) -> None:
+        """Archive a run into the session history list (called on LIVE_NEXT_TRIGGERED)."""
+        run_id_i = int(run_id)
+        seed_i = int(seed)
+        snapshot = self._runs.get(run_id_i)
+        if snapshot is None:
+            snapshot = RunSnapshot(run_id=run_id_i, seed=seed_i, mode="LIVE")
+            self._runs[run_id_i] = snapshot
+        snapshot.seed = seed_i
+
+        if self._index_for_run_id(run_id_i) < 0:
+            self._run_selector_combo.addItem(
                 self.tr(f"Seed {seed_i} (Run {run_id_i})"),
                 run_id_i,
             )
 
-        self._run_history_label.setVisible(True)
-        self._run_history_combo.setVisible(True)
-        self._go_live_button.setVisible(True)
-        self._leaderboard_group.setVisible(True)
-
-        index = self._index_for_run_id(run_id_i)
-        if index >= 0:
-            self._run_history_combo.setCurrentIndex(index)
-        else:
-            self._display_live_run(run_id_i)
-
-        self._update_history_indicator()
-
     def update_live_leaderboard(self, *, run_id: int, entries: List[Dict[str, Any]]) -> None:
         run_id_i = int(run_id)
-        if run_id_i not in self._live_run_archive:
+        snapshot = self._runs.get(run_id_i)
+        if snapshot is None:
             seed_guess = 0
             if entries:
                 try:
                     seed_guess = int(entries[0].get("seed", 0) or 0)
                 except Exception:
                     seed_guess = 0
-            self.on_live_run_started(run_id=run_id_i, seed=seed_guess)
+            snapshot = RunSnapshot(run_id=run_id_i, seed=seed_guess, mode="LIVE")
+            self._runs[run_id_i] = snapshot
+        snapshot.topn_entries = list(entries)
 
-        self._live_run_archive[run_id_i] = list(entries)
-        if entries and run_id_i not in self._live_run_seeds:
-            try:
-                self._live_run_seeds[run_id_i] = int(entries[0].get("seed", 0) or 0)
-            except Exception:
-                pass
-
-        if self._live_displayed_run_id == run_id_i:
+        should_render = False
+        if self._selected_run_id is None and self._live_run_id == run_id_i:
+            should_render = True
+        if self._selected_run_id is not None and self._selected_run_id == run_id_i:
+            should_render = True
+        if should_render:
             self.update_leaderboard(entries)
         else:
-            # Viewing history: store updates, but do not re-render the table.
             self._update_history_indicator()
+
+    def _index_for_run_id(self, run_id: int) -> int:
+        for idx in range(self._run_selector_combo.count()):
+            if self._run_selector_combo.itemData(idx) == run_id:
+                return idx
+        return -1
+
+    def _on_run_selector_changed(self, _index: int) -> None:
+        # Defensive: on some platforms QComboBox can emit signals during widget construction.
+        if not hasattr(self, "_export_json_button"):
+            return
+        data = self._run_selector_combo.currentData()
+        if data is None:
+            self._selected_run_id = None
+            entries: List[Dict[str, Any]] = []
+            if self._live_run_id is not None:
+                snap = self._runs.get(self._live_run_id)
+                if snap is not None:
+                    entries = list(snap.topn_entries)
+            self._leaderboard_selected_signature = self._selected_signature_by_run.get(None)
+            self._selected_leaderboard_entry = None
+            self._export_json_button.setEnabled(False)
+            self._export_png_button.setEnabled(False)
+            self._open_folder_button.setEnabled(False)
+            self.update_leaderboard(entries)
+            self._update_history_indicator()
+            return
+
+        try:
+            run_id_i = int(data)
+        except Exception:
+            return
+        self._selected_run_id = run_id_i
+        snap = self._runs.get(run_id_i)
+        entries = list(snap.topn_entries) if snap is not None else []
+        self._leaderboard_selected_signature = self._selected_signature_by_run.get(run_id_i)
+        self._selected_leaderboard_entry = None
+        self._export_json_button.setEnabled(False)
+        self._export_png_button.setEnabled(False)
+        self._open_folder_button.setEnabled(False)
+        self.update_leaderboard(entries)
+        self._update_history_indicator()
+
+    def _go_to_live_run(self) -> None:
+        self._run_selector_combo.setCurrentIndex(0)
+
+    def _update_history_indicator(self) -> None:
+        viewing_history = self._selected_run_id is not None
+        self._history_indicator_label.setVisible(bool(viewing_history))
+        self._go_live_button.setEnabled(bool(viewing_history))
+
+    def clear_leaderboard(self, *, hide_group: bool = True) -> None:
+        self._leaderboard_entries = []
+        self._leaderboard_fingerprint = []
+        self._leaderboard_selected_signature = None
+        self._selected_leaderboard_entry = None
+        self._streaming_preview_pixmap = None
+        self._leaderboard_table.setRowCount(0)
+        self._leaderboard_group.setVisible(not hide_group)
+        # Clear preview/details for new runs.
+        self._preview_label.setText(self.tr("No solution to display"))
+        self._preview_label.setPixmap(QPixmap())
+        self._preview_stack.setCurrentWidget(self._preview_label)
+        self._details_text.setText("")
+        self._export_json_button.setEnabled(False)
+        self._export_png_button.setEnabled(False)
+        self._open_folder_button.setEnabled(False)
 
     def update_leaderboard(self, entries: List[Dict[str, Any]]) -> None:
         if not isinstance(entries, list):
             return
-        fingerprint = [
-            (
-                str(e.get("signature", "")),
-                int(e.get("soft_penalty_total", 0) or 0),
-                int(e.get("solution_id", 0) or 0),
+        fingerprint = []
+        for e in entries:
+            if not isinstance(e, dict):
+                continue
+            payload = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+            raw_found = e.get("found_elapsed_ms", payload.get("found_elapsed_ms"))
+            try:
+                found_ms = int(raw_found) if raw_found is not None else None
+            except Exception:
+                found_ms = None
+            fingerprint.append(
+                (
+                    str(e.get("signature", "")),
+                    int(e.get("soft_penalty_total", 0) or 0),
+                    int(e.get("solution_id", 0) or 0),
+                    found_ms,
+                )
             )
-            for e in entries
-            if isinstance(e, dict)
-        ]
         if fingerprint == self._leaderboard_fingerprint:
             return
         self._leaderboard_fingerprint = fingerprint
@@ -329,12 +482,22 @@ class ResultsPanel(QWidget):
         for row, entry in enumerate(self._leaderboard_entries):
             rank_item = QTableWidgetItem(str(row + 1))
             penalty_item = QTableWidgetItem(str(entry.get("soft_penalty_total", "")))
+            payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+            raw_found = entry.get("found_elapsed_ms", payload.get("found_elapsed_ms"))
+            found_text = ""
+            if raw_found is not None:
+                try:
+                    found_text = f"{int(raw_found) / 1000.0:.3f}"
+                except Exception:
+                    found_text = ""
+            found_item = QTableWidgetItem(found_text)
             sol_id_item = QTableWidgetItem(str(entry.get("solution_id", "")))
             sig_item = QTableWidgetItem(str(entry.get("signature", ""))[:16])
             self._leaderboard_table.setItem(row, 0, rank_item)
             self._leaderboard_table.setItem(row, 1, penalty_item)
-            self._leaderboard_table.setItem(row, 2, sol_id_item)
-            self._leaderboard_table.setItem(row, 3, sig_item)
+            self._leaderboard_table.setItem(row, 2, found_item)
+            self._leaderboard_table.setItem(row, 3, sol_id_item)
+            self._leaderboard_table.setItem(row, 4, sig_item)
         self._leaderboard_group.setVisible(True)
 
         # Keep row selection stable while streaming updates arrive.
@@ -354,65 +517,17 @@ class ResultsPanel(QWidget):
         if row < 0 or row >= len(self._leaderboard_entries):
             return
         entry = self._leaderboard_entries[row]
+        self._selected_leaderboard_entry = entry
         signature = str(entry.get("signature", ""))
         if signature:
             self._leaderboard_selected_signature = signature
-            if self._live_displayed_run_id is not None:
-                self._live_run_selected_signature[self._live_displayed_run_id] = signature
+            view_key = self._selected_run_id
+            self._selected_signature_by_run[view_key] = signature
         self._render_streaming_solution(entry, rank=row + 1)
-
-    def _index_for_run_id(self, run_id: int) -> int:
-        for idx in range(self._run_history_combo.count()):
-            if self._run_history_combo.itemData(idx) == run_id:
-                return idx
-        return -1
-
-    def _on_run_history_changed(self, _index: int) -> None:
-        data = self._run_history_combo.currentData()
-        if data is None:
-            return
-        try:
-            run_id = int(data)
-        except Exception:
-            return
-        self._display_live_run(run_id)
-
-    def _display_live_run(self, run_id: int) -> None:
-        run_id_i = int(run_id)
-        self._live_displayed_run_id = run_id_i
-        self._leaderboard_selected_signature = self._live_run_selected_signature.get(run_id_i)
-        self.update_leaderboard(self._live_run_archive.get(run_id_i, []))
-        self._update_history_indicator()
-
-    def _go_to_live_run(self) -> None:
-        if self._live_current_run_id is None:
-            return
-        idx = self._index_for_run_id(self._live_current_run_id)
-        if idx >= 0:
-            self._run_history_combo.setCurrentIndex(idx)
-
-    def _update_history_indicator(self) -> None:
-        if (
-            self._live_displayed_run_id is None
-            or self._live_current_run_id is None
-            or self._live_displayed_run_id == self._live_current_run_id
-        ):
-            self._history_indicator_label.setVisible(False)
-            self._go_live_button.setEnabled(False)
-            return
-        viewing_seed = self._live_run_seeds.get(self._live_displayed_run_id)
-        live_seed = self._live_current_seed
-        if viewing_seed is None or live_seed is None:
-            self._history_indicator_label.setVisible(False)
-            self._go_live_button.setEnabled(True)
-            return
-        self._history_indicator_label.setText(
-            self.tr(
-                f"Viewing history (Seed {viewing_seed}). Live run Seed {live_seed} is still running."
-            )
-        )
-        self._history_indicator_label.setVisible(True)
-        self._go_live_button.setEnabled(True)
+        # Enable actions for the selected streaming solution.
+        self._export_json_button.setEnabled(True)
+        self._export_png_button.setEnabled(True)
+        self._open_folder_button.setEnabled(True)
 
     def _render_streaming_solution(self, entry: Dict[str, Any], *, rank: int) -> None:
         payload = entry.get("payload") or {}
@@ -720,6 +835,43 @@ class ResultsPanel(QWidget):
 
     def _on_export_json(self) -> None:
         """Export results to JSON file."""
+        if self._selected_leaderboard_entry is not None:
+            entry = dict(self._selected_leaderboard_entry)
+            payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+            export_obj: Dict[str, Any] = {"solution": entry}
+            request_path = payload.get("request_path")
+            if isinstance(request_path, str) and request_path:
+                try:
+                    path = Path(request_path)
+                    if path.exists():
+                        export_obj["request"] = json.loads(path.read_text(encoding="utf-8"))
+                except Exception:
+                    pass
+            default_name = f"solution_run{payload.get('run_id','')}_id{payload.get('solution_id','')}.json"
+            file_path, _ = QFileDialog.getSaveFileName(
+                self,
+                self.tr("Export Solution"),
+                default_name,
+                self.tr("JSON Files (*.json)"),
+            )
+            if not file_path:
+                return
+            try:
+                with open(file_path, "w", encoding="utf-8") as f:
+                    json.dump(export_obj, f, indent=2)
+                QMessageBox.information(
+                    self,
+                    self.tr("Export Successful"),
+                    self.tr(f"Solution exported to {file_path}"),
+                )
+            except Exception as e:
+                QMessageBox.warning(
+                    self,
+                    self.tr("Export Failed"),
+                    self.tr(f"Failed to export: {e}"),
+                )
+            return
+
         if self._results is None:
             return
 
@@ -746,8 +898,248 @@ class ResultsPanel(QWidget):
                     self.tr(f"Failed to export: {e}"),
                 )
 
+    def _selected_run_snapshot(self) -> Optional[RunSnapshot]:
+        if not self._live_session_active or self._live_run_id is None:
+            return None
+        run_id = self._live_run_id if self._selected_run_id is None else self._selected_run_id
+        if run_id is None:
+            return None
+        return self._runs.get(int(run_id))
+
+    def _render_entry_png(self, *, entry: Dict[str, Any], output_path: Path) -> None:
+        payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+        grid = payload.get("grid")
+        if not isinstance(grid, list) or not grid or not all(isinstance(r, list) for r in grid):
+            raise ValueError("No grid data for this solution.")
+        grid_norm = [[str(cell) for cell in row] for row in grid]
+
+        from sst.visualization.render_sst import render_sst
+
+        panel_names: List[str] = []
+        raw_panels = payload.get("panel_names")
+        if isinstance(raw_panels, list) and all(isinstance(p, str) for p in raw_panels):
+            panel_names = [str(p) for p in raw_panels]
+        if not panel_names and grid_norm and isinstance(grid_norm[0], list):
+            panel_names = [f"P{i + 1}" for i in range(len(grid_norm[0]))]
+
+        symmetry_line = bool(payload.get("symmetry_line", True))
+        render_sst(
+            panels=panel_names,
+            grid=grid_norm,
+            symmetry_line=symmetry_line,
+            title="",
+            output_path=str(output_path),
+        )
+
+    def _on_save_run(self) -> None:
+        snapshot = self._selected_run_snapshot()
+        if snapshot is None:
+            return
+
+        out_dir = QFileDialog.getExistingDirectory(self, self.tr("Save Run Export"), "")
+        if not out_dir:
+            return
+        out_path = Path(out_dir)
+        out_path.mkdir(parents=True, exist_ok=True)
+
+        entries = list(snapshot.topn_entries)
+        run_summary = {
+            "run_id": snapshot.run_id,
+            "seed": snapshot.seed,
+            "mode": snapshot.mode,
+            "exported_at_ms": int(time.time() * 1000),
+            "topn": [
+                {
+                    "rank": idx + 1,
+                    "solution_id": e.get("solution_id"),
+                    "soft_penalty_total": e.get("soft_penalty_total"),
+                    "found_elapsed_ms": e.get("found_elapsed_ms"),
+                    "signature": e.get("signature"),
+                    "status": e.get("status"),
+                }
+                for idx, e in enumerate(entries)
+            ],
+        }
+        (out_path / "run_summary.json").write_text(
+            json.dumps(run_summary, indent=2), encoding="utf-8"
+        )
+
+        for idx, entry in enumerate(entries):
+            rank = idx + 1
+            solution_id = entry.get("solution_id") or rank
+            json_path = out_path / f"solution_{rank}_{solution_id}.json"
+            png_path = out_path / f"solution_{rank}_{solution_id}.png"
+
+            solution_obj = {
+                "rank": rank,
+                "run_id": snapshot.run_id,
+                "seed": snapshot.seed,
+                "mode": snapshot.mode,
+                "entry": entry,
+            }
+            json_path.write_text(json.dumps(solution_obj, indent=2), encoding="utf-8")
+            try:
+                self._render_entry_png(entry=entry, output_path=png_path)
+            except Exception:
+                # PNG is best-effort; keep JSON export robust.
+                pass
+
+        QMessageBox.information(
+            self,
+            self.tr("Export Successful"),
+            self.tr(f"Run exported to {out_path}"),
+        )
+
+    def _on_save_session(self) -> None:
+        if not self._live_session_active or self._live_run_id is None:
+            return
+
+        out_dir = QFileDialog.getExistingDirectory(self, self.tr("Save Session Export"), "")
+        if not out_dir:
+            return
+        root = Path(out_dir) / "session_export"
+        runs_root = root / "runs"
+        runs_root.mkdir(parents=True, exist_ok=True)
+
+        archived_run_ids: List[int] = []
+        for idx in range(1, self._run_selector_combo.count()):
+            data = self._run_selector_combo.itemData(idx)
+            try:
+                if data is not None:
+                    archived_run_ids.append(int(data))
+            except Exception:
+                continue
+        run_ids = archived_run_ids + [int(self._live_run_id)]
+
+        session_summary = {
+            "exported_at_ms": int(time.time() * 1000),
+            "live_run_id": int(self._live_run_id),
+            "runs": [],
+        }
+
+        for run_id in run_ids:
+            snap = self._runs.get(int(run_id))
+            if snap is None:
+                continue
+            run_dir = runs_root / str(run_id)
+            sol_dir = run_dir / "solutions"
+            sol_dir.mkdir(parents=True, exist_ok=True)
+
+            entries = list(snap.topn_entries)
+            run_summary = {
+                "run_id": snap.run_id,
+                "seed": snap.seed,
+                "mode": snap.mode,
+                "exported_at_ms": int(time.time() * 1000),
+                "topn": [
+                    {
+                        "rank": idx + 1,
+                        "solution_id": e.get("solution_id"),
+                        "soft_penalty_total": e.get("soft_penalty_total"),
+                        "found_elapsed_ms": e.get("found_elapsed_ms"),
+                        "signature": e.get("signature"),
+                        "status": e.get("status"),
+                    }
+                    for idx, e in enumerate(entries)
+                ],
+            }
+            (run_dir / "run_summary.json").write_text(
+                json.dumps(run_summary, indent=2), encoding="utf-8"
+            )
+
+            for idx, entry in enumerate(entries):
+                rank = idx + 1
+                solution_id = entry.get("solution_id") or rank
+                json_path = sol_dir / f"solution_{rank}_{solution_id}.json"
+                png_path = sol_dir / f"solution_{rank}_{solution_id}.png"
+                json_path.write_text(
+                    json.dumps(
+                        {
+                            "rank": rank,
+                            "run_id": snap.run_id,
+                            "seed": snap.seed,
+                            "mode": snap.mode,
+                            "entry": entry,
+                        },
+                        indent=2,
+                    ),
+                    encoding="utf-8",
+                )
+                try:
+                    self._render_entry_png(entry=entry, output_path=png_path)
+                except Exception:
+                    pass
+
+            session_summary["runs"].append(
+                {
+                    "run_id": snap.run_id,
+                    "seed": snap.seed,
+                    "mode": snap.mode,
+                    "topn_count": len(entries),
+                    "is_live": snap.run_id == int(self._live_run_id),
+                }
+            )
+
+        (root / "session_summary.json").write_text(
+            json.dumps(session_summary, indent=2), encoding="utf-8"
+        )
+
+        QMessageBox.information(
+            self,
+            self.tr("Export Successful"),
+            self.tr(f"Session exported to {root}"),
+        )
+
     def _on_export_png(self) -> None:
         """Export current image to PNG file."""
+        if self._selected_leaderboard_entry is not None:
+            entry = self._selected_leaderboard_entry
+            payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+            grid = payload.get("grid")
+            if not isinstance(grid, list) or not grid or not all(isinstance(r, list) for r in grid):
+                QMessageBox.warning(self, self.tr("Export Failed"), self.tr("No grid data for this solution."))
+                return
+            grid_norm = [[str(cell) for cell in row] for row in grid]
+
+            file_path, _ = QFileDialog.getSaveFileName(
+                self,
+                self.tr("Export Image"),
+                f"solution_run{payload.get('run_id','')}_id{payload.get('solution_id','')}.png",
+                self.tr("PNG Files (*.png)"),
+            )
+            if not file_path:
+                return
+            try:
+                from sst.visualization.render_sst import render_sst
+
+                panel_names: List[str] = []
+                raw_panels = payload.get("panel_names")
+                if isinstance(raw_panels, list) and all(isinstance(p, str) for p in raw_panels):
+                    panel_names = [str(p) for p in raw_panels]
+                if not panel_names and grid_norm and isinstance(grid_norm[0], list):
+                    panel_names = [f"P{i + 1}" for i in range(len(grid_norm[0]))]
+
+                symmetry_line = bool(payload.get("symmetry_line", True))
+                render_sst(
+                    panels=panel_names,
+                    grid=grid_norm,
+                    symmetry_line=symmetry_line,
+                    title="",
+                    output_path=file_path,
+                )
+                QMessageBox.information(
+                    self,
+                    self.tr("Export Successful"),
+                    self.tr(f"Image exported to {file_path}"),
+                )
+            except Exception as e:
+                QMessageBox.warning(
+                    self,
+                    self.tr("Export Failed"),
+                    self.tr(f"Failed to export: {e}"),
+                )
+            return
+
         if self._current_index < 0 or self._current_index >= len(self._image_files):
             return
 
@@ -780,16 +1172,37 @@ class ResultsPanel(QWidget):
 
     def _on_open_folder(self) -> None:
         """Open the artifacts folder."""
-        if self._artifacts_dir is None or not self._artifacts_dir.exists():
+        open_path: Optional[Path] = None
+        if self._selected_leaderboard_entry is not None:
+            payload = (
+                self._selected_leaderboard_entry.get("payload")
+                if isinstance(self._selected_leaderboard_entry.get("payload"), dict)
+                else {}
+            )
+            solution_dir = payload.get("solution_dir")
+            artifacts_dir = payload.get("artifacts_dir")
+            for candidate in (solution_dir, artifacts_dir):
+                if isinstance(candidate, str) and candidate:
+                    path = Path(candidate)
+                    if path.exists():
+                        open_path = path
+                        break
+            if open_path is None and isinstance(artifacts_dir, str) and artifacts_dir:
+                open_path = Path(artifacts_dir)
+        if open_path is None:
+            if self._artifacts_dir is None or not self._artifacts_dir.exists():
+                return
+            open_path = self._artifacts_dir
+        if not open_path.exists():
             return
 
         try:
             if sys.platform == "darwin":
-                subprocess.run(["open", str(self._artifacts_dir)])
+                subprocess.run(["open", str(open_path)])
             elif sys.platform == "win32":
-                os.startfile(str(self._artifacts_dir))
+                os.startfile(str(open_path))
             else:
-                subprocess.run(["xdg-open", str(self._artifacts_dir)])
+                subprocess.run(["xdg-open", str(open_path)])
         except Exception as e:
             QMessageBox.warning(
                 self,

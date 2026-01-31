@@ -18,6 +18,8 @@
 ## Solve Modes (Engine)
 Basic Mode requires exact counts per panel (targets must sum to T for every panel).
 
+Deprecated (UI): `single_best`, `timed`, and `n_best` are still supported by the engine/API, but the Desktop UI now encourages streaming modes (`LIVE` / `TEST`) for interactive workflows.
+
 ```python
 from sst.solve import StopToken, solve_n_best, solve_single_best, solve_timed
 from sst_cp_sat import RuleConfig, SSTProblem
@@ -114,9 +116,9 @@ The Desktop UI provides a comprehensive interface for composite laminate optimiz
   - Configure ply counts per angle (0°, 90°, +45°, -45°)
   - Live validation for panel order, symmetry parity, and balance
 - **Solve Mode Panel**: Choose solving strategy
-  - Single Best: Find one optimal solution
-  - Timed: Run multiple attempts within time budget
-  - N-Best: Find top N unique solutions
+  - LIVE (Improve + Next): Stream improving incumbents until Next
+  - TEST (Stream Feasible): Objective OFF; stream feasibles until Stop (forces workers=1)
+  - (Deprecated) Single Best / Timed / N-Best: discouraged in UI; use LIVE/TEST
   - Engine settings (workers, seed, deterministic mode)
 
 **Right Panel:**
@@ -145,6 +147,7 @@ The UI communicates with the solver via a subprocess using JSON-lines protocol o
    {"type": "ACK", "job_id": "abc123"}
    {"type": "PROGRESS", "job_id": "abc123", "payload": {"stage": "solving", "msg": "...", "elapsed_s": 1.5}}
    {"type": "SOLUTION", "job_id": "abc123", "rank": 1, "payload": {"summary": {...}, "grid": [...]}}
+   {"type": "IDLE", "job_id": "abc123", "payload": {"status": "OPTIMAL", "solution_count": 12, "elapsed_s": 3.2}}
    {"type": "DONE", "job_id": "abc123", "payload": {"status": "OK", "solution_count": 3}}
    {"type": "ERROR", "job_id": "abc123", "error_code": "...", "message": "..."}
    ```

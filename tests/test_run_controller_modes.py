@@ -86,6 +86,31 @@ def test_controller_test_mode_request_and_counters():
     assert [row["soft_penalty_total"] for row in last_board] == [5, 10]
 
 
+def test_controller_test_mode_forces_workers_one_and_emits_note():
+    worker = FakeWorker()
+    clock = FakeClock(now=1_000)
+    events: List[Dict[str, Any]] = []
+    ctrl = RunController(
+        worker=worker,
+        emit=events.append,
+        now_ms=clock.now_ms,
+    )
+
+    ctrl.start_test(base_request={"solve": {"num_search_workers": 8}}, top_n=2, seed=1)
+    assert worker.starts
+    _job_id, req = worker.starts[-1]
+    assert req["solve"]["mode"] == "test"
+    assert req["solve"]["num_search_workers"] == 1
+    assert req["solve"]["num_search_workers_requested"] == 8
+
+    started = _events_of(events, "TEST_RUN_STARTED")
+    assert started
+    payload = started[-1]["payload"]
+    assert payload["effective_num_search_workers"] == 1
+    assert payload["requested_num_search_workers"] == 8
+    assert "forces workers=1" in str(payload.get("note", "")).lower()
+
+
 def test_controller_live_phase_and_manual_next_before_feasible():
     worker = FakeWorker()
     clock = FakeClock(now=10_000)

@@ -377,23 +377,22 @@ class MainWindow(QMainWindow):
             self._solutions_label.setText(self.tr("Solutions: 0"))
             self._unique_label.setText(self.tr("Unique: 0"))
             self._best_score_label.setText(self.tr("Best Score: --"))
-            if self._controller_run_mode == RunMode.TEST:
-                try:
-                    self._results_panel.clear_live_history()
-                except Exception:
-                    pass
-                try:
-                    self._results_panel.clear_leaderboard()
-                except Exception:
-                    pass
-            elif self._controller_run_mode == RunMode.LIVE:
+            note = payload.get("note")
+            if isinstance(note, str) and note:
+                self._log(note)
+            if self._controller_run_mode == RunMode.LIVE:
                 try:
                     if not was_pending_restart:
-                        self._results_panel.clear_live_history()
+                        self._results_panel.reset_session()
                     self._results_panel.on_live_run_started(
                         run_id=int(payload.get("run_id") or 0),
                         seed=int(payload.get("seed") or 0),
                     )
+                except Exception:
+                    pass
+            else:
+                try:
+                    self._results_panel.clear_leaderboard()
                 except Exception:
                     pass
 
@@ -415,6 +414,13 @@ class MainWindow(QMainWindow):
             phase = str(payload.get("phase", ""))
             if phase:
                 self._phase_label.setText(self.tr(f"Phase: {phase}"))
+            return
+
+        if event_type == "LIVE_IDLE":
+            status = payload.get("status")
+            msg = "Status: LIVE (Idle)" if not status else f"Status: LIVE (Idle: {status})"
+            self._status_label.setText(self.tr(msg))
+            self._statusbar.showMessage(self.tr("Live: idle (waiting for Next/Stop)"))
             return
 
         if event_type in {"TEST_SOLUTION_FOUND", "LIVE_SOLUTION_FOUND"}:
@@ -471,6 +477,13 @@ class MainWindow(QMainWindow):
             reason = payload.get("reason")
             seed_new = payload.get("seed_new")
             self._log(f"LIVE Next triggered: reason={reason}, seed_new={seed_new}")
+            try:
+                self._results_panel.archive_run(
+                    run_id=int(payload.get("from_run_id") or 0),
+                    seed=int(payload.get("seed_old") or 0),
+                )
+            except Exception:
+                pass
             self._controller_pending_restart = True
             if seed_new is not None:
                 try:

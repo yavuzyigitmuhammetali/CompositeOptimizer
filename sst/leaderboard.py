@@ -34,6 +34,13 @@ def signature_from_payload(payload: Mapping[str, Any]) -> str:
         # Fall back to a sanitized full payload if grid isn't present.
         core = dict(payload)
         core.pop("artifacts", None)
+        core.pop("artifacts_dir", None)
+        core.pop("request_path", None)
+        core.pop("solution_dir", None)
+        core.pop("run_id", None)
+        core.pop("seed", None)
+        core.pop("mode", None)
+        core.pop("found_elapsed_ms", None)
         core.pop("timestamp_ms", None)
         core.pop("solution_id", None)
         return sha256(_canonical_json_bytes(core)).hexdigest()

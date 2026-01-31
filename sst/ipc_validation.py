@@ -68,6 +68,13 @@ def validate_run_event(event: Any) -> Tuple[bool, str]:
             return False, "LIVE_PHASE_CHANGED.payload.phase must be a non-empty string"
         return True, ""
 
+    if event_type == "LIVE_IDLE":
+        err = require_int("run_id")
+        if err:
+            return False, err
+        # status/elapsed are optional; keep compatibility with minimal payloads.
+        return True, ""
+
     if event_type == "LIVE_BEST_UPDATED":
         err = require_int("best_penalty_so_far")
         if err:
@@ -110,7 +117,7 @@ def validate_worker_message(message: Any) -> Tuple[bool, str]:
 
     if msg_type in {"ACK"}:
         return True, ""
-    if msg_type in {"SOLUTION", "PROGRESS", "DONE"}:
+    if msg_type in {"SOLUTION", "PROGRESS", "DONE", "IDLE"}:
         payload = message.get("payload")
         if not isinstance(payload, Mapping):
             return False, f"{msg_type}.payload must be an object"
@@ -122,4 +129,3 @@ def validate_worker_message(message: Any) -> Tuple[bool, str]:
         return True, ""
 
     return False, f"unknown message type: {msg_type}"
-

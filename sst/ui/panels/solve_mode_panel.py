@@ -51,18 +51,21 @@ class SolveModePanel(QGroupBox):
 
         self._mode_group = QButtonGroup(self)
 
-        self._single_best_radio = QRadioButton(self.tr("Single Best"))
-        self._single_best_radio.setToolTip(self.tr("Find a single optimal/feasible solution"))
+        self._single_best_radio = QRadioButton(self.tr("Single Best (Deprecated)"))
+        self._single_best_radio.setToolTip(self.tr("Deprecated. Use LIVE or TEST."))
+        self._single_best_radio.setEnabled(False)
         self._mode_group.addButton(self._single_best_radio, 0)
         mode_layout.addWidget(self._single_best_radio)
 
-        self._timed_radio = QRadioButton(self.tr("Timed"))
-        self._timed_radio.setToolTip(self.tr("Run multiple attempts within a time budget"))
+        self._timed_radio = QRadioButton(self.tr("Timed (Deprecated)"))
+        self._timed_radio.setToolTip(self.tr("Deprecated. Use LIVE or TEST."))
+        self._timed_radio.setEnabled(False)
         self._mode_group.addButton(self._timed_radio, 1)
         mode_layout.addWidget(self._timed_radio)
 
-        self._n_best_radio = QRadioButton(self.tr("N-Best"))
-        self._n_best_radio.setToolTip(self.tr("Find the top N unique solutions"))
+        self._n_best_radio = QRadioButton(self.tr("N-Best (Deprecated)"))
+        self._n_best_radio.setToolTip(self.tr("Deprecated. Use LIVE or TEST."))
+        self._n_best_radio.setEnabled(False)
         self._mode_group.addButton(self._n_best_radio, 2)
         mode_layout.addWidget(self._n_best_radio)
 
@@ -76,8 +79,8 @@ class SolveModePanel(QGroupBox):
         self._mode_group.addButton(self._live_radio, 4)
         mode_layout.addWidget(self._live_radio)
 
-        self._single_best_radio.setChecked(True)
         self._mode_group.idClicked.connect(self._on_mode_changed)
+        self._live_radio.setChecked(True)
 
         layout.addWidget(mode_group)
 
@@ -231,17 +234,20 @@ class SolveModePanel(QGroupBox):
         self._workers_spin = QSpinBox()
         self._workers_spin.setRange(1, os.cpu_count() or 8)
         self._workers_spin.setValue(os.cpu_count() or 8)
-        engine_layout.addRow(self.tr("Workers:"), self._workers_spin)
+        self._workers_label = QLabel(self.tr("Workers:"))
+        engine_layout.addRow(self._workers_label, self._workers_spin)
 
         self._seed_spin = QSpinBox()
         self._seed_spin.setRange(0, 999999)
         self._seed_spin.setValue(1)
-        engine_layout.addRow(self.tr("Random Seed:"), self._seed_spin)
+        self._seed_label = QLabel(self.tr("Random Seed:"))
+        engine_layout.addRow(self._seed_label, self._seed_spin)
 
         self._deterministic_check = QCheckBox()
         self._deterministic_check.setChecked(False)
         self._deterministic_check.stateChanged.connect(self._on_deterministic_changed)
-        engine_layout.addRow(self.tr("Deterministic:"), self._deterministic_check)
+        self._deterministic_label = QLabel(self.tr("Deterministic:"))
+        engine_layout.addRow(self._deterministic_label, self._deterministic_check)
 
         layout.addWidget(self._engine_group)
 
@@ -283,12 +289,24 @@ class SolveModePanel(QGroupBox):
 
         layout.addLayout(action_row)
 
+        # Apply initial visibility for LIVE as the default mode.
+        self._on_mode_changed(self._mode_group.checkedId())
+
     def _on_mode_changed(self, button_id: int) -> None:
         """Handle mode selection change."""
         self._params_stack.setCurrentIndex(button_id)
         self._update_button_texts()
         self._live_autonext_set_button.setEnabled(self._is_running and button_id == 4)
+        self._apply_mode_visibility(button_id)
         self.config_changed.emit()
+
+    def _apply_mode_visibility(self, mode_id: int) -> None:
+        # TEST mode contract: only Seed + TopN are visible; hide worker/determinism knobs.
+        hide_engine_knobs = int(mode_id) == 3
+        self._workers_label.setVisible(not hide_engine_knobs)
+        self._workers_spin.setVisible(not hide_engine_knobs)
+        self._deterministic_label.setVisible(not hide_engine_knobs)
+        self._deterministic_check.setVisible(not hide_engine_knobs)
 
     def _on_deterministic_changed(self, state: int) -> None:
         """Handle deterministic checkbox change."""
