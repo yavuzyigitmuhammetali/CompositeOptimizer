@@ -365,7 +365,17 @@ class MainWindow(QMainWindow):
             was_pending_restart = bool(self._controller_pending_restart)
             self._controller_mode_active = True
             self._controller_pending_restart = False
-            self._controller_run_mode = RunMode.TEST if event_type == "TEST_RUN_STARTED" else RunMode.LIVE
+            if event_type == "TEST_RUN_STARTED":
+                self._controller_run_mode = RunMode.TEST
+            else:
+                mode_raw = payload.get("mode")
+                if isinstance(mode_raw, str) and mode_raw:
+                    try:
+                        self._controller_run_mode = RunMode(mode_raw)
+                    except Exception:
+                        self._controller_run_mode = RunMode.LIVE
+                else:
+                    self._controller_run_mode = RunMode.LIVE
             self._controller_run_start_ms = int(payload.get("start_time_ms") or 0) or None
             self._controller_first_solution_ms = None
             self._controller_seen_signatures = set()
@@ -380,13 +390,19 @@ class MainWindow(QMainWindow):
             note = payload.get("note")
             if isinstance(note, str) and note:
                 self._log(note)
-            if self._controller_run_mode == RunMode.LIVE:
+            if self._controller_run_mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
                 try:
                     if not was_pending_restart:
                         self._results_panel.reset_session()
                     self._results_panel.on_live_run_started(
                         run_id=int(payload.get("run_id") or 0),
                         seed=int(payload.get("seed") or 0),
+                        mode=str(payload.get("mode") or "LIVE"),
+                        next_count=payload.get("next_count") if payload.get("next_count") is not None else None,
+                        ban_count=payload.get("ban_count") if payload.get("ban_count") is not None else None,
+                        effective_auto_next_time_sec=payload.get("auto_next_time_sec"),
+                        effective_auto_next_penalty=payload.get("auto_next_penalty"),
+                        bans_applied=payload.get("bans_applied") if payload.get("bans_applied") is not None else None,
                     )
                 except Exception:
                     pass
@@ -396,7 +412,7 @@ class MainWindow(QMainWindow):
                 except Exception:
                     pass
 
-            if self._controller_run_mode == RunMode.LIVE:
+            if self._controller_run_mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
                 self._phase_label.setText(self.tr("Phase: FINDING_FIRST"))
                 self._live_tick_timer.start()
                 self._status_label.setText(self.tr("Status: LIVE"))
@@ -462,7 +478,7 @@ class MainWindow(QMainWindow):
                     )
             if leaderboard is not None:
                 try:
-                    if self._controller_run_mode == RunMode.LIVE:
+                    if self._controller_run_mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
                         self._results_panel.update_live_leaderboard(
                             run_id=int(payload.get("run_id") or 0),
                             entries=leaderboard,
@@ -584,6 +600,25 @@ class MainWindow(QMainWindow):
                 seed=int(solve_cfg.get("random_seed", 1)),
                 auto_next_time_sec=int(solve_cfg.get("auto_next_time_sec", 0)),
                 auto_next_penalty_threshold=int(solve_cfg.get("auto_next_penalty_threshold", 0)),
+            )
+        elif mode == "live_diversified":
+            self._controller_mode_active = True
+            self._controller_pending_restart = False
+            self._controller_run_mode = RunMode.LIVE_DIVERSIFIED
+            self._controller_run_start_ms = None
+            self._controller_first_solution_ms = None
+            self._controller_seen_signatures = set()
+            self._controller_best_penalty = None
+            self._run_controller.start_live_diversified(
+                base_request=request,
+                top_n=int(solve_cfg.get("top_n", 10)),
+                seed=int(solve_cfg.get("random_seed", 1)),
+                auto_next_time_base_sec=int(solve_cfg.get("auto_next_time_base_sec", solve_cfg.get("auto_next_time_sec", 0))),
+                auto_next_time_step_sec=int(solve_cfg.get("auto_next_time_step_sec", 0)),
+                auto_next_time_max_sec=int(solve_cfg.get("auto_next_time_max_sec", 0)),
+                auto_next_penalty_base=int(solve_cfg.get("auto_next_penalty_base", solve_cfg.get("auto_next_penalty_threshold", 0))),
+                auto_next_penalty_step=int(solve_cfg.get("auto_next_penalty_step", 0)),
+                auto_next_penalty_max=int(solve_cfg.get("auto_next_penalty_max", 0)),
             )
         else:
             self._controller_run_mode = None
@@ -921,7 +956,7 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def _on_next_clicked(self) -> None:
-        if not self._controller_mode_active or self._run_controller.current_mode() != RunMode.LIVE:
+        if not self._controller_mode_active or self._run_controller.current_mode() not in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
             return
         if not self._run_controller.is_running():
             return
@@ -930,17 +965,39 @@ class MainWindow(QMainWindow):
 
     @Slot(int, int)
     def _on_autonext_set_requested(self, auto_next_time_sec: int, auto_next_penalty_threshold: int) -> None:
-        if not self._controller_mode_active or self._run_controller.current_mode() != RunMode.LIVE:
+        if not self._controller_mode_active or self._run_controller.current_mode() not in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
             return
         if not self._run_controller.is_running():
             return
         self._log(
             f"AutoNext updated: time={int(auto_next_time_sec)}s, penalty≤{int(auto_next_penalty_threshold)}"
         )
-        self._run_controller.update_live_autonext(
-            auto_next_time_sec=int(auto_next_time_sec),
-            auto_next_penalty_threshold=int(auto_next_penalty_threshold),
-        )
+        if self._run_controller.current_mode() == RunMode.LIVE_DIVERSIFIED:
+            cfg = self._solve_mode_panel.get_live_diversified_autonext_config()
+            self._run_controller.update_live_diversified_autonext(
+                auto_next_time_base_sec=int(cfg.get("auto_next_time_base_sec", auto_next_time_sec)),
+                auto_next_time_step_sec=int(cfg.get("auto_next_time_step_sec", 0)),
+                auto_next_time_max_sec=int(cfg.get("auto_next_time_max_sec", 0)),
+                auto_next_penalty_base=int(cfg.get("auto_next_penalty_base", auto_next_penalty_threshold)),
+                auto_next_penalty_step=int(cfg.get("auto_next_penalty_step", 0)),
+                auto_next_penalty_max=int(cfg.get("auto_next_penalty_max", 0)),
+            )
+            try:
+                self._results_panel.apply_live_diversified_autonext_settings(
+                    auto_next_time_base_sec=int(cfg.get("auto_next_time_base_sec", auto_next_time_sec)),
+                    auto_next_time_step_sec=int(cfg.get("auto_next_time_step_sec", 0)),
+                    auto_next_time_max_sec=int(cfg.get("auto_next_time_max_sec", 0)),
+                    auto_next_penalty_base=int(cfg.get("auto_next_penalty_base", auto_next_penalty_threshold)),
+                    auto_next_penalty_step=int(cfg.get("auto_next_penalty_step", 0)),
+                    auto_next_penalty_max=int(cfg.get("auto_next_penalty_max", 0)),
+                )
+            except Exception:
+                pass
+        else:
+            self._run_controller.update_live_autonext(
+                auto_next_time_sec=int(auto_next_time_sec),
+                auto_next_penalty_threshold=int(auto_next_penalty_threshold),
+            )
 
     def _cancel_force_stop(self) -> None:
         if self._force_stop_target is not None:

@@ -405,6 +405,7 @@ class SSTProblem:
         enable_objective: bool = True,
         enumerate_all_solutions: bool = False,
         on_solver_created: Optional[Callable[[cp_model.CpSolver], None]] = None,
+        bans: Optional[List[Dict[str, Any]]] = None,
     ) -> SSTSolution:
         if validate_inputs:
             errors = InputValidator.validate_feasibility(
@@ -493,6 +494,9 @@ class SSTProblem:
             self._apply_fixed_grid(model, vars, data, fixed_grid)
         else:
             self._apply_hints(model, vars, hints or {}, data)
+
+        if bans:
+            self._apply_no_good_bans(model, vars, data, bans)
 
         penalty_map: Dict[str, List[Tuple[cp_model.IntVar, int]]] = {}
         notes: Dict[str, str] = {}
@@ -771,6 +775,76 @@ class SSTProblem:
             infeasible_assumptions=infeasible_assumptions,
             stats=stats,
         )
+
+    def _apply_no_good_bans(
+        self,
+        model: cp_model.CpModel,
+        vars: Dict[str, Any],
+        data: Dict[str, Any],
+        bans: List[Dict[str, Any]],
+    ) -> None:
+        """Apply no-good bans that prevent exact repeats of a streamed best solution."""
+        from sst.model.no_good import add_no_good_constraint
+
+        angle = vars.get("angle")
+        active = vars.get("active")
+        if not isinstance(angle, list) or not isinstance(active, list):
+            raise ValueError("Bans require angle/active model variables.")
+
+        R_model = int(data.get("R", len(angle)) or 0)
+        P = int(data.get("P", 0) or 0)
+        if R_model <= 0 or P <= 0:
+            raise ValueError("Invalid model dimensions for bans.")
+        if len(angle) != R_model:
+            raise ValueError(
+                f"Ban row mismatch: angle has {len(angle)} vars, expected {R_model}."
+            )
+        if len(active) != R_model:
+            raise ValueError(
+                f"Ban row mismatch: active has {len(active)} rows, expected {R_model}."
+            )
+
+        for ban_idx, ban in enumerate(bans):
+            if not isinstance(ban, dict):
+                raise ValueError("Each ban must be an object.")
+            raw_active = ban.get("active")
+            raw_angles = ban.get("angle")
+            if not isinstance(raw_active, list) or len(raw_active) != R_model:
+                raise ValueError("Ban.active must be a list of length R_model.")
+            if not isinstance(raw_angles, list) or len(raw_angles) != R_model:
+                raise ValueError("Ban.angle must be a list of length R_model.")
+
+            assignments: List[Tuple[cp_model.IntVar, int]] = []
+            for r in range(R_model):
+                row_active = raw_active[r]
+                if not isinstance(row_active, list) or len(row_active) != P:
+                    raise ValueError("Ban.active rows must match panel count.")
+                any_active = False
+                for p in range(P):
+                    try:
+                        val = int(row_active[p])
+                    except Exception:
+                        raise ValueError("Ban.active values must be ints.") from None
+                    if val not in (0, 1):
+                        raise ValueError("Ban.active values must be 0/1.")
+                    if val == 1:
+                        any_active = True
+                    assignments.append((active[r][p], val))
+
+                if not any_active:
+                    # Entire row dropped across all panels: angle doesn't affect the UI grid.
+                    continue
+
+                angle_val = raw_angles[r]
+                if angle_val is None:
+                    raise ValueError("Ban.angle cannot be null when a row has active plies.")
+                try:
+                    a = int(angle_val)
+                except Exception:
+                    raise ValueError("Ban.angle values must be ints or null.") from None
+                assignments.append((angle[r], a))
+
+            add_no_good_constraint(model, assignments, name_prefix=f"ban_{ban_idx}")
 
     def _build_variables(self, model: cp_model.CpModel, data):
         return build_variables(model, data, self.P, self.T)

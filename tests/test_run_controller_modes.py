@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import pytest
 
 from sst.run_controller import RunController
-from sst.run_modes import LiveNextReason
+from sst.run_modes import LiveNextReason, RunMode
 
 
 class FakeWorker:
@@ -282,3 +282,124 @@ def test_controller_live_autonext_set_penalty_can_trigger_immediately():
     next_evts = _events_of(events, "LIVE_NEXT_TRIGGERED")
     assert next_evts and next_evts[-1]["payload"]["reason"] == LiveNextReason.PENALTY.value
     assert worker.stops and worker.stops[-1] == job_id
+
+
+def test_controller_live_diversified_next_bans_best_and_steps_thresholds():
+    worker = FakeWorker()
+    clock = FakeClock(now=0)
+    events: List[Dict[str, Any]] = []
+    ctrl = RunController(worker=worker, emit=events.append, now_ms=clock.now_ms)
+
+    ctrl.start_live_diversified(
+        base_request={},
+        top_n=3,
+        seed=1,
+        auto_next_time_base_sec=10,
+        auto_next_time_step_sec=5,
+        auto_next_time_max_sec=12,
+        auto_next_penalty_base=0,
+        auto_next_penalty_step=10,
+        auto_next_penalty_max=105,
+    )
+    job_id, req = worker.starts[-1]
+    assert req["solve"]["mode"] == "live_diversified"
+    assert req["solve"].get("bans") == []
+    assert req["solve"]["auto_next_time_effective_sec"] == 10
+    assert req["solve"]["auto_next_penalty_effective"] == 0
+
+    started = _events_of(events, "LIVE_RUN_STARTED")[-1]["payload"]
+    assert started["mode"] == RunMode.LIVE_DIVERSIFIED.value
+    assert started["next_count"] == 0
+    assert started["ban_count"] == 0
+    assert started["bans_applied"] == 0
+    assert started["auto_next_time_sec"] == 10
+    assert started["auto_next_penalty"] == 0
+
+    best_no_good = {"angle": [1], "active": [[1]]}
+    ctrl.on_worker_message(
+        {
+            "type": "SOLUTION",
+            "job_id": job_id,
+            "payload": {
+                **_solution_payload(grid=[["0"]], penalties={"R1": 10}),
+                "no_good": {"angle": [0], "active": [[1]]},
+            },
+        }
+    )
+    clock.advance(1)
+    ctrl.on_worker_message(
+        {
+            "type": "SOLUTION",
+            "job_id": job_id,
+            "payload": {
+                **_solution_payload(grid=[["90"]], penalties={"R1": 5}),
+                "no_good": best_no_good,
+            },
+        }
+    )
+
+    ctrl.next()
+    assert worker.stops and worker.stops[-1] == job_id
+
+    clock.advance(1)
+    ctrl.on_worker_message({"type": "DONE", "job_id": job_id, "payload": {"status": "STOPPED"}})
+
+    _new_job_id, new_req = worker.starts[-1]
+    assert new_req["solve"]["mode"] == "live_diversified"
+    assert new_req["solve"]["bans"] == [best_no_good]
+    assert new_req["solve"]["auto_next_time_effective_sec"] == 12
+    assert new_req["solve"]["auto_next_penalty_effective"] == 10
+
+    started2 = _events_of(events, "LIVE_RUN_STARTED")[-1]["payload"]
+    assert started2["next_count"] == 1
+    assert started2["ban_count"] == 1
+    assert started2["bans_applied"] == 1
+    assert started2["auto_next_time_sec"] == 12
+    assert started2["auto_next_penalty"] == 10
+
+
+def test_controller_live_diversified_next_without_feasible_increments_next_count_no_ban():
+    worker = FakeWorker()
+    clock = FakeClock(now=10_000)
+    events: List[Dict[str, Any]] = []
+    ctrl = RunController(worker=worker, emit=events.append, now_ms=clock.now_ms)
+
+    ctrl.start_live_diversified(
+        base_request={},
+        top_n=3,
+        seed=5,
+        auto_next_time_base_sec=10,
+        auto_next_time_step_sec=5,
+        auto_next_time_max_sec=12,
+        auto_next_penalty_base=100,
+        auto_next_penalty_step=10,
+        auto_next_penalty_max=105,
+    )
+    job_id, _req = worker.starts[-1]
+
+    ctrl.next()
+    assert worker.stops and worker.stops[-1] == job_id
+    assert _events_of(events, "LIVE_NEXT_TRIGGERED")[-1]["payload"]["reason"] == LiveNextReason.NO_FEASIBLE_MANUAL.value
+
+    clock.advance(1)
+    ctrl.on_worker_message({"type": "DONE", "job_id": job_id, "payload": {"status": "STOPPED"}})
+
+    started2 = _events_of(events, "LIVE_RUN_STARTED")[-1]["payload"]
+    assert started2["mode"] == RunMode.LIVE_DIVERSIFIED.value
+    assert started2["next_count"] == 1
+    assert started2["ban_count"] == 0
+    assert started2["bans_applied"] == 0
+    assert started2["auto_next_time_sec"] == 12  # capped at max
+    assert started2["auto_next_penalty"] == 105  # capped at max
+
+
+def test_controller_live_standard_request_has_no_bans():
+    worker = FakeWorker()
+    clock = FakeClock(now=0)
+    events: List[Dict[str, Any]] = []
+    ctrl = RunController(worker=worker, emit=events.append, now_ms=clock.now_ms)
+
+    ctrl.start_live(base_request={}, top_n=3, seed=1, auto_next_time_sec=0, auto_next_penalty_threshold=0)
+    _job_id, req = worker.starts[-1]
+    assert req["solve"]["mode"] == "live"
+    assert "bans" not in req["solve"]

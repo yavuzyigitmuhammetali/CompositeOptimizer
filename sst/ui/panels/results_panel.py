@@ -46,6 +46,11 @@ class RunSnapshot:
     mode: str
     started_at_monotonic: Optional[float] = None
     topn_entries: List[Dict[str, Any]] = field(default_factory=list)
+    next_count: Optional[int] = None
+    ban_count: Optional[int] = None
+    effective_auto_next_time_sec: Optional[int] = None
+    effective_auto_next_penalty: Optional[int] = None
+    bans_applied: Optional[int] = None
 
 
 class ResultsPanel(QWidget):
@@ -97,11 +102,16 @@ class ResultsPanel(QWidget):
         self._history_indicator_label.setStyleSheet("color: #666; font-size: 11px;")
         leaderboard_layout.addWidget(self._history_indicator_label)
 
+        self._session_stats_label = QLabel("")
+        self._session_stats_label.setStyleSheet("color: #333; font-size: 11px;")
+        leaderboard_layout.addWidget(self._session_stats_label)
+
         self._run_selector_label.setVisible(False)
         self._run_selector_combo.setVisible(False)
         self._go_live_button.setVisible(False)
         self._go_live_button.setEnabled(False)
         self._history_indicator_label.setVisible(False)
+        self._session_stats_label.setVisible(False)
 
         # Avoid QComboBox emitting currentIndexChanged during widget construction on some platforms.
         self._run_selector_combo.blockSignals(True)
@@ -289,13 +299,26 @@ class ResultsPanel(QWidget):
         self._go_live_button.setVisible(False)
         self._go_live_button.setEnabled(False)
         self._history_indicator_label.setVisible(False)
+        self._session_stats_label.setVisible(False)
+        self._session_stats_label.setText("")
 
         self._save_run_button.setEnabled(False)
         self._save_session_button.setEnabled(False)
 
         self.clear_leaderboard(hide_group=True)
 
-    def on_live_run_started(self, *, run_id: int, seed: int) -> None:
+    def on_live_run_started(
+        self,
+        *,
+        run_id: int,
+        seed: int,
+        mode: str = "LIVE",
+        next_count: Optional[int] = None,
+        ban_count: Optional[int] = None,
+        effective_auto_next_time_sec: Optional[int] = None,
+        effective_auto_next_penalty: Optional[int] = None,
+        bans_applied: Optional[int] = None,
+    ) -> None:
         """Start a new LIVE run (new seed/run_id) inside the current session."""
         run_id_i = int(run_id)
         seed_i = int(seed)
@@ -314,14 +337,24 @@ class ResultsPanel(QWidget):
             snapshot = RunSnapshot(
                 run_id=run_id_i,
                 seed=seed_i,
-                mode="LIVE",
+                mode=str(mode or "LIVE"),
                 started_at_monotonic=time.monotonic(),
             )
             self._runs[run_id_i] = snapshot
         else:
             snapshot.seed = seed_i
-            snapshot.mode = "LIVE"
+            snapshot.mode = str(mode or snapshot.mode or "LIVE")
             snapshot.started_at_monotonic = snapshot.started_at_monotonic or time.monotonic()
+        if next_count is not None:
+            snapshot.next_count = int(next_count)
+        if ban_count is not None:
+            snapshot.ban_count = int(ban_count)
+        if effective_auto_next_time_sec is not None:
+            snapshot.effective_auto_next_time_sec = int(effective_auto_next_time_sec)
+        if effective_auto_next_penalty is not None:
+            snapshot.effective_auto_next_penalty = int(effective_auto_next_penalty)
+        if bans_applied is not None:
+            snapshot.bans_applied = int(bans_applied)
 
         # Clear only the live view for the new run.
         snapshot.topn_entries = []
@@ -333,6 +366,7 @@ class ResultsPanel(QWidget):
         self._run_selector_combo.setCurrentIndex(0)
         self._run_selector_combo.blockSignals(False)
         self._update_history_indicator()
+        self._update_session_stats()
 
         self.update_leaderboard([])
         self._preview_label.setText(self.tr("No solution to display"))
@@ -411,6 +445,7 @@ class ResultsPanel(QWidget):
             self._open_folder_button.setEnabled(False)
             self.update_leaderboard(entries)
             self._update_history_indicator()
+            self._update_session_stats()
             return
 
         try:
@@ -427,6 +462,7 @@ class ResultsPanel(QWidget):
         self._open_folder_button.setEnabled(False)
         self.update_leaderboard(entries)
         self._update_history_indicator()
+        self._update_session_stats()
 
     def _go_to_live_run(self) -> None:
         self._run_selector_combo.setCurrentIndex(0)
@@ -435,6 +471,74 @@ class ResultsPanel(QWidget):
         viewing_history = self._selected_run_id is not None
         self._history_indicator_label.setVisible(bool(viewing_history))
         self._go_live_button.setEnabled(bool(viewing_history))
+
+    def _update_session_stats(self) -> None:
+        snap = self._selected_run_snapshot()
+        if snap is None:
+            self._session_stats_label.setVisible(False)
+            self._session_stats_label.setText("")
+            return
+        if str(snap.mode).upper() != "LIVE_DIVERSIFIED":
+            self._session_stats_label.setVisible(False)
+            self._session_stats_label.setText("")
+            return
+
+        parts: List[str] = []
+        if snap.next_count is not None:
+            parts.append(f"next_count={int(snap.next_count)}")
+        if snap.ban_count is not None:
+            parts.append(f"ban_count={int(snap.ban_count)}")
+        if snap.bans_applied is not None:
+            parts.append(f"bans_applied={int(snap.bans_applied)}")
+        if snap.effective_auto_next_time_sec is not None:
+            parts.append(f"auto_next_time={int(snap.effective_auto_next_time_sec)}s")
+        if snap.effective_auto_next_penalty is not None:
+            parts.append(f"auto_next_penalty≤{int(snap.effective_auto_next_penalty)}")
+        self._session_stats_label.setText("Diversified: " + ", ".join(parts))
+        self._session_stats_label.setVisible(True)
+
+    def update_live_diversified_effective_thresholds(
+        self, *, effective_time_sec: int, effective_penalty: int
+    ) -> None:
+        if self._live_run_id is None:
+            return
+        snap = self._runs.get(int(self._live_run_id))
+        if snap is None or str(snap.mode).upper() != "LIVE_DIVERSIFIED":
+            return
+        snap.effective_auto_next_time_sec = int(effective_time_sec)
+        snap.effective_auto_next_penalty = int(effective_penalty)
+        self._update_session_stats()
+
+    def apply_live_diversified_autonext_settings(
+        self,
+        *,
+        auto_next_time_base_sec: int,
+        auto_next_time_step_sec: int,
+        auto_next_time_max_sec: int,
+        auto_next_penalty_base: int,
+        auto_next_penalty_step: int,
+        auto_next_penalty_max: int,
+    ) -> None:
+        if self._live_run_id is None:
+            return
+        snap = self._runs.get(int(self._live_run_id))
+        if snap is None or str(snap.mode).upper() != "LIVE_DIVERSIFIED":
+            return
+        next_count = int(snap.next_count or 0)
+
+        eff_time = max(0, int(auto_next_time_base_sec) + next_count * max(0, int(auto_next_time_step_sec)))
+        time_max = int(auto_next_time_max_sec)
+        if time_max > 0:
+            eff_time = min(eff_time, time_max)
+
+        eff_penalty = max(0, int(auto_next_penalty_base) + next_count * max(0, int(auto_next_penalty_step)))
+        penalty_max = int(auto_next_penalty_max)
+        if penalty_max > 0:
+            eff_penalty = min(eff_penalty, penalty_max)
+
+        snap.effective_auto_next_time_sec = int(eff_time)
+        snap.effective_auto_next_penalty = int(eff_penalty)
+        self._update_session_stats()
 
     def clear_leaderboard(self, *, hide_group: bool = True) -> None:
         self._leaderboard_entries = []
@@ -947,6 +1051,11 @@ class ResultsPanel(QWidget):
             "run_id": snapshot.run_id,
             "seed": snapshot.seed,
             "mode": snapshot.mode,
+            "next_count": snapshot.next_count,
+            "ban_count": snapshot.ban_count,
+            "effective_auto_next_time_sec": snapshot.effective_auto_next_time_sec,
+            "effective_auto_next_penalty": snapshot.effective_auto_next_penalty,
+            "bans_applied": snapshot.bans_applied,
             "exported_at_ms": int(time.time() * 1000),
             "topn": [
                 {
@@ -975,6 +1084,11 @@ class ResultsPanel(QWidget):
                 "run_id": snapshot.run_id,
                 "seed": snapshot.seed,
                 "mode": snapshot.mode,
+                "next_count": snapshot.next_count,
+                "ban_count": snapshot.ban_count,
+                "effective_auto_next_time_sec": snapshot.effective_auto_next_time_sec,
+                "effective_auto_next_penalty": snapshot.effective_auto_next_penalty,
+                "bans_applied": snapshot.bans_applied,
                 "entry": entry,
             }
             json_path.write_text(json.dumps(solution_obj, indent=2), encoding="utf-8")
@@ -1030,6 +1144,11 @@ class ResultsPanel(QWidget):
                 "run_id": snap.run_id,
                 "seed": snap.seed,
                 "mode": snap.mode,
+                "next_count": snap.next_count,
+                "ban_count": snap.ban_count,
+                "effective_auto_next_time_sec": snap.effective_auto_next_time_sec,
+                "effective_auto_next_penalty": snap.effective_auto_next_penalty,
+                "bans_applied": snap.bans_applied,
                 "exported_at_ms": int(time.time() * 1000),
                 "topn": [
                     {
@@ -1059,6 +1178,11 @@ class ResultsPanel(QWidget):
                             "run_id": snap.run_id,
                             "seed": snap.seed,
                             "mode": snap.mode,
+                            "next_count": snap.next_count,
+                            "ban_count": snap.ban_count,
+                            "effective_auto_next_time_sec": snap.effective_auto_next_time_sec,
+                            "effective_auto_next_penalty": snap.effective_auto_next_penalty,
+                            "bans_applied": snap.bans_applied,
                             "entry": entry,
                         },
                         indent=2,
@@ -1075,6 +1199,11 @@ class ResultsPanel(QWidget):
                     "run_id": snap.run_id,
                     "seed": snap.seed,
                     "mode": snap.mode,
+                    "next_count": snap.next_count,
+                    "ban_count": snap.ban_count,
+                    "effective_auto_next_time_sec": snap.effective_auto_next_time_sec,
+                    "effective_auto_next_penalty": snap.effective_auto_next_penalty,
+                    "bans_applied": snap.bans_applied,
                     "topn_count": len(entries),
                     "is_live": snap.run_id == int(self._live_run_id),
                 }

@@ -6,6 +6,7 @@ from enum import Enum
 class RunMode(str, Enum):
     TEST = "TEST"
     LIVE = "LIVE"
+    LIVE_DIVERSIFIED = "LIVE_DIVERSIFIED"
 
 
 class LivePhase(str, Enum):
@@ -20,4 +21,3 @@ class LiveNextReason(str, Enum):
     PENALTY = "PENALTY"
     PERFECT_ZERO = "PERFECT_ZERO"
     NO_FEASIBLE_MANUAL = "NO_FEASIBLE_MANUAL"
-

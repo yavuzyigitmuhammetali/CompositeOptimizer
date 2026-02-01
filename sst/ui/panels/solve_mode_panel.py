@@ -79,6 +79,13 @@ class SolveModePanel(QGroupBox):
         self._mode_group.addButton(self._live_radio, 4)
         mode_layout.addWidget(self._live_radio)
 
+        self._live_diversified_radio = QRadioButton(self.tr("LIVE (Diversified)"))
+        self._live_diversified_radio.setToolTip(
+            self.tr("Same as LIVE, but bans exact repeats of prior run best solutions")
+        )
+        self._mode_group.addButton(self._live_diversified_radio, 5)
+        mode_layout.addWidget(self._live_diversified_radio)
+
         self._mode_group.idClicked.connect(self._on_mode_changed)
         self._live_radio.setChecked(True)
 
@@ -223,6 +230,61 @@ class SolveModePanel(QGroupBox):
 
         self._params_stack.addWidget(live_widget)
 
+        # LIVE (Diversified) params
+        div_widget = QWidget()
+        div_layout = QFormLayout(div_widget)
+        div_layout.setContentsMargins(0, 0, 0, 0)
+
+        self._div_topn = QSpinBox()
+        self._div_topn.setRange(1, 100)
+        self._div_topn.setValue(10)
+        div_layout.addRow(self.tr("TopN:"), self._div_topn)
+
+        self._div_auto_next_time_base = QSpinBox()
+        self._div_auto_next_time_base.setRange(0, 3600)
+        self._div_auto_next_time_base.setValue(0)
+        self._div_auto_next_time_base.setSuffix(" s")
+        div_layout.addRow(self.tr("AutoNext Time Base:"), self._div_auto_next_time_base)
+
+        self._div_auto_next_penalty_base = QSpinBox()
+        self._div_auto_next_penalty_base.setRange(0, 1_000_000)
+        self._div_auto_next_penalty_base.setValue(0)
+        div_layout.addRow(self.tr("AutoNext Penalty Base ≤"), self._div_auto_next_penalty_base)
+
+        self._div_auto_next_time_step = QSpinBox()
+        self._div_auto_next_time_step.setRange(0, 3600)
+        self._div_auto_next_time_step.setValue(0)
+        self._div_auto_next_time_step.setSuffix(" s")
+        div_layout.addRow(self.tr("AutoNext Time Step:"), self._div_auto_next_time_step)
+
+        self._div_auto_next_time_max = QSpinBox()
+        self._div_auto_next_time_max.setRange(0, 3600)
+        self._div_auto_next_time_max.setValue(0)
+        self._div_auto_next_time_max.setSuffix(" s")
+        div_layout.addRow(self.tr("AutoNext Time Max:"), self._div_auto_next_time_max)
+
+        self._div_auto_next_penalty_step = QSpinBox()
+        self._div_auto_next_penalty_step.setRange(0, 1_000_000)
+        self._div_auto_next_penalty_step.setValue(0)
+        div_layout.addRow(self.tr("AutoNext Penalty Step:"), self._div_auto_next_penalty_step)
+
+        self._div_auto_next_penalty_max = QSpinBox()
+        self._div_auto_next_penalty_max.setRange(0, 1_000_000)
+        self._div_auto_next_penalty_max.setValue(0)
+        div_layout.addRow(self.tr("AutoNext Penalty Max:"), self._div_auto_next_penalty_max)
+
+        div_set_widget = QWidget()
+        div_set_layout = QHBoxLayout(div_set_widget)
+        div_set_layout.setContentsMargins(0, 0, 0, 0)
+        div_set_layout.addStretch()
+        self._div_autonext_set_button = QPushButton(self.tr("SET"))
+        self._div_autonext_set_button.setEnabled(False)
+        self._div_autonext_set_button.clicked.connect(self._on_autonext_set_clicked)
+        div_set_layout.addWidget(self._div_autonext_set_button)
+        div_layout.addRow("", div_set_widget)
+
+        self._params_stack.addWidget(div_widget)
+
         layout.addWidget(self._params_stack)
 
         # Engine settings (collapsible)
@@ -297,6 +359,7 @@ class SolveModePanel(QGroupBox):
         self._params_stack.setCurrentIndex(button_id)
         self._update_button_texts()
         self._live_autonext_set_button.setEnabled(self._is_running and button_id == 4)
+        self._div_autonext_set_button.setEnabled(self._is_running and button_id == 5)
         self._apply_mode_visibility(button_id)
         self.config_changed.emit()
 
@@ -326,15 +389,22 @@ class SolveModePanel(QGroupBox):
             self.stop_requested.emit()
 
     def _on_next_clicked(self) -> None:
-        if self._is_running and self._mode_group.checkedId() == 4:
+        if self._is_running and self._mode_group.checkedId() in (4, 5):
             self.next_requested.emit()
 
     def _on_autonext_set_clicked(self) -> None:
-        if not self._is_running or self._mode_group.checkedId() != 4:
+        mode_id = self._mode_group.checkedId()
+        if not self._is_running or mode_id not in (4, 5):
             return
+        if mode_id == 4:
+            time_base = int(self._live_auto_next_time.value())
+            penalty_base = int(self._live_auto_next_penalty.value())
+        else:
+            time_base = int(self._div_auto_next_time_base.value())
+            penalty_base = int(self._div_auto_next_penalty_base.value())
         self.autonext_set_requested.emit(
-            int(self._live_auto_next_time.value()),
-            int(self._live_auto_next_penalty.value()),
+            time_base,
+            penalty_base,
         )
 
     def set_running(self, running: bool) -> None:
@@ -342,8 +412,10 @@ class SolveModePanel(QGroupBox):
         self._is_running = running
         self._start_button.setEnabled(not running)
         self._stop_button.setEnabled(running)
-        self._next_button.setEnabled(running and self._mode_group.checkedId() == 4)
-        self._live_autonext_set_button.setEnabled(running and self._mode_group.checkedId() == 4)
+        mode_id = self._mode_group.checkedId()
+        self._next_button.setEnabled(running and mode_id in (4, 5))
+        self._live_autonext_set_button.setEnabled(running and mode_id == 4)
+        self._div_autonext_set_button.setEnabled(running and mode_id == 5)
         if running:
             self._start_button.setText(self.tr("SOLVING..."))
         else:
@@ -355,6 +427,8 @@ class SolveModePanel(QGroupBox):
             self._start_button.setText(self.tr("START TEST"))
         elif mode_id == 4:
             self._start_button.setText(self.tr("START LIVE"))
+        elif mode_id == 5:
+            self._start_button.setText(self.tr("START LIVE (DIVERSIFIED)"))
         else:
             self._start_button.setText(self.tr("START"))
 
@@ -397,13 +471,42 @@ class SolveModePanel(QGroupBox):
         elif mode_id == 3:  # TEST
             config["mode"] = "test"
             config["top_n"] = self._test_topn.value()
-        else:  # LIVE
+        elif mode_id == 4:  # LIVE (Standard)
+            config["mode"] = "live"
+            config["top_n"] = self._live_topn.value()
+            config["auto_next_time_sec"] = self._live_auto_next_time.value()
+            config["auto_next_penalty_threshold"] = self._live_auto_next_penalty.value()
+            config["auto_next_time_base_sec"] = self._live_auto_next_time.value()
+            config["auto_next_penalty_base"] = self._live_auto_next_penalty.value()
+        elif mode_id == 5:  # LIVE (Diversified)
+            config["mode"] = "live_diversified"
+            config["top_n"] = self._div_topn.value()
+            config["auto_next_time_base_sec"] = self._div_auto_next_time_base.value()
+            config["auto_next_time_step_sec"] = self._div_auto_next_time_step.value()
+            config["auto_next_time_max_sec"] = self._div_auto_next_time_max.value()
+            config["auto_next_penalty_base"] = self._div_auto_next_penalty_base.value()
+            config["auto_next_penalty_step"] = self._div_auto_next_penalty_step.value()
+            config["auto_next_penalty_max"] = self._div_auto_next_penalty_max.value()
+            # Backwards-compatible base keys (treated as base).
+            config["auto_next_time_sec"] = self._div_auto_next_time_base.value()
+            config["auto_next_penalty_threshold"] = self._div_auto_next_penalty_base.value()
+        else:  # Fallback to live
             config["mode"] = "live"
             config["top_n"] = self._live_topn.value()
             config["auto_next_time_sec"] = self._live_auto_next_time.value()
             config["auto_next_penalty_threshold"] = self._live_auto_next_penalty.value()
 
         return config
+
+    def get_live_diversified_autonext_config(self) -> Dict[str, int]:
+        return {
+            "auto_next_time_base_sec": int(self._div_auto_next_time_base.value()),
+            "auto_next_time_step_sec": int(self._div_auto_next_time_step.value()),
+            "auto_next_time_max_sec": int(self._div_auto_next_time_max.value()),
+            "auto_next_penalty_base": int(self._div_auto_next_penalty_base.value()),
+            "auto_next_penalty_step": int(self._div_auto_next_penalty_step.value()),
+            "auto_next_penalty_max": int(self._div_auto_next_penalty_max.value()),
+        }
 
     def set_seed(self, seed: int) -> None:
         self._seed_spin.setValue(int(seed))

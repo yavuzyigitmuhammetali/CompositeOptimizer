@@ -58,6 +58,7 @@ def _send_solution(job_id: str, rank: int, sol: Dict[str, Any]) -> None:
         "payload": {
             "summary": summary,
             "grid": sol.get("grid"),
+            "no_good": sol.get("no_good"),
             "rule_report": sol.get("rule_report"),
             "metrics": sol.get("metrics"),
             "artifacts": sol.get("artifacts", {}),
@@ -266,6 +267,7 @@ class _StreamingCallback(cp_model.CpSolverSolutionCallback):
             self._best_obj = obj
 
         grid = self._extract_grid()
+        no_good = self._extract_no_good()
         self._solution_idx += 1
 
         found_elapsed_ms = int((time.monotonic() - self._run_start_monotonic) * 1000)
@@ -281,6 +283,7 @@ class _StreamingCallback(cp_model.CpSolverSolutionCallback):
                 "status": "FEASIBLE",
                 "objective_value": obj,
                 "grid": grid,
+                "no_good": no_good,
                 "rule_report": rule_report,
                 "metrics": {},
                 "seed": self._seed,
@@ -308,6 +311,35 @@ class _StreamingCallback(cp_model.CpSolverSolutionCallback):
                     row.append(angle_str)
             grid.append(row)
         return grid
+
+    def _extract_no_good(self) -> Dict[str, Any]:
+        """Return a minimal assignment for banning exact UI-grid repeats.
+
+        Representation is in model-row space (R_model):
+          - angle[r] is an int index when any panel is active on that row, else None
+          - active[r][p] are 0/1 ints for each panel
+        """
+        angle = self._vars["angle"]
+        active = self._vars["active"]
+        R_model = int(self._data.get("R", len(angle)) or 0)
+        P = int(self._data.get("P", 0) or 0)
+        angles: List[Optional[int]] = []
+        active_rows: List[List[int]] = []
+
+        for r in range(R_model):
+            row: List[int] = []
+            any_active = False
+            for p in range(P):
+                val = int(self.Value(active[r][p]))
+                row.append(val)
+                if val == 1:
+                    any_active = True
+            active_rows.append(row)
+            if any_active:
+                angles.append(int(self.Value(angle[r])))
+            else:
+                angles.append(None)
+        return {"angle": angles, "active": active_rows}
 
 
 class _JobRunner:
@@ -345,7 +377,7 @@ class _JobRunner:
         mode = str((solve_cfg.get("mode") or "")).strip().lower()
 
         try:
-            if mode in {"test", "live"}:
+            if mode in {"test", "live", "live_diversified"}:
                 # OR-Tools CP-SAT enumerate_all_solutions requires num_search_workers=1.
                 if mode == "test" and isinstance(solve_cfg, dict):
                     requested_workers = solve_cfg.get("num_search_workers")
@@ -355,11 +387,15 @@ class _JobRunner:
                         solve_cfg["num_search_workers"] = 1
                 problem = _build_problem_for_streaming(self.request)
                 seed = int(problem.random_seed)
-                report_improvements_only = mode == "live"
-                enable_objective = mode == "live"
+                report_improvements_only = mode in {"live", "live_diversified"}
+                enable_objective = mode in {"live", "live_diversified"}
                 enumerate_all = mode == "test"
                 perf_start = time.perf_counter()
                 callback_holder: Dict[str, _StreamingCallback] = {}
+                bans = solve_cfg.get("bans") if isinstance(solve_cfg, dict) else None
+                bans_list = bans if isinstance(bans, list) else None
+                if mode != "live_diversified":
+                    bans_list = None
 
                 def callback_factory(vars, data, objective_terms, stage_name, **kwargs):
                     callback = _StreamingCallback(
@@ -387,6 +423,7 @@ class _JobRunner:
                     enable_objective=enable_objective,
                     enumerate_all_solutions=enumerate_all,
                     on_solver_created=self._set_solver,
+                    bans=bans_list,
                 )
                 elapsed = time.monotonic() - start_time
                 final_status = "STOPPED" if self.stop_event.is_set() else sol.status
