@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import random
 import subprocess
@@ -403,67 +404,214 @@ def _has_hard_rule(rules: List[object], rule_type: object) -> bool:
     return False
 
 
-def _append_angle(seq: List[str], choices: List[str]) -> None:
-    last = seq[-1] if seq else None
-    for choice in choices:
-        if choice != last:
-            seq.append(choice)
-            return
-    seq.append(choices[0])
+def _pct_to_fraction(value: Optional[float]) -> Optional[float]:
+    if value is None:
+        return None
+    if value > 1.0:
+        return value / 100.0
+    return float(value)
 
 
-def _append_pair(seq: List[str], first: str, second: str) -> None:
-    if seq and seq[-1] == first:
-        seq.append(second)
-        seq.append(first)
-        return
-    seq.append(first)
-    seq.append(second)
+def _normalize_angle_key(value: object) -> Optional[str]:
+    if isinstance(value, (int, float)):
+        if value == 0:
+            return "0"
+        if value == 90:
+            return "90"
+        if value == 45:
+            return "+45"
+        if value == -45:
+            return "-45"
+    text = str(value).strip().upper()
+    if text in ("0", "90", "+45", "-45"):
+        return text
+    if text == "45":
+        return "+45"
+    return None
 
 
-def _fill_segment(seg_len: int, seq: List[str]) -> None:
-    if seg_len <= 0:
-        return
-    block = ["0", "90", "+45", "-45"]
-    while seg_len >= 4:
-        if seq and seq[-1] == block[0]:
-            rotated = block[1:] + block[:1]
-            seq.extend(rotated)
-        else:
-            seq.extend(block)
-        seg_len -= 4
-    if seg_len == 1:
-        _append_angle(seq, ["0", "90"])
-    elif seg_len == 2:
-        _append_pair(seq, "+45", "-45")
-    elif seg_len == 3:
-        _append_angle(seq, ["0", "90"])
-        _append_pair(seq, "+45", "-45")
-
-
-def _build_angle_sequence(length: int, checkpoints: List[int]) -> List[str]:
-    if length <= 0:
-        return []
-    checkpoints = sorted({c for c in checkpoints if c > 0 and c <= length})
-    if not checkpoints or checkpoints[-1] != length:
-        checkpoints.append(length)
-    seq: List[str] = []
-    prev = 0
-    for checkpoint in checkpoints:
-        seg_len = checkpoint - prev
-        if seg_len <= 0:
+def _orientation_bounds_for_panel(
+    T: int, rules: List[object], *, symmetry_hard: bool
+) -> Dict[str, Tuple[int, int]]:
+    min_pct = None
+    max_pct = None
+    special_max: Dict[str, float] = {}
+    for rule in rules:
+        if not isinstance(rule, OrientationPercentageRule):
             continue
-        if not seq:
-            if seg_len < 2:
-                raise ValueError("Segment too small for external plies.")
-            _append_pair(seq, "+45", "-45")
-            seg_len -= 2
-        _fill_segment(seg_len, seq)
-        prev = checkpoint
-    if len(seq) > 1 and seq[-1] == seq[-2]:
-        # Avoid mid-plane run amplification under symmetry.
-        seq[-1] = "90" if seq[-1] != "90" else "0"
-    return seq[:length]
+        if not rule.config.enabled or rule.config.mode.upper() != "HARD":
+            continue
+        params = rule.config.params or {}
+        min_pct = _pct_to_fraction(params.get("min_pct"))
+        max_pct = _pct_to_fraction(params.get("max_pct"))
+        special_raw = params.get("special_max_pct", {}) or {}
+        for key, value in special_raw.items():
+            angle_key = _normalize_angle_key(key)
+            if angle_key is None:
+                continue
+            special_max[angle_key] = _pct_to_fraction(value)
+        break
+
+    bounds: Dict[str, Tuple[int, int]] = {}
+    for angle in ("0", "90", "+45", "-45"):
+        min_count = int(math.ceil(min_pct * T)) if min_pct is not None else 0
+        max_pct_angle = special_max.get(angle, max_pct)
+        max_count = int(math.floor(max_pct_angle * T)) if max_pct_angle is not None else T
+        if symmetry_hard:
+            if min_count % 2 != 0:
+                min_count += 1
+            if max_count % 2 != 0:
+                max_count -= 1
+        if max_count < min_count:
+            raise ValueError("Orientation percentage bounds infeasible.")
+        bounds[angle] = (min_count // 2, max_count // 2)
+    return bounds
+
+
+def _solve_checkpoint_counts(
+    checkpoints: List[int],
+    bounds_by_checkpoint: Dict[int, Dict[str, Tuple[int, int]]],
+) -> Optional[List[Tuple[int, int, int, int]]]:
+    memo = set()
+
+    def dfs(
+        idx: int,
+        prev0: int,
+        prev90: int,
+        prevpm: int,
+        prev_single: Optional[str],
+    ) -> Optional[List[Tuple[int, int, int, int]]]:
+        key = (idx, prev0, prev90, prevpm, prev_single)
+        if key in memo:
+            return None
+        if idx >= len(checkpoints):
+            return []
+        k = checkpoints[idx]
+        prev_k = checkpoints[idx - 1] if idx > 0 else 0
+        bounds = bounds_by_checkpoint[k]
+        min0 = max(prev0, bounds["0"][0])
+        max0 = bounds["0"][1]
+        min90 = max(prev90, bounds["90"][0])
+        max90 = bounds["90"][1]
+        minpm = max(prevpm, bounds["+45"][0], bounds["-45"][0])
+        maxpm = min(bounds["+45"][1], bounds["-45"][1])
+        if idx == 0:
+            minpm = max(minpm, 1)
+        if max0 < min0 or max90 < min90 or maxpm < minpm:
+            memo.add(key)
+            return None
+        seg_len = k - prev_k
+        for pm in range(maxpm, minpm - 1, -1):
+            for c0 in range(max0, min0 - 1, -1):
+                c90 = k - c0 - 2 * pm
+                if c90 < min90 or c90 > max90:
+                    continue
+                d0 = c0 - prev0
+                d90 = c90 - prev90
+                dpm = pm - prevpm
+                if d0 < 0 or d90 < 0 or dpm < 0:
+                    continue
+                if d0 + d90 + 2 * dpm != seg_len:
+                    continue
+                next_single = None
+                if seg_len == 1:
+                    if dpm != 0:
+                        continue
+                    if d0 == 1 and d90 == 0:
+                        next_single = "0"
+                    elif d90 == 1 and d0 == 0:
+                        next_single = "90"
+                    else:
+                        continue
+                    if prev_single is not None and next_single == prev_single:
+                        continue
+                res = dfs(idx + 1, c0, c90, pm, next_single)
+                if res is not None:
+                    return [(k, c0, c90, pm)] + res
+        memo.add(key)
+        return None
+
+    return dfs(0, 0, 0, 0, None)
+
+
+def _max_run(seq: List[str]) -> int:
+    if not seq:
+        return 0
+    run = 1
+    max_run = 1
+    for idx in range(1, len(seq)):
+        if seq[idx] == seq[idx - 1]:
+            run += 1
+        else:
+            run = 1
+        if run > max_run:
+            max_run = run
+    return max_run
+
+
+def _build_segment(
+    counts: Dict[str, int],
+    last_symbol: Optional[str],
+    last_run: int,
+    *,
+    force_pair: bool,
+) -> Optional[Tuple[List[str], Optional[str], int]]:
+    segment: List[str] = []
+
+    def append(sym: str) -> None:
+        nonlocal last_symbol, last_run
+        if sym == last_symbol:
+            last_run += 1
+        else:
+            last_symbol = sym
+            last_run = 1
+        segment.append(sym)
+        counts[sym] -= 1
+
+    if force_pair:
+        if counts.get("+45", 0) <= 0 or counts.get("-45", 0) <= 0:
+            return None
+        if last_symbol == "+45":
+            first, second = "-45", "+45"
+        elif last_symbol == "-45":
+            first, second = "+45", "-45"
+        else:
+            first, second = "+45", "-45"
+        append(first)
+        append(second)
+
+    remaining = sum(counts.values())
+    order = ["+45", "-45", "0", "90"]
+    while remaining > 0:
+        candidates = []
+        for sym in order:
+            if counts.get(sym, 0) <= 0:
+                continue
+            if sym == last_symbol and last_run >= 3:
+                continue
+            candidates.append(sym)
+        if not candidates:
+            candidates = [sym for sym in order if counts.get(sym, 0) > 0]
+        candidates.sort(key=lambda s: (-counts[s], order.index(s)))
+        append(candidates[0])
+        remaining -= 1
+    return segment, last_symbol, last_run
+
+
+def _fix_trailing_run_within_segment(
+    seq: List[str],
+    segment_start: int,
+) -> List[str]:
+    if len(seq) < 2 or seq[-1] != seq[-2]:
+        return seq
+    for i in range(max(segment_start, 2), len(seq) - 1):
+        if seq[i] == seq[-1]:
+            continue
+        seq[i], seq[-1] = seq[-1], seq[i]
+        if seq[-1] != seq[-2] and _max_run(seq) <= 3:
+            return seq
+        seq[i], seq[-1] = seq[-1], seq[i]
+    return seq
 
 
 def _generate_feasible_targets(
@@ -481,10 +629,59 @@ def _generate_feasible_targets(
     if R_full % 2 != 0:
         return None, None
     R_model = R_full // 2
-    checkpoints = [t // 2 for t in T if t > 0]
-    sequence = _build_angle_sequence(R_model, checkpoints)
-    if len(sequence) < R_model:
+    checkpoints = sorted({t // 2 for t in T if t > 0})
+    bounds_by_checkpoint: Dict[int, Dict[str, Tuple[int, int]]] = {}
+    try:
+        for t in T:
+            k = t // 2
+            bounds_by_checkpoint[k] = _orientation_bounds_for_panel(
+                t, rules, symmetry_hard=True
+            )
+    except ValueError:
         return None, None
+
+    counts_by_checkpoint = _solve_checkpoint_counts(
+        checkpoints, bounds_by_checkpoint
+    )
+    if counts_by_checkpoint is None:
+        return None, None
+
+    sequence: List[str] = []
+    last_symbol: Optional[str] = None
+    last_run = 0
+    prev_k = 0
+    prev0 = 0
+    prev90 = 0
+    prevpm = 0
+    segment_start = 0
+    for idx, (k, c0, c90, cpm) in enumerate(counts_by_checkpoint):
+        seg_len = k - prev_k
+        d0 = c0 - prev0
+        d90 = c90 - prev90
+        dpm = cpm - prevpm
+        if d0 < 0 or d90 < 0 or dpm < 0:
+            return None, None
+        if d0 + d90 + 2 * dpm != seg_len:
+            return None, None
+        counts = {"0": d0, "90": d90, "+45": dpm, "-45": dpm}
+        force_pair = idx == 0
+        built = _build_segment(
+            counts, last_symbol, last_run, force_pair=force_pair
+        )
+        if built is None:
+            return None, None
+        segment, last_symbol, last_run = built
+        sequence.extend(segment)
+        prev_k = k
+        prev0 = c0
+        prev90 = c90
+        prevpm = cpm
+        segment_start = len(sequence) - len(segment)
+
+    if len(sequence) != R_model:
+        return None, None
+    sequence = _fix_trailing_run_within_segment(sequence, segment_start)
+
     P = len(T)
     k_values = [t // 2 for t in T]
     row_map = [r if r < R_model else R_full - 1 - r for r in range(R_full)]
