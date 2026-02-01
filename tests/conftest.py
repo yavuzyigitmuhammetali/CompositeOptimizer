@@ -3,11 +3,44 @@ from __future__ import annotations
 import gc
 import os
 import random
+from pathlib import Path
 
 import pytest
 
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+
+def _qt_import_error():
+    try:
+        from PySide6.QtWidgets import QApplication  # noqa: F401
+    except Exception as exc:
+        return exc
+    return None
+
+
+_QT_IMPORT_ERROR = _qt_import_error()
+
+
+def _item_uses_qt(item: pytest.Item) -> bool:
+    path = Path(str(getattr(item, "fspath", "")))
+    if not path.is_file():
+        return False
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+    except Exception:
+        return False
+    return "PySide6" in text
+
+
+def pytest_collection_modifyitems(config, items):
+    if _QT_IMPORT_ERROR is None:
+        return
+    reason = f"PySide6 unavailable ({_QT_IMPORT_ERROR})"
+    skip_marker = pytest.mark.skip(reason=reason)
+    for item in items:
+        if _item_uses_qt(item):
+            item.add_marker(skip_marker)
 
 
 def pytest_runtest_setup(item):
