@@ -97,8 +97,7 @@ python -m sst.ui_main
 ```
 
 Requirements:
-- PySide6: `pip install PySide6`
-- All other dependencies from `requirements.txt`
+- Dependencies from `requirements.txt` (includes PySide6)
 
 ### UI Features
 
