@@ -12,6 +12,7 @@ from sst.model.types import (
 from sst.rules.balance import BalanceRule
 from sst.rules.dropoff_pairing import DropOffPairingRule
 from sst.rules.external_plies import ExternalPliesRule
+from sst.rules.no_near_midplane_drop import NoNearMidplaneDropRule, protected_full_rows
 from sst.rules.no_surface_drop import NoSurfaceDropRule
 from sst.rules.base import _normalize_angle_value, _pct_to_fraction
 from sst.rules.orientation_percentage import OrientationPercentageRule
@@ -430,6 +431,29 @@ class InputValidator:
                 if t < n_surface:
                     errors.append(
                         f"Panel {p} thickness {t} below NoSurfaceDrop requirement {n_surface}."
+                    )
+
+        for rule in rules:
+            if not isinstance(rule, NoNearMidplaneDropRule):
+                continue
+            if not rule.config.enabled:
+                continue
+            if rule.config.mode.upper() != "HARD":
+                continue
+            raw_n = rule.config.params.get("n_core", rule.config.params.get("N", 1))
+            try:
+                n_core = int(raw_n)
+            except (TypeError, ValueError):
+                errors.append("NoNearMidplaneDrop n_core must be an integer.")
+                continue
+            if n_core <= 0 or R_full <= 0:
+                continue
+            protected_count = len(protected_full_rows(R_full=R_full, n_core=n_core))
+            for p, t in enumerate(T_list):
+                if t < protected_count:
+                    errors.append(
+                        "NoNearMidplaneDrop requires panel thickness >= protected core rows; "
+                        f"panel {p} has T={t}, required={protected_count} for n_core={n_core} (R_full={R_full})."
                     )
 
         drop_pairing_rules = [

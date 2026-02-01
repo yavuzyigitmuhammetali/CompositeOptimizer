@@ -21,6 +21,7 @@ from .general_disorientation import GeneralDisorientationRule
 from .interlaminar import InterlaminarShearRule
 from .lateral_bending import LateralBendingRule
 from .max_grouping import MaxGroupingRule
+from .no_near_midplane_drop import NoNearMidplaneDropRule
 from .no_surface_drop import NoSurfaceDropRule
 from .orientation_percentage import OrientationPercentageRule
 from .regular_distribution import RegularDistributionRule
@@ -49,6 +50,7 @@ __all__ = [
     "InterlaminarShearRule",
     "LateralBendingRule",
     "MaxGroupingRule",
+    "NoNearMidplaneDropRule",
     "NoSurfaceDropRule",
     "OrientationPercentageRule",
     "RegularDistributionRule",

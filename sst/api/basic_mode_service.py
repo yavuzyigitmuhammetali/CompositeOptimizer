@@ -20,6 +20,7 @@ from sst.rules import (
     InterlaminarShearRule,
     LateralBendingRule,
     MaxGroupingRule,
+    NoNearMidplaneDropRule,
     NoSurfaceDropRule,
     OrientationPercentageRule,
     RegularDistributionRule,
@@ -75,6 +76,7 @@ _RULES_REGISTRY = {
         InterlaminarShearRule,
         LateralBendingRule,
         MaxGroupingRule,
+        NoNearMidplaneDropRule,
         NoSurfaceDropRule,
         OrientationPercentageRule,
         RegularDistributionRule,
@@ -1106,6 +1108,62 @@ def _validate_no_surface_drop(
                 )
 
 
+def _validate_no_near_midplane_drop(
+    panels: Sequence[Dict[str, Any]],
+    rules: Sequence[Rule],
+    errors: List[ValidationIssue],
+) -> None:
+    for rule in rules:
+        if not isinstance(rule, NoNearMidplaneDropRule):
+            continue
+        if not rule.config.enabled:
+            continue
+        if rule.config.mode.upper() != "HARD":
+            continue
+        raw_n = rule.config.params.get("n_core", rule.config.params.get("N", 1))
+        try:
+            n_core = int(raw_n)
+        except (TypeError, ValueError):
+            errors.append(
+                ValidationIssue(
+                    code="RULE_PARAMS_INVALID",
+                    message="n_core must be an integer.",
+                    rule_name=rule.name,
+                )
+            )
+            continue
+        if n_core <= 0:
+            continue
+
+        R_full = max((int(p.get("thickness", 0) or 0) for p in panels), default=0)
+        if R_full <= 0:
+            continue
+        protected_count = 0
+        for r_full in range(R_full):
+            dist2 = abs(2 * r_full - (R_full - 1))
+            if dist2 < 2 * n_core:
+                protected_count += 1
+
+        for idx, panel in enumerate(panels):
+            thickness = int(panel.get("thickness", 0) or 0)
+            if thickness < protected_count:
+                errors.append(
+                    ValidationIssue(
+                        code="CORE_NO_DROP_MIN_THICKNESS_VIOLATION",
+                        message="Panel thickness is below the required minimum for NoNearMidplaneDrop.",
+                        field_path=f"panels[{idx}]",
+                        details={
+                            "panel_index": idx,
+                            "thickness": thickness,
+                            "required_protected_rows": protected_count,
+                            "n_core": n_core,
+                            "R_full": R_full,
+                        },
+                        rule_name=rule.name,
+                    )
+                )
+
+
 def _validate_orientation_percentages(
     panels: Sequence[Dict[str, Any]],
     rules: Sequence[Rule],
@@ -1383,6 +1441,7 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
         _validate_balance(panels, errors)
     _validate_surface_plies(panels, rules, errors)
     _validate_no_surface_drop(panels, rules, errors)
+    _validate_no_near_midplane_drop(panels, rules, errors)
     _validate_orientation_percentages(panels, rules, errors, warnings)
 
     targets = _panel_targets(panels)

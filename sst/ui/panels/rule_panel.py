@@ -134,6 +134,37 @@ RULE_DEFINITIONS = [
         ],
     },
     {
+        "name": "NoNearMidplaneDrop",
+        "description": "Prefer or enforce no drops in the N rows closest to the symmetry line",
+        "supports_soft": True,
+        "supports_hard": True,
+        "default_mode": "HARD",
+        "default_weight": 5,
+        "default_enabled": False,
+        "params": [
+            {
+                "name": "n_core",
+                "label": "Core Rows (near mid-plane)",
+                "type": "int",
+                "default": 1,
+                "min": 0,
+                "max": 20,
+                "tooltip": "Protect N rows closest to the mid-plane from DROP (per-side; odd laminates include the mid-plane row).",
+            },
+            {
+                "name": "profile",
+                "label": "Profile",
+                "type": "choice",
+                "default": "linear",
+                "options": [
+                    {"label": "Linear", "value": "linear"},
+                    {"label": "Flat", "value": "flat"},
+                ],
+                "tooltip": "Linear penalizes rows closer to the mid-plane more strongly.",
+            },
+        ],
+    },
+    {
         "name": "MaxGrouping",
         "description": "Limit consecutive same-angle plies",
         "supports_soft": False,

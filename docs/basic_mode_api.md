@@ -52,7 +52,7 @@ Rules are configured as:
 { "name": "Symmetry", "enabled": true, "mode": "HARD", "weight": 1, "params": {} }
 ```
 
-Supported rule names correspond to the existing rule classes (e.g., `Symmetry`, `Balance`, `MaxGrouping`, `ExternalPlies`, `NoSurfaceDrop`, `GeneralDisorientation`, `InterlaminarShear`, `RegularDistribution`, `DropOffUniform`, `DropOffPackage`, `DropOffSymmetry`, `DropOffPairing`, `SameAngleAdjacency`, `Coupling`, `BucklingPlacement`, `LateralBending`, `OrientationPercentage`).
+Supported rule names correspond to the existing rule classes (e.g., `Symmetry`, `Balance`, `MaxGrouping`, `ExternalPlies`, `NoSurfaceDrop`, `NoNearMidplaneDrop`, `GeneralDisorientation`, `InterlaminarShear`, `RegularDistribution`, `DropOffUniform`, `DropOffPackage`, `DropOffSymmetry`, `DropOffPairing`, `SameAngleAdjacency`, `Coupling`, `BucklingPlacement`, `LateralBending`, `OrientationPercentage`).
 
 Key rule params used in Basic Mode:
 
@@ -68,6 +68,10 @@ Key rule params used in Basic Mode:
 - `NoSurfaceDrop` (drop-only surface rule):
   - `n_surface` (default `1`)
   - `profile` (`"linear"` default or `"flat"`)
+- `NoNearMidplaneDrop` (drop-only core rule):
+  - `n_core` (default `1`): number of rows closest to the symmetry line protected from DROP
+  - `profile` (`"linear"` default or `"flat"`)
+  - Example: `R_full=6`, `n_core=2` protects full rows `{1,2,3,4}`.
 - `OrientationPercentage` (ply orientation ratios):
   - `min_pct` (default `0.08`)
   - `max_pct` (default `0.67`)

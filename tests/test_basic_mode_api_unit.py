@@ -122,3 +122,22 @@ def test_basic_mode_surface_plies_infeasible_thickness():
     response = solve_basic_mode(request)
     assert response.status == "INVALID_INPUT"
     assert "SURFACE_PLIES_INFEASIBLE" in _error_codes(response)
+
+
+def test_basic_mode_no_near_midplane_drop_infeasible_thickness():
+    request = _base_request()
+    request["panels"] = [
+        {"name": "P1", "count0": 6, "count90": 0, "count45": 0, "countm45": 0},
+        {"name": "P2", "count0": 3, "count90": 0, "count45": 0, "countm45": 0},
+    ]
+    request["rules"] = [{"name": "NoNearMidplaneDrop", "mode": "HARD", "params": {"n_core": 2}}]
+    response = solve_basic_mode(request)
+    assert response.status == "INVALID_INPUT"
+    assert "CORE_NO_DROP_MIN_THICKNESS_VIOLATION" in _error_codes(response)
+    data = response.to_dict()
+    issue = next(err for err in data.get("errors", []) if err.get("code") == "CORE_NO_DROP_MIN_THICKNESS_VIOLATION")
+    assert issue.get("rule_name") == "NoNearMidplaneDrop"
+    details = issue.get("details", {})
+    assert details.get("n_core") == 2
+    assert details.get("required_protected_rows") == 4  # R_full=6, n_core=2 => 4 core rows
+    assert details.get("thickness") == 3
