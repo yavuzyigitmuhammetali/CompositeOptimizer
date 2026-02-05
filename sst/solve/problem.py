@@ -39,6 +39,40 @@ def _angle_to_str(index: int) -> str:
     return ANGLE_STRINGS[index]
 
 
+class _CountingCpModel(cp_model.CpModel):
+    """CpModel wrapper that counts declared variables without Proto() introspection.
+
+    OR-Tools 9.15+ exposes safer APIs, but calling CpModel.Proto() / IntVar.Proto()
+    has been observed to crash on some macOS/arm64 setups. We count variables at
+    creation time to keep stats collection safe across versions.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._vars_bool = 0
+        self._vars_int = 0
+
+    def NewBoolVar(self, name: str):  # noqa: N802 (OR-Tools API uses camelCase)
+        self._vars_bool += 1
+        return super().new_bool_var(name)
+
+    def NewIntVar(self, lb, ub, name: str):  # noqa: N802
+        self._vars_int += 1
+        return super().new_int_var(lb, ub, name)
+
+    # Newer OR-Tools exposes snake_case method aliases; keep counters working.
+    new_bool_var = NewBoolVar
+    new_int_var = NewIntVar
+
+    def stats_dict(self) -> Dict[str, int]:
+        total = self._vars_bool + self._vars_int
+        return {
+            "vars_total": int(total),
+            "vars_bool": int(self._vars_bool),
+            "vars_int": int(self._vars_int),
+        }
+
+
 class SSTProblem:
     def __init__(
         self,
@@ -183,13 +217,13 @@ class SSTProblem:
         }
 
     def _collect_model_stats(self, model: cp_model.CpModel) -> Dict[str, int]:
-        vars_proto = model.Proto().variables
-        bool_count = 0
-        for var in vars_proto:
-            if len(var.domain) == 2 and var.domain[0] == 0 and var.domain[1] == 1:
-                bool_count += 1
-        total = len(vars_proto)
-        return {"vars_total": total, "vars_bool": bool_count, "vars_int": total - bool_count}
+        stats_fn = getattr(model, "stats_dict", None)
+        if callable(stats_fn):
+            try:
+                return dict(stats_fn())
+            except Exception:
+                return {}
+        return {}
 
     def solve_staged(
         self,
@@ -453,7 +487,11 @@ class SSTProblem:
                 continue
             rules_to_apply.append(rule)
 
-        model = cp_model.CpModel()
+        model: cp_model.CpModel
+        if collect_stats:
+            model = _CountingCpModel()
+        else:
+            model = cp_model.CpModel()
         data = {
             "T": self.T,
             "P": self.P,
@@ -651,9 +689,12 @@ class SSTProblem:
                 penalty_map=penalty_map,
                 has_objective=has_objective_in_model,
             )
-            status = solver.SolveWithSolutionCallback(model, callback)
+            if enumerate_all_solutions:
+                status = solver.SearchForAllSolutions(model, callback)
+            else:
+                status = solver.solve(model, callback)
         else:
-            status = solver.Solve(model)
+            status = solver.solve(model)
         status_name = solver.StatusName(status)
         infeasible_assumptions = collect_infeasible_assumptions(
             solver, assumption_labels, explain_infeasibility

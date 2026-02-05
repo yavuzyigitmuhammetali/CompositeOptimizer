@@ -1,4 +1,4 @@
-ortools==9.12.4544
+ortools==9.15.6755
 matplotlib==3.10.8
 PySide6==6.9.3
 pytest==9.0.2

@@ -41,8 +41,19 @@ def _enforce_if(constraint: cp_model.Constraint, assumption) -> cp_model.Constra
 
 
 def _intvar_ub(var: cp_model.IntVar) -> int:
+    domain_attr = getattr(var, "domain", None)
+    if domain_attr is not None:
+        # OR-Tools 9.15+ exposes a Domain object with max()/min().
+        try:
+            return int(domain_attr.max())
+        except Exception:
+            # Best-effort fallback for sequence-like domain objects.
+            try:
+                return int(domain_attr[-1])
+            except Exception:
+                pass
     domain = var.Proto().domain
-    return domain[-1]
+    return int(domain[-1])
 
 
 def scale_lexicographic_tiers(
