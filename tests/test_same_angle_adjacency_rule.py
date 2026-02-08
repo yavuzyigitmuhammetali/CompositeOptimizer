@@ -116,6 +116,9 @@ def _lexi_penalty_for_grid(grid, *, band_k=None, max_len_track=8):
 def test_same_angle_does_not_require_adjacency():
     rule = SameAngleAdjacencyRule(RuleConfig(mode="SOFT", weight=1))
     coupling = CouplingRule(RuleConfig(mode="SOFT", weight=1))
+    coupling_legacy = CouplingRule(
+        RuleConfig(mode="SOFT", weight=1, params={"impl": "legacy_adjacency"})
+    )
     problem = SSTProblem(
         T=[1],
         targets=[{"0": 1, "90": 0, "+45": 0, "-45": 0}],
@@ -124,7 +127,8 @@ def test_same_angle_does_not_require_adjacency():
         random_seed=1,
     )
     assert problem._needs_adjacency([rule]) is False
-    assert problem._needs_adjacency([coupling]) is True
+    assert problem._needs_adjacency([coupling]) is False
+    assert problem._needs_adjacency([coupling_legacy]) is True
 
 
 def test_same_angle_penalty_ordering():

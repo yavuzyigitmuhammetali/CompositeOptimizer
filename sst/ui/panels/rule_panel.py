@@ -22,6 +22,91 @@ from PySide6.QtWidgets import (
 )
 
 
+class AngleSetWidget(QWidget):
+    changed = Signal()
+
+    def __init__(
+        self,
+        *,
+        options: List[Dict[str, str]],
+        default: Optional[List[str]] = None,
+        require_one: bool = False,
+        tooltip: Optional[str] = None,
+        parent: Optional[QWidget] = None,
+    ) -> None:
+        super().__init__(parent)
+        self._require_one = bool(require_one)
+        self._boxes: Dict[str, QCheckBox] = {}
+        default_set = set(str(value) for value in (default or []))
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+
+        for opt in options:
+            value = str(opt.get("value", "")).strip()
+            if not value:
+                continue
+            label = opt.get("label", value)
+            box = QCheckBox(label)
+            box.setChecked(value in default_set)
+            if tooltip:
+                box.setToolTip(tooltip)
+            box.stateChanged.connect(self._on_box_changed)
+            layout.addWidget(box)
+            self._boxes[value] = box
+
+        layout.addStretch()
+
+        if tooltip:
+            self.setToolTip(tooltip)
+
+        self._ensure_one_selected()
+
+    def values(self) -> List[str]:
+        return [value for value, box in self._boxes.items() if box.isChecked()]
+
+    def set_values(self, values: object) -> None:
+        if values is None:
+            selected: List[str] = []
+        elif isinstance(values, str):
+            selected = [values]
+        elif isinstance(values, (list, tuple, set)):
+            selected = [str(v) for v in values]
+        else:
+            selected = []
+        selected_set = set(selected)
+
+        self.blockSignals(True)
+        for value, box in self._boxes.items():
+            box.blockSignals(True)
+            box.setChecked(value in selected_set)
+            box.blockSignals(False)
+        self.blockSignals(False)
+        self._ensure_one_selected()
+        self.changed.emit()
+
+    def _ensure_one_selected(self) -> None:
+        if not self._require_one:
+            return
+        if self.values():
+            return
+        for _, box in self._boxes.items():
+            box.blockSignals(True)
+            box.setChecked(True)
+            box.blockSignals(False)
+            break
+
+    def _on_box_changed(self, _state: int) -> None:
+        if self._require_one and not self.values():
+            sender = self.sender()
+            if isinstance(sender, QCheckBox):
+                sender.blockSignals(True)
+                sender.setChecked(True)
+                sender.blockSignals(False)
+        self.changed.emit()
+
+
 # Rule definitions with their properties
 # This maps to the backend's _RULES_REGISTRY
 RULE_DEFINITIONS = [
@@ -277,13 +362,28 @@ RULE_DEFINITIONS = [
     },
     {
         "name": "LateralBending",
-        "description": "Lateral bending constraints",
-        "supports_soft": False,
-        "supports_hard": True,
-        "default_mode": "HARD",
+        "description": "Lateral bending penalty (prefers 90 plies near surfaces)",
+        "supports_soft": True,
+        "supports_hard": False,
+        "default_mode": "SOFT",
         "default_weight": 1,
         "default_enabled": False,
-        "params": [],
+        "params": [
+            {
+                "name": "surface_angles",
+                "label": "Surface angles",
+                "type": "angle_set",
+                "default": ["90"],
+                "require_one": True,
+                "options": [
+                    {"label": "0", "value": "0"},
+                    {"label": "90", "value": "90"},
+                    {"label": "+45", "value": "+45"},
+                    {"label": "-45", "value": "-45"},
+                ],
+                "tooltip": "Penalizes selected angles away from surfaces.",
+            },
+        ],
     },
     {
         "name": "OrientationPercentage",
@@ -528,6 +628,15 @@ class RuleWidget(QFrame):
                 widget.setToolTip(tooltip)
             widget.currentIndexChanged.connect(lambda: self.changed.emit())
             return widget
+        elif param_type == "angle_set":
+            widget = AngleSetWidget(
+                options=param.get("options", []),
+                default=param.get("default"),
+                require_one=param.get("require_one", False),
+                tooltip=param.get("tooltip"),
+            )
+            widget.changed.connect(lambda: self.changed.emit())
+            return widget
 
         return None
 
@@ -630,6 +739,8 @@ class RuleWidget(QFrame):
                     config["params"][param["name"]] = widget.isChecked()
                 elif isinstance(widget, QComboBox):
                     config["params"][param["name"]] = widget.currentData()
+                elif isinstance(widget, AngleSetWidget):
+                    config["params"][param["name"]] = widget.values()
 
         if self._rule_def["name"] == "ExternalPlies":
             if not (
@@ -668,6 +779,8 @@ class RuleWidget(QFrame):
                         if widget.itemData(idx) == value:
                             widget.setCurrentIndex(idx)
                             break
+                elif isinstance(widget, AngleSetWidget):
+                    widget.set_values(params[param["name"]])
 
         self._update_enabled_state()
         self._update_weight_visibility()

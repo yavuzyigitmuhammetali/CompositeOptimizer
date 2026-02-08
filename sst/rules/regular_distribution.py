@@ -21,6 +21,7 @@ def _parse_bool(value, default: bool) -> bool:
 
 class RegularDistributionRule(Rule):
     name = "RegularDistribution"
+    supports_hard = False
 
     def add_soft(self, model, vars, data):
         params = self.config.params or {}
@@ -228,7 +229,7 @@ class RegularDistributionRule(Rule):
         return penalties
 
     def apply_hard(self, model, vars, data, assumption=None) -> None:
-        return None
+        raise NotImplementedError("RegularDistribution is SOFT-only.")
 
 
 __all__ = ["RegularDistributionRule"]

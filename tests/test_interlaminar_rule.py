@@ -26,6 +26,9 @@ def _solve_case(T, *, rules, targets, fixed_grid):
 def test_interlaminar_does_not_require_adjacency():
     rule = InterlaminarShearRule(RuleConfig(mode="SOFT", weight=1))
     coupling = CouplingRule(RuleConfig(mode="SOFT", weight=1))
+    coupling_legacy = CouplingRule(
+        RuleConfig(mode="SOFT", weight=1, params={"impl": "legacy_adjacency"})
+    )
     problem = SSTProblem(
         T=[1],
         targets=[{"0": 1, "90": 0, "+45": 0, "-45": 0}],
@@ -34,7 +37,8 @@ def test_interlaminar_does_not_require_adjacency():
         random_seed=1,
     )
     assert problem._needs_adjacency([rule]) is False
-    assert problem._needs_adjacency([coupling]) is True
+    assert problem._needs_adjacency([coupling]) is False
+    assert problem._needs_adjacency([coupling_legacy]) is True
 
 
 def test_interlaminar_soft_allows_orthogonal_adjacency():

@@ -72,6 +72,8 @@ Key rule params used in Basic Mode:
   - `n_core` (default `1`): number of rows closest to the symmetry line protected from DROP
   - `profile` (`"linear"` default or `"flat"`)
   - Example: `R_full=6`, `n_core=2` protects full rows `{1,2,3,4}`.
+- `LateralBending` (surface placement preference):
+  - `surface_angles` (list of angle strings; default `["90"]`): angles to prefer near surfaces (penalized away from surfaces).
 - `OrientationPercentage` (ply orientation ratios):
   - `min_pct` (default `0.08`)
   - `max_pct` (default `0.67`)

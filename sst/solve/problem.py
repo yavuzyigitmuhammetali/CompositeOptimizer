@@ -539,6 +539,59 @@ class SSTProblem:
         penalty_map: Dict[str, List[Tuple[cp_model.IntVar, int]]] = {}
         notes: Dict[str, str] = {}
 
+        def _append_note(key: str, message: str) -> None:
+            existing = notes.get(key)
+            notes[key] = f"{existing}; {message}" if existing else message
+
+        coupling_rules = [
+            rule
+            for rule in rules_to_apply
+            if isinstance(rule, CouplingRule) and rule.config.enabled
+        ]
+        if coupling_rules:
+            plus_idx = ANGLE_INDEX["+45"]
+            minus_idx = ANGLE_INDEX["-45"]
+
+            any_coupling_hard = any(
+                rule.config.mode.upper() == "HARD" for rule in coupling_rules
+            )
+            if any_coupling_hard:
+                missing_opposites = []
+                for p in range(self.P):
+                    plus_count = int(self.targets[p][plus_idx])
+                    minus_count = int(self.targets[p][minus_idx])
+                    if plus_count > 0 and minus_count == 0:
+                        missing_opposites.append(f"panel {p} has +45={plus_count} but -45=0")
+                    elif minus_count > 0 and plus_count == 0:
+                        missing_opposites.append(f"panel {p} has -45={minus_count} but +45=0")
+                if missing_opposites:
+                    _append_note(
+                        "Coupling",
+                        "Coupling(HARD) likely infeasible because a panel has only one of +/-45: "
+                        + "; ".join(missing_opposites)
+                        + ".",
+                    )
+
+            disorient_hard_rules = [
+                rule
+                for rule in rules_to_apply
+                if isinstance(rule, GeneralDisorientationRule)
+                and rule.config.enabled
+                and rule.config.mode.upper() == "HARD"
+            ]
+            for disorient in disorient_hard_rules:
+                try:
+                    allowed = disorient._allowed_pairs()
+                except Exception:
+                    continue
+                if (plus_idx, minus_idx) not in allowed:
+                    _append_note(
+                        "Coupling",
+                        "GeneralDisorientation(HARD) forbids +45/-45 adjacency, but Coupling prefers +/-45 neighbors after DROP removal. "
+                        "Consider increasing max_delta_deg (e.g. 90) or overriding allowed_pairs/allowed_matrix.",
+                    )
+                    break
+
         for rule in rules_to_apply:
             if not rule.config.enabled:
                 continue
@@ -898,13 +951,9 @@ class SSTProblem:
                 "assumption_friendly", False
             ):
                 return True
-            if isinstance(
-                rule,
-                (
-                    CouplingRule,
-                ),
-            ):
-                return True
+            if isinstance(rule, CouplingRule):
+                if rule._impl() == "legacy_adjacency":
+                    return True
         return False
 
     def _build_adjacency(self, model: cp_model.CpModel, vars, data):

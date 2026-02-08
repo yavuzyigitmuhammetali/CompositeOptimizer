@@ -8,6 +8,7 @@ _MAX_INT64 = (1 << 63) - 1
 
 class SameAngleAdjacencyRule(Rule):
     name = "SameAngleAdjacency"
+    supports_hard = False
 
     def _impl(self) -> str:
         params = self.config.params or {}
@@ -287,7 +288,7 @@ class SameAngleAdjacencyRule(Rule):
         return penalties
 
     def apply_hard(self, model, vars, data, assumption=None) -> None:
-        return None
+        raise NotImplementedError("SameAngleAdjacency is SOFT-only.")
 
 
 __all__ = ["SameAngleAdjacencyRule"]

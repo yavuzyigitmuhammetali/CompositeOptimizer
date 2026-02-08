@@ -288,6 +288,19 @@ def test_regular_distribution_soft_penalty_minimized():
     assert soft.rule_report["RegularDistribution"]["penalty"] < baseline.rule_report["RegularDistribution"]["penalty"]
 
 
+def test_regular_distribution_hard_downgrades_to_soft():
+    rule = RegularDistributionRule(RuleConfig(mode="HARD", weight=1))
+    sol = _solve_case(
+        [4],
+        rules=[rule],
+        targets=[{"0": 2, "90": 2}],
+        fixed_grid=[["0"], ["0"], ["90"], ["90"]],
+    )
+    assert sol.status in ("OPTIMAL", "FEASIBLE")
+    assert sol.rule_report["RegularDistribution"]["penalty"] > 0
+    assert "HARD not supported" in sol.notes.get("RegularDistribution", "")
+
+
 def test_dropoff_uniform_soft_penalty_minimized():
     rule = DropOffUniformRule(
         RuleConfig(mode="SOFT", weight=1, params={"window": 3, "k": 1})
@@ -479,6 +492,35 @@ def test_lateral_bending_prefers_90_surfaces():
     assert sol.grid[2][0] == "0"
 
 
+def test_lateral_bending_surface_angles_param_prefers_0_surfaces():
+    rule = LateralBendingRule(
+        RuleConfig(mode="SOFT", weight=5, params={"surface_angles": ["0"]})
+    )
+    sol = _solve_case(
+        [4],
+        rules=[rule],
+        targets=[{"0": 2, "90": 2, "+45": 0, "-45": 0}],
+    )
+    assert sol.status in ("OPTIMAL", "FEASIBLE")
+    assert sol.grid[0][0] == "0"
+    assert sol.grid[3][0] == "0"
+    assert sol.grid[1][0] == "90"
+    assert sol.grid[2][0] == "90"
+
+
+def test_lateral_bending_hard_downgrades_to_soft():
+    rule = LateralBendingRule(RuleConfig(mode="HARD", weight=5))
+    sol = _solve_case(
+        [4],
+        rules=[rule],
+        targets=[{"0": 3, "90": 1}],
+        fixed_grid=[["0"], ["90"], ["0"], ["0"]],
+    )
+    assert sol.status in ("OPTIMAL", "FEASIBLE")
+    assert sol.rule_report["LateralBending"]["penalty"] > 0
+    assert "HARD not supported" in sol.notes.get("LateralBending", "")
+
+
 def test_same_angle_adjacency_soft_penalty_minimized():
     from sst_cp_sat import SameAngleAdjacencyRule
 
@@ -496,6 +538,21 @@ def test_same_angle_adjacency_soft_penalty_minimized():
     )
     assert baseline.rule_report["SameAngleAdjacency"]["penalty"] > 0
     assert soft.rule_report["SameAngleAdjacency"]["penalty"] < baseline.rule_report["SameAngleAdjacency"]["penalty"]
+
+
+def test_same_angle_adjacency_hard_downgrades_to_soft():
+    from sst_cp_sat import SameAngleAdjacencyRule
+
+    rule = SameAngleAdjacencyRule(RuleConfig(mode="HARD", weight=2))
+    sol = _solve_case(
+        [4],
+        rules=[rule],
+        targets=[{"0": 2, "90": 2}],
+        fixed_grid=[["0"], ["0"], ["90"], ["90"]],
+    )
+    assert sol.status in ("OPTIMAL", "FEASIBLE")
+    assert sol.rule_report["SameAngleAdjacency"]["penalty"] > 0
+    assert "HARD not supported" in sol.notes.get("SameAngleAdjacency", "")
 
 
 def test_max_grouping_soft_enforced_as_hard():
