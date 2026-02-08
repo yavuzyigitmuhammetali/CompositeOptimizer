@@ -3,13 +3,43 @@ Main application entry point and QApplication setup.
 """
 from __future__ import annotations
 
+import logging
 import sys
+from importlib import metadata
 from pathlib import Path
 
 from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
 from PySide6.QtWidgets import QApplication
 
 from sst.ui.main_window import MainWindow
+
+
+def _startup_logger() -> logging.Logger:
+    logger = logging.getLogger("sst.ui.startup")
+    if not logger.handlers:
+        handler = logging.StreamHandler(sys.stdout)
+        formatter = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s")
+        handler.setFormatter(formatter)
+        handler.setLevel(logging.INFO)
+        logger.addHandler(handler)
+        logger.setLevel(logging.INFO)
+        logger.propagate = False
+    return logger
+
+
+def _package_version(package: str) -> str:
+    try:
+        return metadata.version(package)
+    except metadata.PackageNotFoundError:
+        return "not installed"
+
+
+def _log_runtime_versions() -> None:
+    logger = _startup_logger()
+    python_version = sys.version.replace("\n", " ")
+    logger.info("Python version: %s", python_version)
+    for package in ("PySide6", "ortools", "matplotlib"):
+        logger.info("%s version: %s", package, _package_version(package))
 
 
 def _setup_translator(app: QApplication) -> QTranslator:
@@ -36,6 +66,7 @@ def _setup_translator(app: QApplication) -> QTranslator:
 
 def run_app() -> int:
     """Run the application and return exit code."""
+    _log_runtime_versions()
     app = QApplication(sys.argv)
     app.setApplicationName("SST Composite Optimizer")
     app.setOrganizationName("Turkish Aerospace Industries - TUSAŞ")
