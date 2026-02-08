@@ -13,6 +13,7 @@ from sst.rules.dropoff_helpers import ensure_drop_events
 class DropOffStrategyId(str, Enum):
     FAST = "FAST"
     SAWTOOTH = "SAWTOOTH"
+    SAWTOOTH_ANGLE = "SAWTOOTH_ANGLE"
 
 
 DEFAULT_STRATEGY_ID = DropOffStrategyId.FAST
@@ -80,6 +81,18 @@ def normalize_strategy_id(value) -> Tuple[DropOffStrategyId, str, str]:
         return DropOffStrategyId.FAST, "ok", DropOffStrategyId.FAST.value
     if text in (DropOffStrategyId.SAWTOOTH.value, "SAW_TOOTH"):
         return DropOffStrategyId.SAWTOOTH, "ok", DropOffStrategyId.SAWTOOTH.value
+    if text in (
+        DropOffStrategyId.SAWTOOTH_ANGLE.value,
+        "SAWTOOTHANGLE",
+        "SAW_TOOTH_ANGLE",
+        "ANGLE_SAWTOOTH",
+        "ANGLESAWTOOTH",
+    ):
+        return (
+            DropOffStrategyId.SAWTOOTH_ANGLE,
+            "ok",
+            DropOffStrategyId.SAWTOOTH_ANGLE.value,
+        )
     if text in _DEPRECATED_TO_SAWTOOTH:
         return DropOffStrategyId.SAWTOOTH, "deprecated", text
     return DEFAULT_STRATEGY_ID, "unknown", text
@@ -166,6 +179,7 @@ class DropOffStrategyRule(Rule):
             self.package_terms = 0
             self.surface_terms = 0
             self.sawtooth_terms = 0
+            self.angle_sawtooth_terms = 0
             self.notes.append("Drop-off disabled: base weight <= 0.")
             return []
 
@@ -176,6 +190,7 @@ class DropOffStrategyRule(Rule):
             self.package_terms = 0
             self.surface_terms = 0
             self.sawtooth_terms = 0
+            self.angle_sawtooth_terms = 0
             return []
 
         # Params: surface_guard_rows (optional; UI uses default) and SAWTOOTH weights.
@@ -186,6 +201,13 @@ class DropOffStrategyRule(Rule):
         # SAWTOOTH-only weights (multiplied by base_weight). UI only exposes these when SAWTOOTH.
         valley_count_weight = max(0, _coerce_int(params.get("valley_count_weight", 1), 1))
         valley_depth_weight = max(0, _coerce_int(params.get("valley_depth_weight", 1), 1))
+        # SAWTOOTH_ANGLE: secondary "same-angle valleys" (tie-breaker-like) weights.
+        angle_valley_count_weight = max(
+            0, _coerce_int(params.get("angle_valley_count_weight", 1), 1)
+        )
+        angle_valley_depth_weight = max(
+            0, _coerce_int(params.get("angle_valley_depth_weight", 1), 1)
+        )
 
         T = data.get("T", [0] * P)
         td = [max(0, int(T[b]) - int(T[b + 1])) for b in range(P - 1)]
@@ -198,7 +220,7 @@ class DropOffStrategyRule(Rule):
 
         # SAWTOOTH: maximize valley count (primary) and valley depth (secondary) across boundaries.
         saw_bound_sum = 0
-        if strategy_id == DropOffStrategyId.SAWTOOTH and P >= 4:
+        if strategy_id in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE) and P >= 4:
             slots = 0
             depth_ub_total = 0
             for b in range(1, P - 2):
@@ -211,7 +233,27 @@ class DropOffStrategyRule(Rule):
                 depth_ub_total
             )
 
-        bound_sum = package_count + surface_count + saw_bound_sum
+        # SAWTOOTH_ANGLE: same valley idea, but per-angle. Bounds derived from targets deltas.
+        angle_saw_bound_sum = 0
+        if strategy_id == DropOffStrategyId.SAWTOOTH_ANGLE and P >= 4:
+            targets = data.get("targets")
+            if isinstance(targets, list) and len(targets) == P:
+                slots = 0
+                depth_ub_total = 0
+                for b in range(1, P - 2):
+                    for a in range(4):
+                        td_prev = int(targets[b - 1][a]) - int(targets[b][a])
+                        td_cur = int(targets[b][a]) - int(targets[b + 1][a])
+                        td_next = int(targets[b + 1][a]) - int(targets[b + 2][a])
+                        if td_prev <= 0 or td_cur <= 0 or td_next <= 0:
+                            continue
+                        slots += 1
+                        depth_ub_total += (R - 1) * td_cur * (td_prev + td_next)
+                angle_saw_bound_sum = angle_valley_count_weight * _ub_contrib(slots) + angle_valley_depth_weight * _ub_contrib(
+                    depth_ub_total
+                )
+
+        bound_sum = package_count + surface_count + saw_bound_sum + angle_saw_bound_sum
         if bound_sum > 0:
             max_base = _objective_limit() // bound_sum
             if max_base < base_weight:
@@ -222,8 +264,10 @@ class DropOffStrategyRule(Rule):
 
         # Coefficient cap (weights are base_weight * multiplier). Keep all resulting coefficients <= _MAX_COEFF.
         max_mult = 1
-        if strategy_id == DropOffStrategyId.SAWTOOTH:
+        if strategy_id in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE):
             max_mult = max(1, valley_count_weight, valley_depth_weight)
+        if strategy_id == DropOffStrategyId.SAWTOOTH_ANGLE:
+            max_mult = max(max_mult, angle_valley_count_weight, angle_valley_depth_weight)
         max_base_coeff = _MAX_COEFF // max_mult
         if base_weight > max_base_coeff:
             self.notes.append(
@@ -236,6 +280,7 @@ class DropOffStrategyRule(Rule):
             self.package_terms = 0
             self.surface_terms = 0
             self.sawtooth_terms = 0
+            self.angle_sawtooth_terms = 0
             self.notes.append("Drop-off disabled: scaling/caps reduced base weight to 0.")
             return []
 
@@ -246,6 +291,7 @@ class DropOffStrategyRule(Rule):
         package_terms: List[Tuple[cp_model.IntVar, int]] = []
         surface_terms: List[Tuple[cp_model.IntVar, int]] = []
         saw_terms: List[Tuple[cp_model.IntVar, int]] = []
+        angle_saw_terms: List[Tuple[cp_model.IntVar, int]] = []
 
         # 1) Anti-packaging
         for b in range(P - 1):
@@ -269,7 +315,7 @@ class DropOffStrategyRule(Rule):
                     surface_terms.append((drops[r], base_weight))
 
         # 3) SAWTOOTH: maximize valleys (local minima) in drop-front mean depth across boundaries.
-        if strategy_id == DropOffStrategyId.SAWTOOTH and P >= 4:
+        if strategy_id in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE) and P >= 4:
             sum_idx: List[Optional[cp_model.IntVar]] = [None] * (P - 1)
             for b in range(P - 1):
                 if td[b] == 0:
@@ -335,9 +381,110 @@ class DropOffStrategyRule(Rule):
                 if w_depth > 0:
                     saw_terms.append((pen_depth, w_depth))
 
+        # 4) SAWTOOTH_ANGLE: same valley concept, but within each angle individually.
+        if strategy_id == DropOffStrategyId.SAWTOOTH_ANGLE and P >= 4:
+            targets = data.get("targets")
+            if isinstance(targets, list) and len(targets) == P:
+                from sst.rules.dropoff_helpers import ensure_drop_event_angles
+
+                drop_event_angle = ensure_drop_event_angles(model, vars, data)  # [r_full][b][a]
+
+                # Precompute per-boundary, per-angle drop counts from targets deltas.
+                td_a = [
+                    [
+                        max(0, int(targets[b][a]) - int(targets[b + 1][a]))
+                        for a in range(4)
+                    ]
+                    for b in range(P - 1)
+                ]
+
+                sum_idx_a: List[List[Optional[cp_model.IntVar]]] = [
+                    [None for _ in range(4)] for _ in range(P - 1)
+                ]
+                for b in range(P - 1):
+                    for a in range(4):
+                        if td_a[b][a] == 0:
+                            continue
+                        ub = (R - 1) * td_a[b][a]
+                        var_sum = model.NewIntVar(0, ub, f"drop_sum_idx_a{a}_{b}")
+                        model.Add(
+                            var_sum
+                            == sum(r * drop_event_angle[r][b][a] for r in range(R))
+                        )
+                        sum_idx_a[b][a] = var_sum
+
+                valley_bools: List[cp_model.BoolVar] = []
+                valley_depth_vars: List[cp_model.IntVar] = []
+                depth_ub_total = 0
+                for b in range(1, P - 2):
+                    for a in range(4):
+                        td_prev = td_a[b - 1][a]
+                        td_cur = td_a[b][a]
+                        td_next = td_a[b + 1][a]
+                        if td_prev == 0 or td_cur == 0 or td_next == 0:
+                            continue
+                        valley = model.NewBoolVar(f"drop_valley_a{a}_{b}")
+                        model.Add(
+                            sum_idx_a[b][a] * td_prev + 1
+                            <= sum_idx_a[b - 1][a] * td_cur
+                        ).OnlyEnforceIf(valley)
+                        model.Add(
+                            sum_idx_a[b][a] * td_next + 1
+                            <= sum_idx_a[b + 1][a] * td_cur
+                        ).OnlyEnforceIf(valley)
+
+                        left_ub = (R - 1) * td_prev * td_cur
+                        right_ub = (R - 1) * td_next * td_cur
+                        left_depth = model.NewIntVar(0, left_ub, f"drop_valley_left_a{a}_{b}")
+                        right_depth = model.NewIntVar(0, right_ub, f"drop_valley_right_a{a}_{b}")
+                        model.Add(
+                            left_depth
+                            == sum_idx_a[b - 1][a] * td_cur - sum_idx_a[b][a] * td_prev
+                        ).OnlyEnforceIf(valley)
+                        model.Add(left_depth == 0).OnlyEnforceIf(valley.Not())
+                        model.Add(
+                            right_depth
+                            == sum_idx_a[b + 1][a] * td_cur - sum_idx_a[b][a] * td_next
+                        ).OnlyEnforceIf(valley)
+                        model.Add(right_depth == 0).OnlyEnforceIf(valley.Not())
+
+                        valley_depth = model.NewIntVar(
+                            0, left_ub + right_ub, f"drop_valley_depth_a{a}_{b}"
+                        )
+                        model.Add(valley_depth == left_depth + right_depth)
+
+                        valley_bools.append(valley)
+                        valley_depth_vars.append(valley_depth)
+                        depth_ub_total += left_ub + right_ub
+
+                slots = len(valley_bools)
+                if slots > 0:
+                    valley_count = model.NewIntVar(0, slots, "drop_valley_angle_count")
+                    model.Add(valley_count == sum(valley_bools))
+                    pen_count = model.NewIntVar(0, slots, "drop_valley_angle_pen_count")
+                    model.Add(pen_count == slots - valley_count)
+
+                    valley_depth_total = model.NewIntVar(
+                        0, depth_ub_total, "drop_valley_angle_depth_total"
+                    )
+                    model.Add(valley_depth_total == sum(valley_depth_vars))
+                    pen_depth = model.NewIntVar(
+                        0, depth_ub_total, "drop_valley_angle_pen_depth"
+                    )
+                    model.Add(pen_depth == depth_ub_total - valley_depth_total)
+
+                    # Keep angle objective as a secondary preference by default.
+                    w_count = base_weight * angle_valley_count_weight
+                    w_depth = base_weight * angle_valley_depth_weight
+                    if w_count > 0:
+                        angle_saw_terms.append((pen_count, w_count))
+                    if w_depth > 0:
+                        angle_saw_terms.append((pen_depth, w_depth))
+
         penalties.extend(package_terms)
         penalties.extend(surface_terms)
         penalties.extend(saw_terms)
+        penalties.extend(angle_saw_terms)
 
         # Final safety scaling against OR-Tools objective validation.
         max_obj = _objective_upper_bound(penalties)
@@ -348,6 +495,7 @@ class DropOffStrategyRule(Rule):
             package_terms = _scale_penalties(package_terms, scale_num, scale_den)
             surface_terms = _scale_penalties(surface_terms, scale_num, scale_den)
             saw_terms = _scale_penalties(saw_terms, scale_num, scale_den)
+            angle_saw_terms = _scale_penalties(angle_saw_terms, scale_num, scale_den)
             # Record a single representative "effective" weight for reporting.
             base_weight = max((w for _, w in penalties), default=0)
             self.notes.append("Drop-off weights scaled to avoid objective overflow.")
@@ -356,6 +504,7 @@ class DropOffStrategyRule(Rule):
         self.package_terms = len(package_terms)
         self.surface_terms = len(surface_terms)
         self.sawtooth_terms = len(saw_terms)
+        self.angle_sawtooth_terms = len(angle_saw_terms)
         return penalties
 
     def apply_hard(self, model: cp_model.CpModel, vars, data, assumption=None) -> None:

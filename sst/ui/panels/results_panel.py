@@ -865,13 +865,22 @@ class ResultsPanel(QWidget):
                 lines.append(f"  Drop Surface Count: {metrics.get('drop_surface_count', 'N/A')}")
                 totals = drop_quality.get("totals", {})
                 if totals:
-                    if str(norm).upper() == "SAWTOOTH":
+                    if str(norm).upper() in {"SAWTOOTH", "SAWTOOTH_ANGLE"}:
                         lines.append(
                             f"  Valleys: {totals.get('valley_count', 'N/A')}"
                         )
                         lines.append(
                             f"  Valley depth total: {totals.get('valley_depth_total', 'N/A')}"
                         )
+                    if str(norm).upper() == "SAWTOOTH_ANGLE":
+                        angle_totals = totals.get("angle_valleys", {}).get("totals", {})
+                        if angle_totals:
+                            lines.append(
+                                f"  Angle valleys: {angle_totals.get('valley_count', 'N/A')}"
+                            )
+                            lines.append(
+                                f"  Angle valley depth total: {angle_totals.get('valley_depth_total', 'N/A')}"
+                            )
 
         # Rule report
         rule_report = sol.get("rule_report", {})

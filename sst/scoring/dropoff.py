@@ -4,6 +4,7 @@ from typing import Dict, List
 
 
 DROP_VALUE = "DROP"
+_ANGLES = ("0", "90", "+45", "-45")
 
 
 def drop_events_from_grid(grid: List[List[str]]) -> List[List[int]]:
@@ -36,6 +37,13 @@ def drop_quality_metrics(
                 "surface_drop_count": 0,
                 "valley_count": 0,
                 "valley_depth_total": 0,
+                "angle_valleys": {
+                    "per_angle": {
+                        angle: {"valley_count": 0, "valley_depth_total": 0}
+                        for angle in _ANGLES
+                    },
+                    "totals": {"valley_count": 0, "valley_depth_total": 0},
+                },
             },
         }
 
@@ -54,6 +62,13 @@ def drop_quality_metrics(
     totals_by_b: List[int] = [0] * len(drops_by_boundary)
     sum_idx_by_b: List[int] = [0] * len(drops_by_boundary)
     avg_depth_by_b: List[float] = [0.0] * len(drops_by_boundary)
+
+    totals_by_b_angle: List[Dict[str, int]] = [
+        {angle: 0 for angle in _ANGLES} for _ in range(len(drops_by_boundary))
+    ]
+    sum_idx_by_b_angle: List[Dict[str, int]] = [
+        {angle: 0 for angle in _ANGLES} for _ in range(len(drops_by_boundary))
+    ]
 
     for b, drops in enumerate(drops_by_boundary):
         td = sum(drops)
@@ -100,6 +115,15 @@ def drop_quality_metrics(
         if max_run > max_consecutive:
             max_consecutive = max_run
 
+        # Per-angle drop summaries for angle-aware metrics.
+        for r in range(R):
+            if not drops[r]:
+                continue
+            angle = grid[r][b]
+            if angle in totals_by_b_angle[b]:
+                totals_by_b_angle[b][angle] += 1
+                sum_idx_by_b_angle[b][angle] += r
+
     # SAWTOOTH valley metrics (match solver logic; cross-multiplied, no division).
     valley_count = 0
     valley_depth_total = 0
@@ -124,6 +148,34 @@ def drop_quality_metrics(
         # Depth is non-negative for true valleys; keep it robust anyway.
         valley_depth_total += max(0, int(left_depth)) + max(0, int(right_depth))
 
+    # Angle-aware valley metrics: same SAWTOOTH metric but computed independently per angle.
+    angle_per: Dict[str, Dict[str, int]] = {}
+    angle_valley_count_total = 0
+    angle_valley_depth_total = 0
+    for angle in _ANGLES:
+        a_count = 0
+        a_depth = 0
+        for b in range(1, B - 1):
+            td_prev = totals_by_b_angle[b - 1][angle]
+            td_cur = totals_by_b_angle[b][angle]
+            td_next = totals_by_b_angle[b + 1][angle]
+            if td_prev == 0 or td_cur == 0 or td_next == 0:
+                continue
+            sum_prev = sum_idx_by_b_angle[b - 1][angle]
+            sum_cur = sum_idx_by_b_angle[b][angle]
+            sum_next = sum_idx_by_b_angle[b + 1][angle]
+            left_ok = (sum_cur * td_prev + 1) <= (sum_prev * td_cur)
+            right_ok = (sum_cur * td_next + 1) <= (sum_next * td_cur)
+            if not (left_ok and right_ok):
+                continue
+            a_count += 1
+            left_depth = (sum_prev * td_cur) - (sum_cur * td_prev)
+            right_depth = (sum_next * td_cur) - (sum_cur * td_next)
+            a_depth += max(0, int(left_depth)) + max(0, int(right_depth))
+        angle_per[angle] = {"valley_count": a_count, "valley_depth_total": a_depth}
+        angle_valley_count_total += a_count
+        angle_valley_depth_total += a_depth
+
     return {
         "per_boundary": per_boundary,
         "totals": {
@@ -133,6 +185,13 @@ def drop_quality_metrics(
             "surface_drop_count": total_surface,
             "valley_count": valley_count,
             "valley_depth_total": valley_depth_total,
+            "angle_valleys": {
+                "per_angle": angle_per,
+                "totals": {
+                    "valley_count": angle_valley_count_total,
+                    "valley_depth_total": angle_valley_depth_total,
+                },
+            },
         },
     }
 

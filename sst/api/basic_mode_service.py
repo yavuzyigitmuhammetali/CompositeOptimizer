@@ -51,6 +51,9 @@ _DROP_OFF_DEFAULT_PARAMS = {
     # SAWTOOTH-only (UI exposes when SAWTOOTH is selected).
     "valley_count_weight": 1,
     "valley_depth_weight": 1,
+    # SAWTOOTH_ANGLE-only (API param; UI uses defaults).
+    "angle_valley_count_weight": 1,
+    "angle_valley_depth_weight": 1,
     # API-only (not exposed in UI): error on unknown strategy ids.
     "strict_strategy_id": False,
 }
@@ -257,6 +260,30 @@ def _normalize_drop_off_params(
         f"{field_prefix}.valley_depth_weight",
     )
 
+    normalized["angle_valley_count_weight"] = _clamp_drop_off_param(
+        "angle_valley_count_weight",
+        (params or {}).get(
+            "angle_valley_count_weight", _DROP_OFF_DEFAULT_PARAMS["angle_valley_count_weight"]
+        ),
+        _DROP_OFF_DEFAULT_PARAMS["angle_valley_count_weight"],
+        0,
+        1_000_000,
+        warnings,
+        f"{field_prefix}.angle_valley_count_weight",
+    )
+
+    normalized["angle_valley_depth_weight"] = _clamp_drop_off_param(
+        "angle_valley_depth_weight",
+        (params or {}).get(
+            "angle_valley_depth_weight", _DROP_OFF_DEFAULT_PARAMS["angle_valley_depth_weight"]
+        ),
+        _DROP_OFF_DEFAULT_PARAMS["angle_valley_depth_weight"],
+        0,
+        1_000_000,
+        warnings,
+        f"{field_prefix}.angle_valley_depth_weight",
+    )
+
     strict_raw = (params or {}).get(
         "strict_strategy_id", _DROP_OFF_DEFAULT_PARAMS["strict_strategy_id"]
     )
@@ -331,7 +358,11 @@ def _parse_drop_off_config(
 
     if strategy_status == "unknown" and strategy_raw is not None and str(strategy_raw).strip():
         if bool(params.get("strict_strategy_id", False)):
-            allowed = [DropOffStrategyId.FAST.value, DropOffStrategyId.SAWTOOTH.value]
+            allowed = [
+                DropOffStrategyId.FAST.value,
+                DropOffStrategyId.SAWTOOTH.value,
+                DropOffStrategyId.SAWTOOTH_ANGLE.value,
+            ]
             raise ValueError(
                 f"Unknown drop_off strategy '{strategy_raw}'. "
                 f"Allowed: {', '.join(allowed)}."
@@ -1301,6 +1332,16 @@ def _extract_metrics(grid: List[List[str]], drop_off_cfg: Optional[Dict[str, Any
         "valley_depth_weight": int(
             params.get("valley_depth_weight", _DROP_OFF_DEFAULT_PARAMS["valley_depth_weight"])
         ),
+        "angle_valley_count_weight": int(
+            params.get(
+                "angle_valley_count_weight", _DROP_OFF_DEFAULT_PARAMS["angle_valley_count_weight"]
+            )
+        ),
+        "angle_valley_depth_weight": int(
+            params.get(
+                "angle_valley_depth_weight", _DROP_OFF_DEFAULT_PARAMS["angle_valley_depth_weight"]
+            )
+        ),
     }
     metrics["drop_quality"] = drop_quality
     totals = drop_quality.get("totals", {})
@@ -1309,6 +1350,9 @@ def _extract_metrics(grid: List[List[str]], drop_off_cfg: Optional[Dict[str, Any
     metrics["drop_surface_count"] = totals.get("surface_drop_count", 0)
     metrics["drop_valley_count"] = totals.get("valley_count", 0)
     metrics["drop_valley_depth_total"] = totals.get("valley_depth_total", 0)
+    angle_valleys = (totals.get("angle_valleys") or {}).get("totals", {})
+    metrics["drop_angle_valley_count"] = angle_valleys.get("valley_count", 0)
+    metrics["drop_angle_valley_depth_total"] = angle_valleys.get("valley_depth_total", 0)
     return metrics
 
 

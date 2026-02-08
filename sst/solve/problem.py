@@ -835,6 +835,9 @@ class SSTProblem:
             sawtooth_terms = getattr(rule, "sawtooth_terms", None)
             if sawtooth_terms is not None:
                 entry["sawtooth_terms"] = int(sawtooth_terms)
+            angle_sawtooth_terms = getattr(rule, "angle_sawtooth_terms", None)
+            if angle_sawtooth_terms is not None:
+                entry["angle_sawtooth_terms"] = int(angle_sawtooth_terms)
             component_ids = getattr(rule, "component_ids", None)
             if component_ids:
                 entry["components_active"] = list(component_ids)

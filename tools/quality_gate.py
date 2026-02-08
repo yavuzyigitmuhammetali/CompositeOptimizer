@@ -1417,7 +1417,7 @@ def _dropoff_strategy_benchmark(seed: int) -> Dict[str, object]:
         },
     }
 
-    strategies = ["FAST", "SAWTOOTH"]
+    strategies = ["FAST", "SAWTOOTH", "SAWTOOTH_ANGLE"]
     results: Dict[str, object] = {}
     for strategy_id in strategies:
         request = dict(request_base)
@@ -1444,6 +1444,7 @@ def _dropoff_strategy_benchmark(seed: int) -> Dict[str, object]:
                 "package_terms": rule_report.get("package_terms", 0),
                 "surface_terms": rule_report.get("surface_terms", 0),
                 "sawtooth_terms": rule_report.get("sawtooth_terms", 0),
+                "angle_sawtooth_terms": rule_report.get("angle_sawtooth_terms", 0),
             },
             "base_weight": {
                 "raw": rule_report.get("base_weight_raw"),
@@ -1711,10 +1712,18 @@ def main() -> int:
     print("Drop-Off Strategy Benchmark")
     dropoff_benchmark = _dropoff_strategy_benchmark(seed=args.seed)
     for strategy_id, result in dropoff_benchmark.items():
+        totals = result.get("drop_quality") or {}
+        valleys = totals.get("valley_count", "N/A")
+        angle_valleys = (
+            totals.get("angle_valleys", {})
+            .get("totals", {})
+            .get("valley_count", "N/A")
+        )
         print(
             f"- {strategy_id}: status={result['status']} "
             f"elapsed={result['elapsed_s']:.2f}s "
-            f"obj={result.get('objective')}"
+            f"obj={result.get('objective')} "
+            f"valleys={valleys} angle_valleys={angle_valleys}"
         )
 
     summary = {

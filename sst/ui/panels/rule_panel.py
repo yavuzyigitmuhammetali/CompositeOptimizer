@@ -856,6 +856,11 @@ class RuleSetPanel(QGroupBox):
                 "SAWTOOTH: Jagged drop distribution (anti-staircase)",
                 "Discourage staircase patterns across boundaries; includes anti-packaging and surface guard.",
             ),
+            (
+                "SAWTOOTH_ANGLE",
+                "SAWTOOTH_ANGLE: Jagged drops per angle (best)",
+                "SAWTOOTH + prefers jagged drop-front valleys within each angle (0/90/+45/-45).",
+            ),
         ]
         for value, label, tooltip in drop_options:
             idx = self._drop_strategy_combo.count()
@@ -996,7 +1001,7 @@ class RuleSetPanel(QGroupBox):
         if self._drop_weight_spin is not None:
             weight = self._drop_weight_spin.value()
         params: Dict[str, Any] = {}
-        if str(strategy_id).upper() == "SAWTOOTH":
+        if str(strategy_id).upper() in {"SAWTOOTH", "SAWTOOTH_ANGLE"}:
             valley_count_weight = 1
             if self._drop_valley_count_spin is not None:
                 valley_count_weight = self._drop_valley_count_spin.value()
@@ -1018,7 +1023,7 @@ class RuleSetPanel(QGroupBox):
         strategy = "FAST"
         if self._drop_strategy_combo is not None:
             strategy = str(self._drop_strategy_combo.currentData())
-        show = strategy.strip().upper() == "SAWTOOTH"
+        show = strategy.strip().upper() in {"SAWTOOTH", "SAWTOOTH_ANGLE"}
         if self._drop_valley_count_label is not None:
             self._drop_valley_count_label.setVisible(show)
         if self._drop_valley_count_spin is not None:
