@@ -588,7 +588,7 @@ class SSTProblem:
                     _append_note(
                         "Coupling",
                         "GeneralDisorientation(HARD) forbids +45/-45 adjacency, but Coupling prefers +/-45 neighbors after DROP removal. "
-                        "Consider increasing max_delta_deg (e.g. 90) or overriding allowed_pairs/allowed_matrix.",
+                        "Consider enabling allow_pm45_adjacency, increasing max_delta_deg (e.g. 90), or overriding allowed_pairs/allowed_matrix.",
                     )
                     break
 

@@ -158,6 +158,15 @@ RULE_DEFINITIONS = [
                 "min": 0,
                 "max": 90,
             },
+            {
+                "name": "allow_pm45_adjacency",
+                "label": "Allow +45/-45 adjacency",
+                "checkbox_label": "Allow +45 / -45",
+                "layout": "inline_checkbox",
+                "type": "bool",
+                "default": True,
+                "tooltip": "max_delta=45 normally forbids +45/-45 adjacency (90° disorientation). Enable to keep Coupling-compatible behavior.",
+            },
         ],
     },
     {
@@ -412,7 +421,7 @@ PRESETS = {
     "Default (TUSAŞ)": {
         "Symmetry": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
         "Balance": {"enabled": True, "mode": "SOFT", "weight": 50, "params": {}},
-        "GeneralDisorientation": {"enabled": True, "mode": "SOFT", "weight": 200, "params": {"max_delta_deg": 45}},
+        "GeneralDisorientation": {"enabled": True, "mode": "SOFT", "weight": 200, "params": {"max_delta_deg": 45, "allow_pm45_adjacency": True}},
         "ExternalPlies": {"enabled": True, "mode": "SOFT", "weight": 40, "params": {"order_plus_minus": True, "order_minus_plus": True}},
         "NoSurfaceDrop": {"enabled": True, "mode": "HARD", "weight": 5, "params": {"n_surface": 2, "profile": "linear"}},
         "MaxGrouping": {"enabled": True, "mode": "HARD", "weight": 1, "params": {"max_group": 3}},
@@ -424,7 +433,7 @@ PRESETS = {
     "Strict": {
         "Symmetry": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
         "Balance": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
-        "GeneralDisorientation": {"enabled": True, "mode": "SOFT", "weight": 200, "params": {"max_delta_deg": 45}},
+        "GeneralDisorientation": {"enabled": True, "mode": "SOFT", "weight": 200, "params": {"max_delta_deg": 45, "allow_pm45_adjacency": True}},
         "ExternalPlies": {"enabled": True, "mode": "SOFT", "weight": 40, "params": {"order_plus_minus": True, "order_minus_plus": True}},
         "NoSurfaceDrop": {"enabled": True, "mode": "HARD", "weight": 5, "params": {"n_surface": 2, "profile": "linear"}},
         "MaxGrouping": {"enabled": True, "mode": "HARD", "weight": 1, "params": {"max_group": 3}},

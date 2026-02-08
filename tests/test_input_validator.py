@@ -78,7 +78,7 @@ def test_validate_feasibility_balance_conflict():
 def test_validate_feasibility_orientation_min_pct_impossible():
     rules = [
         OrientationPercentageRule(
-            RuleConfig(mode="HARD", params={"min_pct": 0.3})
+            RuleConfig(mode="HARD", params={"min_pct": 0.4})
         )
     ]
     errors = InputValidator.validate_feasibility(

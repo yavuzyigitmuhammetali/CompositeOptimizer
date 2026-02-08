@@ -100,25 +100,25 @@ def test_balance_hard_and_soft():
 
 def test_orientation_percentage_hard_and_soft():
     rule_hard = OrientationPercentageRule(
-        RuleConfig(mode="HARD", params={"min_pct": 0.25, "max_pct": 0.25})
+        RuleConfig(mode="HARD", params={"min_pct": 0.08, "max_pct": 0.67})
     )
     hard = _solve_case(
-        [4], rules=[rule_hard], targets=[{"0": 1, "90": 1, "+45": 1, "-45": 1}]
+        [12], rules=[rule_hard], targets=[{"0": 2, "90": 2, "+45": 8, "-45": 0}]
     )
     assert hard.status in ("OPTIMAL", "FEASIBLE")
     counts = {"0": 0, "90": 0, "+45": 0, "-45": 0}
     for r in range(len(hard.grid)):
         counts[hard.grid[r][0]] += 1
-    assert all(value == 1 for value in counts.values())
+    assert counts["-45"] == 0
 
     rule_soft = OrientationPercentageRule(
-        RuleConfig(mode="SOFT", weight=1, params={"min_pct": 0.25, "max_pct": 0.25})
+        RuleConfig(mode="SOFT", weight=1, params={"min_pct": 0.08, "max_pct": 0.67})
     )
     ok = _solve_case(
-        [4], rules=[rule_soft], targets=[{"0": 1, "90": 1, "+45": 1, "-45": 1}]
+        [12], rules=[rule_soft], targets=[{"0": 2, "90": 2, "+45": 8, "-45": 0}]
     )
     bad = _solve_case(
-        [4], rules=[rule_soft], targets=[{"0": 4, "90": 0, "+45": 0, "-45": 0}]
+        [12], rules=[rule_soft], targets=[{"0": 12, "90": 0, "+45": 0, "-45": 0}]
     )
     assert ok.rule_report["OrientationPercentage"]["penalty"] == 0
     assert bad.rule_report["OrientationPercentage"]["penalty"] > 0

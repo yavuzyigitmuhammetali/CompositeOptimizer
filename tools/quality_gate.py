@@ -419,19 +419,44 @@ def _normalize_angle_key(value: object) -> Optional[str]:
         if value == 90:
             return "90"
         if value == 45:
-            return "+45"
+            return "pm"
         if value == -45:
-            return "-45"
+            return "pm"
+        if value in (0, 1, 2, 3):
+            if value == 0:
+                return "0"
+            if value == 1:
+                return "90"
+            return "pm"
     text = str(value).strip().upper()
-    if text in ("0", "90", "+45", "-45"):
-        return text
+    if text in ("0", "0°"):
+        return "0"
+    if text in ("90", "90°"):
+        return "90"
     if text == "45":
-        return "+45"
+        return "pm"
+    if text in (
+        "+/-45",
+        "+/-45°",
+        "±45",
+        "±45°",
+        "+45/-45",
+        "-45/+45",
+        "45+(-45)",
+        "(45+(-45))",
+        "PM45",
+        "+45",
+        "-45",
+        "+45°",
+        "-45°",
+        "45°",
+    ):
+        return "pm"
     return None
 
 
 def _orientation_bounds_for_panel(
-    T: int, rules: List[object], *, symmetry_hard: bool
+    T: int, rules: List[object], *, symmetry_hard: bool, balance_hard: bool
 ) -> Dict[str, Tuple[int, int]]:
     min_pct = None
     max_pct = None
@@ -449,22 +474,42 @@ def _orientation_bounds_for_panel(
             angle_key = _normalize_angle_key(key)
             if angle_key is None:
                 continue
-            special_max[angle_key] = _pct_to_fraction(value)
+            value_pct = _pct_to_fraction(value)
+            if value_pct is None:
+                continue
+            prev = special_max.get(angle_key)
+            if prev is None or value_pct < prev:
+                special_max[angle_key] = value_pct
         break
 
     bounds: Dict[str, Tuple[int, int]] = {}
-    for angle in ("0", "90", "+45", "-45"):
+    for group in ("0", "90", "pm"):
         min_count = int(math.ceil(min_pct * T)) if min_pct is not None else 0
-        max_pct_angle = special_max.get(angle, max_pct)
-        max_count = int(math.floor(max_pct_angle * T)) if max_pct_angle is not None else T
+        max_pct_group = special_max.get(group, max_pct)
+        max_count = int(math.floor(max_pct_group * T)) if max_pct_group is not None else T
         if symmetry_hard:
-            if min_count % 2 != 0:
-                min_count += 1
-            if max_count % 2 != 0:
-                max_count -= 1
+            if group in ("0", "90"):
+                if min_count % 2 != 0:
+                    min_count += 1
+                if max_count % 2 != 0:
+                    max_count -= 1
+            elif balance_hard:
+                if min_count % 4 != 0:
+                    min_count += 4 - (min_count % 4)
+                max_count -= max_count % 4
+            else:
+                if min_count % 2 != 0:
+                    min_count += 1
+                if max_count % 2 != 0:
+                    max_count -= 1
         if max_count < min_count:
             raise ValueError("Orientation percentage bounds infeasible.")
-        bounds[angle] = (min_count // 2, max_count // 2)
+        if group in ("0", "90"):
+            bounds[group] = (min_count // 2, max_count // 2)
+        elif balance_hard:
+            bounds[group] = (min_count // 4, max_count // 4)
+        else:
+            bounds[group] = (min_count // 2, max_count // 2)
     return bounds
 
 
@@ -493,8 +538,8 @@ def _solve_checkpoint_counts(
         max0 = bounds["0"][1]
         min90 = max(prev90, bounds["90"][0])
         max90 = bounds["90"][1]
-        minpm = max(prevpm, bounds["+45"][0], bounds["-45"][0])
-        maxpm = min(bounds["+45"][1], bounds["-45"][1])
+        minpm = max(prevpm, bounds["pm"][0])
+        maxpm = bounds["pm"][1]
         if idx == 0:
             minpm = max(minpm, 1)
         if max0 < min0 or max90 < min90 or maxpm < minpm:
@@ -635,7 +680,10 @@ def _generate_feasible_targets(
         for t in T:
             k = t // 2
             bounds_by_checkpoint[k] = _orientation_bounds_for_panel(
-                t, rules, symmetry_hard=True
+                t,
+                rules,
+                symmetry_hard=True,
+                balance_hard=True,
             )
     except ValueError:
         return None, None

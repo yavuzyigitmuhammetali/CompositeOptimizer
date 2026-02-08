@@ -52,8 +52,72 @@ def orientation_percentage_violations(
     max_pct: Optional[float],
     special_max_pct: Optional[Dict[str, float]] = None,
 ) -> List[str]:
+    def pct_to_fraction(value: Optional[float]) -> Optional[float]:
+        if value is None:
+            return None
+        value = float(value)
+        if value > 1.0:
+            return value / 100.0
+        return value
+
+    def normalize_group_key(value: object) -> str:
+        if value is None:
+            raise ValueError("special_max_pct keys must not be null")
+        if isinstance(value, bool):
+            raise ValueError("special_max_pct keys must not be bool")
+        if isinstance(value, (int, float)):
+            raw = int(value)
+            if raw in (0, 90, 45, -45):
+                if raw == 0:
+                    return "0"
+                if raw == 90:
+                    return "90"
+                return "+/-45"
+            if raw in (0, 1, 2, 3):
+                if raw == 0:
+                    return "0"
+                if raw == 1:
+                    return "90"
+                return "+/-45"
+            raise ValueError(f"Unknown special_max_pct key: {value}")
+        text = str(value).strip().upper()
+        if text in ("0", "0°"):
+            return "0"
+        if text in ("90", "90°"):
+            return "90"
+        if text in (
+            "+/-45",
+            "+/-45°",
+            "±45",
+            "±45°",
+            "+45/-45",
+            "-45/+45",
+            "45+(-45)",
+            "(45+(-45))",
+            "PM45",
+            "+45",
+            "-45",
+            "45",
+            "+45°",
+            "-45°",
+            "45°",
+        ):
+            return "+/-45"
+        raise ValueError(f"Unknown special_max_pct key: {value}")
+
     violations: List[str] = []
+    min_pct = pct_to_fraction(min_pct)
+    max_pct = pct_to_fraction(max_pct)
     special_max_pct = special_max_pct or {}
+    special_max_group: Dict[str, float] = {}
+    for key, value in special_max_pct.items():
+        group = normalize_group_key(key)
+        pct = pct_to_fraction(value)
+        if pct is None:
+            continue
+        prev = special_max_group.get(group)
+        if prev is None or pct < prev:
+            special_max_group[group] = pct
     P = len(T)
     R = len(grid)
     for p in range(P):
@@ -62,20 +126,20 @@ def orientation_percentage_violations(
             val = grid[r][p]
             if val in counts:
                 counts[val] += 1
-        for angle in ANGLE_STRINGS:
-            count = counts[angle]
+        group_counts = {
+            "0": counts["0"],
+            "+/-45": counts["+45"] + counts["-45"],
+            "90": counts["90"],
+        }
+        for group, count in group_counts.items():
             t = T[p]
             if min_pct is not None:
                 if count < int((min_pct * t) + 0.999999):
-                    violations.append(
-                        f"panel {p} angle {angle} below min: {count}"
-                    )
-            max_pct_angle = special_max_pct.get(angle, max_pct)
-            if max_pct_angle is not None:
-                if count > int((max_pct_angle * t) + 1e-9):
-                    violations.append(
-                        f"panel {p} angle {angle} above max: {count}"
-                    )
+                    violations.append(f"panel {p} group {group} below min: {count}")
+            max_pct_group = special_max_group.get(group, max_pct)
+            if max_pct_group is not None:
+                if count > int((max_pct_group * t) + 1e-9):
+                    violations.append(f"panel {p} group {group} above max: {count}")
     return violations
 
 

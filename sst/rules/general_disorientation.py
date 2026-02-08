@@ -41,62 +41,123 @@ class GeneralDisorientationRule(Rule):
             return []
         allowed_pairs = sorted(self._allowed_pairs())
 
+        def map_row(r_full: int) -> int:
+            return row_map[r_full] if row_map else r_full
+
         def in_band(idx: int) -> bool:
             if band_k is None:
                 return True
-            return idx < band_k or idx >= R_full - band_k
+            k = int(band_k)
+            if k <= 0:
+                return False
+            return idx < k or idx >= R_full - k
 
         none_symbol = 4
         violations = []
-        for p in range(P):
+
+        def build_segment(
+            *,
+            panel: int,
+            rows_full: List[int],
+            prev_init,
+            seg_label: str,
+        ):
+            if not rows_full:
+                return [], prev_init
             prev_angle = [
-                model.NewIntVar(0, none_symbol, f"disorient_prev_angle_{p}_{i}")
-                for i in range(R_full + 1)
+                model.NewIntVar(0, none_symbol, f"disorient_prev_angle_{panel}_{seg_label}_{i}")
+                for i in range(len(rows_full) + 1)
             ]
-            prev_inband = [
-                model.NewBoolVar(f"disorient_prev_inband_{p}_{i}")
-                for i in range(R_full + 1)
-            ]
-            model.Add(prev_angle[0] == none_symbol)
-            model.Add(prev_inband[0] == 0)
-            for i in range(R_full):
-                r_idx = row_map[i] if row_map else i
-                kept = active[r_idx][p]
+            model.Add(prev_angle[0] == prev_init)
+            segment_violations = []
+            for offset, r_full in enumerate(rows_full):
+                r_idx = map_row(r_full)
+                kept = active[r_idx][panel]
                 angle_i = angle[r_idx]
 
-                prev_has = model.NewBoolVar(f"disorient_prev_has_{p}_{i}")
-                model.Add(prev_angle[i] != none_symbol).OnlyEnforceIf(prev_has)
-                model.Add(prev_angle[i] == none_symbol).OnlyEnforceIf(prev_has.Not())
+                prev_has = model.NewBoolVar(f"disorient_prev_has_{panel}_{seg_label}_{offset}")
+                model.Add(prev_angle[offset] != none_symbol).OnlyEnforceIf(prev_has)
+                model.Add(prev_angle[offset] == none_symbol).OnlyEnforceIf(prev_has.Not())
 
-                if in_band(i):
-                    should_check = _bool_and(
-                        model,
-                        [prev_has, prev_inband[i], kept],
-                        f"disorient_should_{p}_{i}",
-                    )
-                else:
-                    should_check = model.NewBoolVar(f"disorient_should_{p}_{i}")
-                    model.Add(should_check == 0)
+                should_check = _bool_and(
+                    model,
+                    [prev_has, kept],
+                    f"disorient_should_{panel}_{seg_label}_{offset}",
+                )
 
-                violation = model.NewBoolVar(f"disorient_violation_{p}_{i}")
+                violation = model.NewBoolVar(f"disorient_violation_{panel}_{seg_label}_{offset}")
                 model.Add(violation == 0).OnlyEnforceIf(should_check.Not())
                 model.AddAllowedAssignments(
-                    [prev_angle[i], angle_i], bad_pairs
+                    [prev_angle[offset], angle_i], bad_pairs
                 ).OnlyEnforceIf([should_check, violation])
                 model.AddAllowedAssignments(
-                    [prev_angle[i], angle_i], allowed_pairs
+                    [prev_angle[offset], angle_i], allowed_pairs
                 ).OnlyEnforceIf([should_check, violation.Not()])
-                violations.append(violation)
+                segment_violations.append(violation)
 
-                model.Add(prev_angle[i + 1] == angle_i).OnlyEnforceIf(kept)
-                if in_band(i):
-                    model.Add(prev_inband[i + 1] == 1).OnlyEnforceIf(kept)
-                else:
-                    model.Add(prev_inband[i + 1] == 0).OnlyEnforceIf(kept)
-                model.Add(prev_angle[i + 1] == prev_angle[i]).OnlyEnforceIf(kept.Not())
-                model.Add(prev_inband[i + 1] == prev_inband[i]).OnlyEnforceIf(
-                    kept.Not()
+                model.Add(prev_angle[offset + 1] == angle_i).OnlyEnforceIf(kept)
+                model.Add(prev_angle[offset + 1] == prev_angle[offset]).OnlyEnforceIf(kept.Not())
+            return segment_violations, prev_angle[len(rows_full)]
+
+        for p in range(P):
+            if band_k is None:
+                seg_violations, _ = build_segment(
+                    panel=p,
+                    rows_full=list(range(R_full)),
+                    prev_init=none_symbol,
+                    seg_label="full",
                 )
+                violations.extend(seg_violations)
+                continue
+
+            k = int(band_k)
+            if k <= 0 or R_full <= 0:
+                continue
+            top_end = min(k, R_full)
+            bottom_start = max(R_full - k, 0)
+            if bottom_start <= top_end:
+                seg_violations, _ = build_segment(
+                    panel=p,
+                    rows_full=list(range(R_full)),
+                    prev_init=none_symbol,
+                    seg_label="band_all",
+                )
+                violations.extend(seg_violations)
+                continue
+
+            top_rows = list(range(0, top_end))
+            bot_rows = list(range(bottom_start, R_full))
+            seg_top, prev_end = build_segment(
+                panel=p,
+                rows_full=top_rows,
+                prev_init=none_symbol,
+                seg_label="top",
+            )
+            violations.extend(seg_top)
+
+            mid_rows = list(range(top_end, bottom_start))
+            if not mid_rows:
+                mid_empty = None
+            else:
+                mid_empty = model.NewBoolVar(f"disorient_mid_empty_{p}")
+                mid_sum = sum(active[map_row(r_full)][p] for r_full in mid_rows)
+                model.Add(mid_sum == 0).OnlyEnforceIf(mid_empty)
+                model.Add(mid_sum >= 1).OnlyEnforceIf(mid_empty.Not())
+
+            prev_init_bot = model.NewIntVar(0, none_symbol, f"disorient_prev_init_bot_{p}")
+            if mid_empty is None:
+                model.Add(prev_init_bot == prev_end)
+            else:
+                model.Add(prev_init_bot == prev_end).OnlyEnforceIf(mid_empty)
+                model.Add(prev_init_bot == none_symbol).OnlyEnforceIf(mid_empty.Not())
+
+            seg_bot, _ = build_segment(
+                panel=p,
+                rows_full=bot_rows,
+                prev_init=prev_init_bot,
+                seg_label="bot",
+            )
+            violations.extend(seg_bot)
         return violations
 
     def _allowed_pairs(self) -> Set[Tuple[int, int]]:
@@ -166,6 +227,12 @@ class GeneralDisorientationRule(Rule):
                 for b_idx, b_deg in _ANGLE_DEGREES.items():
                     if _disorientation_deg(a_deg, b_deg) <= max_delta + 1e-9:
                         allowed.add((a_idx, b_idx))
+
+        if bool(params.get("allow_pm45_adjacency", False)):
+            plus_idx = ANGLE_INDEX["+45"]
+            minus_idx = ANGLE_INDEX["-45"]
+            allowed.add((plus_idx, minus_idx))
+            allowed.add((minus_idx, plus_idx))
 
         if not allow_same:
             allowed = {(a, b) for (a, b) in allowed if a != b}

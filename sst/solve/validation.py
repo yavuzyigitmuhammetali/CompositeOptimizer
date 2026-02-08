@@ -19,6 +19,55 @@ from sst.rules.orientation_percentage import OrientationPercentageRule
 from sst.rules.symmetry import SymmetryRule
 
 
+_ORIENTATION_GROUPS = ("0", "+/-45", "90")
+
+
+def _normalize_orientation_group_key(value: object) -> str:
+    if value is None:
+        raise ValueError("special_max_pct keys must not be null")
+    if isinstance(value, bool):
+        raise ValueError("special_max_pct keys must not be bool")
+    if isinstance(value, (int, float)):
+        raw = int(value)
+        if raw in (0, 90, 45, -45):
+            if raw == 0:
+                return "0"
+            if raw == 90:
+                return "90"
+            return "+/-45"
+        if raw in (0, 1, 2, 3):
+            if raw == 0:
+                return "0"
+            if raw == 1:
+                return "90"
+            return "+/-45"
+        raise ValueError(f"Unknown special_max_pct key: {value}")
+    text = str(value).strip().upper()
+    if text in ("0", "0°"):
+        return "0"
+    if text in ("90", "90°"):
+        return "90"
+    if text in (
+        "+/-45",
+        "+/-45°",
+        "±45",
+        "±45°",
+        "+45/-45",
+        "-45/+45",
+        "45+(-45)",
+        "(45+(-45))",
+        "PM45",
+        "+45",
+        "-45",
+        "45",
+        "+45°",
+        "-45°",
+        "45°",
+    ):
+        return "+/-45"
+    raise ValueError(f"Unknown special_max_pct key: {value}")
+
+
 class InputValidator:
     @staticmethod
     def _normalize_targets(
@@ -511,59 +560,73 @@ class InputValidator:
             min_pct = _pct_to_fraction(rule.config.params.get("min_pct"))
             max_pct = _pct_to_fraction(rule.config.params.get("max_pct"))
             special_max_raw = rule.config.params.get("special_max_pct", {})
-            special_max = {}
+            special_max: Dict[str, float] = {}
             for key, value in special_max_raw.items():
                 try:
-                    idx = _normalize_angle_value(key)
+                    group = _normalize_orientation_group_key(key)
                 except ValueError as exc:
                     errors.append(str(exc))
                     continue
-                special_max[idx] = value
+                pct = _pct_to_fraction(value)
+                if pct is None:
+                    continue
+                prev = special_max.get(group)
+                if prev is None or pct < prev:
+                    special_max[group] = pct
             for p in range(P):
                 t = T_list[p]
-                min_counts = []
-                for a in range(4):
-                    min_count = 0
+                idx0 = ANGLE_INDEX["0"]
+                idx90 = ANGLE_INDEX["90"]
+                idx_plus = ANGLE_INDEX["+45"]
+                idx_minus = ANGLE_INDEX["-45"]
+                group_targets = {
+                    "0": norm_targets[p][idx0],
+                    "90": norm_targets[p][idx90],
+                    "+/-45": norm_targets[p][idx_plus] + norm_targets[p][idx_minus],
+                }
+                min_count = int(math.ceil(min_pct * t)) if min_pct is not None else 0
+                for group in _ORIENTATION_GROUPS:
+                    target = group_targets[group]
                     if min_pct is not None:
-                        min_count = int(math.ceil(min_pct * t))
-                        target = norm_targets[p][a]
                         if counts_semantics == CountsSemantics.EXACT:
                             if target < min_count:
                                 errors.append(
                                     "Panel "
-                                    f"{p} target {ANGLE_STRINGS[a]} below min_pct requirement."
+                                    f"{p} target {group} below min_pct requirement."
                                 )
                         elif target > 0 and target < min_count:
                             errors.append(
                                 "Panel "
-                                f"{p} target {ANGLE_STRINGS[a]} below min_pct requirement."
+                                f"{p} target {group} below min_pct requirement."
                             )
-                    max_pct_a = _pct_to_fraction(special_max.get(a, max_pct))
-                    if max_pct_a is not None:
-                        max_count = int(math.floor(max_pct_a * t))
-                        target = norm_targets[p][a]
-                        if counts_semantics == CountsSemantics.EXACT:
-                            if target > max_count:
-                                errors.append(
-                                    "Panel "
-                                    f"{p} target {ANGLE_STRINGS[a]} above max_pct requirement."
-                                )
-                        elif target > 0 and target > max_count:
+                    max_pct_g = _pct_to_fraction(special_max.get(group, max_pct))
+                    if max_pct_g is None:
+                        continue
+                    max_count = int(math.floor(max_pct_g * t))
+                    if counts_semantics == CountsSemantics.EXACT:
+                        if target > max_count:
                             errors.append(
                                 "Panel "
-                                f"{p} target {ANGLE_STRINGS[a]} above max_pct requirement."
+                                f"{p} target {group} above max_pct requirement."
                             )
-                        if max_count < min_count:
-                            errors.append(
-                                "Panel "
-                                f"{p} angle {ANGLE_STRINGS[a]} has min_pct {min_count} > "
-                                f"max_pct {max_count}."
-                            )
-                    min_counts.append(min_count)
-                if min_pct is not None and sum(min_counts) > t:
-                    errors.append(
-                        f"Panel {p} min_pct requirements exceed T={t}."
-                    )
+                    elif target > 0 and target > max_count:
+                        errors.append(
+                            "Panel "
+                            f"{p} target {group} above max_pct requirement."
+                        )
+                    if max_count < min_count:
+                        errors.append(
+                            "Panel "
+                            f"{p} group {group} has min_pct {min_count} > "
+                            f"max_pct {max_count}."
+                        )
+
+                if (
+                    counts_semantics == CountsSemantics.EXACT
+                    and min_pct is not None
+                    and (3 * min_count) > t
+                ):
+                    errors.append(f"Panel {p} min_pct requirements exceed T={t}.")
 
         return errors
 

@@ -44,6 +44,22 @@ def test_general_disorientation_hard_forbids_pairs():
     assert bad_pm.status == "INFEASIBLE"
 
 
+def test_general_disorientation_hard_allows_pm45_when_enabled():
+    rule = GeneralDisorientationRule(
+        RuleConfig(
+            mode="HARD",
+            params={"max_delta_deg": 45, "allow_pm45_adjacency": True},
+        )
+    )
+    ok_pm = _solve_case(
+        [2],
+        rules=[rule],
+        targets=[{"0": 0, "90": 0, "+45": 1, "-45": 1}],
+        fixed_grid=[["+45"], ["-45"]],
+    )
+    assert ok_pm.status in ("OPTIMAL", "FEASIBLE")
+
+
 def test_general_disorientation_realized_adjacency_after_drop():
     rule = GeneralDisorientationRule(
         RuleConfig(mode="SOFT", weight=1, params={"max_delta_deg": 45})
@@ -133,3 +149,36 @@ def test_general_disorientation_conflicts_with_coupling_hard():
         fixed_grid=None,
     )
     assert sol.status == "INFEASIBLE"
+
+
+def test_general_disorientation_inband_counts_cross_band_adjacent_plies():
+    rule = GeneralDisorientationRule(
+        RuleConfig(mode="SOFT", weight=1, params={"max_delta_deg": 45})
+    )
+    grid = [
+        ["0", "DROP"],
+        ["0", "0"],
+        ["0", "DROP"],
+        ["0", "DROP"],
+        ["90", "90"],
+        ["90", "DROP"],
+    ]
+    problem = SSTProblem(
+        T=[6, 2],
+        targets=[
+            {"0": 4, "90": 2, "+45": 0, "-45": 0},
+            {"0": 1, "90": 1, "+45": 0, "-45": 0},
+        ],
+        rules=[rule],
+        num_search_workers=1,
+        random_seed=1,
+    )
+    sol = problem.solve(
+        stage="polish",
+        time_limit_s=0.2,
+        fixed_grid=grid,
+        adjacency_band_k=2,
+        explain_infeasibility=False,
+    )
+    assert sol.status in ("OPTIMAL", "FEASIBLE")
+    assert sol.rule_report["GeneralDisorientation"]["count"] == 1
