@@ -334,10 +334,15 @@ def score_sst(
             for angle in ANGLE_STRINGS:
                 count_theta = counts[angle]
                 cum = 0
+                pos = 0
                 for r in range(R):
-                    if grid[r][p] == angle:
+                    val = grid[r][p]
+                    if val == "DROP":
+                        continue
+                    pos += 1
+                    if val == angle:
                         cum += 1
-                    diff = abs(cum * t - (r + 1) * count_theta)
+                    diff = abs(cum * t - pos * count_theta)
                     reg_penalty += diff
         if reg_cluster_window > 1 and reg_cluster_window <= R:
             for p in range(P):

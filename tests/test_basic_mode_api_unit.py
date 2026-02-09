@@ -62,8 +62,11 @@ def test_basic_mode_validation_balance_hard():
     request["panels"][0]["count45"] = 2
     request["panels"][0]["countm45"] = 0
     response = solve_basic_mode(request)
-    assert response.status == "INVALID_INPUT"
-    assert "BALANCE_MISMATCH" in _error_codes(response)
+    data = response.to_dict()
+    assert response.status == "OK"
+    warning_codes = {warn["code"] for warn in data.get("warnings", [])}
+    assert "BALANCE_MISMATCH" in warning_codes
+    assert "RULE_VALIDATION_ONLY" in warning_codes
 
 
 def test_basic_mode_warns_on_soft_not_supported_rule():

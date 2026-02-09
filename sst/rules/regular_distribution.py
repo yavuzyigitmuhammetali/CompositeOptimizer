@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from sst.model.types import CountsSemantics
 from sst.rules.base import Rule
 
 
@@ -65,6 +66,7 @@ class RegularDistributionRule(Rule):
 
     def _add_soft_legacy(self, model, vars, data):
         cell_is = vars["cell_is"]
+        active = vars["active"]
         count_theta = vars["count_theta"]
         R = data["R"]
         R_full = data.get("R_full", R)
@@ -77,6 +79,8 @@ class RegularDistributionRule(Rule):
         disable_zero_skip = _parse_bool(params.get("disable_zero_skip"), False)
         target_counts = data.get("target_counts")
         skip_zero = target_counts is not None and not disable_zero_skip
+        counts_semantics = data.get("counts_semantics", CountsSemantics.EXACT)
+        is_exact = counts_semantics == CountsSemantics.EXACT or str(counts_semantics).upper() == "EXACT"
         penalties = []
         if R_full <= 0:
             return penalties
@@ -84,6 +88,17 @@ class RegularDistributionRule(Rule):
             t = data["T"][p]
             if t <= 0:
                 continue
+            cum_active = []
+            prev_active = None
+            for r_full in range(R_full):
+                r = row_map[r_full]
+                prefix = model.NewIntVar(0, t, f"reg_active_{p}_{r_full}")
+                if r_full == 0:
+                    model.Add(prefix == active[r][p])
+                else:
+                    model.Add(prefix == prev_active + active[r][p])
+                prev_active = prefix
+                cum_active.append(prefix)
             for a in range(4):
                 if skip_zero and target_counts[p][a] == 0:
                     continue
@@ -96,12 +111,26 @@ class RegularDistributionRule(Rule):
                     else:
                         model.Add(cum == prev + cell_is[r][p][a])
                     prev = cum
-                    max_dev = max(t * t, (r_full + 1) * t)
+                    max_dev = t * t
                     diff = model.NewIntVar(0, max_dev, f"reg_diff_{p}_{a}_{r_full}")
+                    if target_counts is not None and is_exact:
+                        target = int(target_counts[p][a])
+                        pos_expr = cum_active[r_full] * target
+                    else:
+                        pos_expr = model.NewIntVar(
+                            0, max_dev, f"reg_pos_count_{p}_{a}_{r_full}"
+                        )
+                        model.AddMultiplicationEquality(
+                            pos_expr, [cum_active[r_full], count_theta[p][a]]
+                        )
                     model.AddAbsEquality(
-                        diff, cum * t - (r_full + 1) * count_theta[p][a]
+                        diff, cum * t - pos_expr
                     )
-                    penalties.append((diff, self.config.weight))
+                    gate = active[r][p]
+                    term = model.NewIntVar(0, max_dev, f"reg_diff_kept_{p}_{a}_{r_full}")
+                    model.Add(term == diff).OnlyEnforceIf(gate)
+                    model.Add(term == 0).OnlyEnforceIf(gate.Not())
+                    penalties.append((term, self.config.weight))
             if cluster_window > 1 and cluster_window <= R_full:
                 for a in range(4):
                     if skip_zero and target_counts[p][a] == 0:
@@ -126,6 +155,7 @@ class RegularDistributionRule(Rule):
 
     def _add_soft_strided(self, model, vars, data):
         cell_is = vars["cell_is"]
+        active = vars["active"]
         count_theta = vars["count_theta"]
         R = data["R"]
         R_full = data.get("R_full", R)
@@ -155,6 +185,8 @@ class RegularDistributionRule(Rule):
         disable_zero_skip = _parse_bool(params.get("disable_zero_skip"), False)
         target_counts = data.get("target_counts")
         skip_zero = target_counts is not None and not disable_zero_skip
+        counts_semantics = data.get("counts_semantics", CountsSemantics.EXACT)
+        is_exact = counts_semantics == CountsSemantics.EXACT or str(counts_semantics).upper() == "EXACT"
 
         checkpoints = list(range(stride - 1, R_full, stride))
         if not checkpoints or checkpoints[-1] != R_full - 1:
@@ -171,6 +203,31 @@ class RegularDistributionRule(Rule):
             t = data["T"][p]
             if t <= 0:
                 continue
+            cum_active_at = {}
+            seg_has_active_at = {}
+            prev_active_cum = None
+            prev_full_active = -1
+            for cp in checkpoints:
+                seg_active_vars = []
+                for r_full in range(prev_full_active + 1, cp + 1):
+                    r = row_map[r_full]
+                    seg_active_vars.append(active[r][p])
+                seg_len = cp - prev_full_active
+                seg_active = model.NewIntVar(0, seg_len, f"reg_seg_active_{p}_{cp}")
+                model.Add(seg_active == (sum(seg_active_vars) if seg_active_vars else 0))
+                seg_has_active = model.NewBoolVar(f"reg_seg_has_active_{p}_{cp}")
+                model.Add(seg_active >= 1).OnlyEnforceIf(seg_has_active)
+                model.Add(seg_active == 0).OnlyEnforceIf(seg_has_active.Not())
+
+                cum_active = model.NewIntVar(0, t, f"reg_cum_active_{p}_{cp}")
+                if prev_active_cum is None:
+                    model.Add(cum_active == seg_active)
+                else:
+                    model.Add(cum_active == prev_active_cum + seg_active)
+                prev_active_cum = cum_active
+                prev_full_active = cp
+                cum_active_at[cp] = cum_active
+                seg_has_active_at[cp] = seg_has_active
             for a in range(4):
                 if skip_zero and target_counts[p][a] == 0:
                     continue
@@ -189,19 +246,34 @@ class RegularDistributionRule(Rule):
                         model.Add(cum == prev_cum + seg_expr)
                     prev_cum = cum
                     prev_full = cp
-                    max_dev = max(t * t, (cp + 1) * t)
+                    max_dev = t * t
                     abs_dev = model.NewIntVar(0, max_dev, f"reg_diff_{p}_{a}_{cp}")
-                    model.AddAbsEquality(
-                        abs_dev, cum * t - (cp + 1) * count_theta[p][a]
-                    )
-                    if use_l2:
-                        sq = model.NewIntVar(
-                            0, max_dev * max_dev, f"reg_diff_sq_{p}_{a}_{cp}"
-                        )
-                        model.AddMultiplicationEquality(sq, [abs_dev, abs_dev])
-                        penalties.append((sq, prefix_weight))
+                    if target_counts is not None and is_exact:
+                        target = int(target_counts[p][a])
+                        pos_expr = cum_active_at[cp] * target
                     else:
-                        penalties.append((abs_dev, prefix_weight))
+                        pos_expr = model.NewIntVar(
+                            0, max_dev, f"reg_pos_count_{p}_{a}_{cp}"
+                        )
+                        model.AddMultiplicationEquality(
+                            pos_expr, [cum_active_at[cp], count_theta[p][a]]
+                        )
+                    model.AddAbsEquality(
+                        abs_dev, cum * t - pos_expr
+                    )
+                    seg_has_active = seg_has_active_at[cp]
+                    if use_l2:
+                        sq = model.NewIntVar(0, max_dev * max_dev, f"reg_diff_sq_{p}_{a}_{cp}")
+                        model.AddMultiplicationEquality(sq, [abs_dev, abs_dev])
+                        term = model.NewIntVar(0, max_dev * max_dev, f"reg_diff_sq_kept_{p}_{a}_{cp}")
+                        model.Add(term == sq).OnlyEnforceIf(seg_has_active)
+                        model.Add(term == 0).OnlyEnforceIf(seg_has_active.Not())
+                        penalties.append((term, prefix_weight))
+                    else:
+                        term = model.NewIntVar(0, max_dev, f"reg_diff_kept_{p}_{a}_{cp}")
+                        model.Add(term == abs_dev).OnlyEnforceIf(seg_has_active)
+                        model.Add(term == 0).OnlyEnforceIf(seg_has_active.Not())
+                        penalties.append((term, prefix_weight))
 
         if (
             enable_cluster

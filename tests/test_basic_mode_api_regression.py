@@ -58,6 +58,7 @@ def test_basic_mode_regression_table1_invariants():
         for p in panels
     ]
     assert counts_per_panel(grid) == expected_counts
-    baseline_keys = set(data.get("rule_report", {}).keys())
+    validation_only = {"Balance", "OrientationPercentage"}
+    baseline_keys = set(data.get("rule_report", {}).keys()) - validation_only
     returned_keys = set(result["solutions"][0].get("rule_report", {}).keys())
     assert baseline_keys.issubset(returned_keys)

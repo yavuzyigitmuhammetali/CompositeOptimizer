@@ -132,16 +132,6 @@ RULE_DEFINITIONS = [
         ],
     },
     {
-        "name": "Balance",
-        "description": "Ensure equal +45/-45 ply counts per panel",
-        "supports_soft": True,
-        "supports_hard": True,
-        "default_mode": "SOFT",
-        "default_weight": 50,
-        "default_enabled": True,
-        "params": [],
-    },
-    {
         "name": "GeneralDisorientation",
         "description": "Limit angle change between adjacent plies",
         "supports_soft": True,
@@ -394,33 +384,12 @@ RULE_DEFINITIONS = [
             },
         ],
     },
-    {
-        "name": "OrientationPercentage",
-        "description": "Orientation percentage requirements",
-        "supports_soft": True,
-        "supports_hard": False,
-        "default_mode": "SOFT",
-        "default_weight": 5,
-        "default_enabled": False,
-        "params": [
-            {
-                "name": "allow_special_max80",
-                "label": "Allow max 80%",
-                "checkbox_label": "Allow max 80% (special cases)",
-                "layout": "inline_checkbox",
-                "type": "bool",
-                "default": False,
-                "tooltip": "Use 80% as the upper bound instead of 67%.",
-            },
-        ],
-    },
 ]
 
 # Preset configurations
 PRESETS = {
     "Default (TUSAŞ)": {
         "Symmetry": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
-        "Balance": {"enabled": True, "mode": "SOFT", "weight": 50, "params": {}},
         "GeneralDisorientation": {"enabled": True, "mode": "SOFT", "weight": 200, "params": {"max_delta_deg": 45, "allow_pm45_adjacency": True}},
         "ExternalPlies": {"enabled": True, "mode": "SOFT", "weight": 40, "params": {"order_plus_minus": True, "order_minus_plus": True}},
         "NoSurfaceDrop": {"enabled": True, "mode": "HARD", "weight": 5, "params": {"n_surface": 2, "profile": "linear"}},
@@ -428,11 +397,9 @@ PRESETS = {
     },
     "Minimal": {
         "Symmetry": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
-        "Balance": {"enabled": True, "mode": "SOFT", "weight": 50, "params": {}},
     },
     "Strict": {
         "Symmetry": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
-        "Balance": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
         "GeneralDisorientation": {"enabled": True, "mode": "SOFT", "weight": 200, "params": {"max_delta_deg": 45, "allow_pm45_adjacency": True}},
         "ExternalPlies": {"enabled": True, "mode": "SOFT", "weight": 40, "params": {"order_plus_minus": True, "order_minus_plus": True}},
         "NoSurfaceDrop": {"enabled": True, "mode": "HARD", "weight": 5, "params": {"n_surface": 2, "profile": "linear"}},

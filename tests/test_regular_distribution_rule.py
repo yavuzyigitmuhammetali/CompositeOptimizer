@@ -32,11 +32,15 @@ def _legacy_penalty_for_grid(grid, counts):
     penalty = 0
     for a in range(4):
         cum = 0
+        pos = 0
         for r_full, row in enumerate(grid):
             val = row[0]
-            if val != "DROP" and ANGLE_INDEX[val] == a:
+            if val == "DROP":
+                continue
+            pos += 1
+            if ANGLE_INDEX[val] == a:
                 cum += 1
-            diff = abs(cum * t - (r_full + 1) * counts[a])
+            diff = abs(cum * t - pos * counts[a])
             penalty += diff
     return penalty
 

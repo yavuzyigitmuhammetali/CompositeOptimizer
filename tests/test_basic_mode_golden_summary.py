@@ -76,6 +76,7 @@ def test_basic_mode_golden_summary_table2():
     assert len(grid) == sum(target_subset[0].values())
     assert len(grid[0]) == 1
 
-    golden_rule_report = set(golden.get("rule_report", {}).keys())
+    validation_only = {"Balance", "OrientationPercentage"}
+    golden_rule_report = set(golden.get("rule_report", {}).keys()) - validation_only
     returned_rule_report = set(response["solutions"][0].get("rule_report", {}).keys())
     assert golden_rule_report.issubset(returned_rule_report)

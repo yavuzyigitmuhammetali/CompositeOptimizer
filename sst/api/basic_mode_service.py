@@ -1029,19 +1029,23 @@ def _validate_symmetry(
 
 
 def _validate_balance(
-    panels: Sequence[Dict[str, Any]], errors: List[ValidationIssue]
+    panels: Sequence[Dict[str, Any]], warnings: List[ValidationIssue]
 ) -> None:
     for idx, panel in enumerate(panels):
         if panel["count45"] != panel["countm45"]:
-            errors.append(
+            warnings.append(
                 ValidationIssue(
                     code="BALANCE_MISMATCH",
-                    message="+45 and -45 counts must match under hard balance.",
+                    message=(
+                        "+45 and -45 counts are not balanced. Boeing Rule 2 recommends balance "
+                        "to minimize spring-back/warping during manufacturing."
+                    ),
                     field_path=f"panels[{idx}]",
                     details={
                         "count45": panel["count45"],
                         "countm45": panel["countm45"],
                     },
+                    rule_name="Balance",
                 )
             )
 
@@ -1197,21 +1201,16 @@ def _validate_no_near_midplane_drop(
 
 def _validate_orientation_percentages(
     panels: Sequence[Dict[str, Any]],
-    rules: Sequence[Rule],
-    errors: List[ValidationIssue],
     warnings: List[ValidationIssue],
+    params: Optional[Dict[str, Any]] = None,
 ) -> None:
-    for rule in rules:
-        if not isinstance(rule, OrientationPercentageRule):
+    bounds, results = evaluate_orientation_percentage_panels(panels, params)
+    for result in results:
+        if result.ok:
             continue
-        if not rule.config.enabled:
-            continue
-        bounds, results = evaluate_orientation_percentage_panels(panels, rule.config.params)
-        for result in results:
-            if result.ok:
-                continue
-            message = format_orientation_percentage_message(result, bounds)
-            issue = ValidationIssue(
+        message = format_orientation_percentage_message(result, bounds)
+        warnings.append(
+            ValidationIssue(
                 code="ORIENTATION_PERCENTAGE_VIOLATION",
                 message=message,
                 field_path=f"panels[{result.panel_index}]",
@@ -1222,13 +1221,9 @@ def _validate_orientation_percentages(
                     "group_counts": result.group_counts,
                     "group_status": result.group_status,
                 },
-                rule_name=rule.name,
+                rule_name="OrientationPercentage",
             )
-            mode = rule.config.mode.upper()
-            if mode == "HARD":
-                errors.append(issue)
-            else:
-                warnings.append(issue)
+        )
 
 
 def _counts_per_panel(grid: List[List[str]]) -> List[Dict[str, int]]:
@@ -1473,20 +1468,40 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
         and rule.config.mode.upper() == "HARD"
         for rule in rules
     )
-    balance_hard = any(
-        isinstance(rule, BalanceRule)
-        and rule.config.enabled
-        and rule.config.mode.upper() == "HARD"
-        for rule in rules
-    )
     if symmetry_hard:
         _validate_symmetry(panels, errors)
-    if balance_hard:
-        _validate_balance(panels, errors)
+    orientation_params = None
+    for rule in rules:
+        if isinstance(rule, OrientationPercentageRule) and rule.config.enabled:
+            orientation_params = rule.config.params
+            break
+    _validate_balance(panels, warnings)
     _validate_surface_plies(panels, rules, errors)
     _validate_no_surface_drop(panels, rules, errors)
     _validate_no_near_midplane_drop(panels, rules, errors)
-    _validate_orientation_percentages(panels, rules, errors, warnings)
+    _validate_orientation_percentages(panels, warnings, orientation_params)
+
+    ignored_rules = []
+    for rule in rules:
+        if isinstance(rule, (BalanceRule, OrientationPercentageRule)) and rule.config.enabled:
+            ignored_rules.append(rule.name)
+    if ignored_rules:
+        warnings.append(
+            ValidationIssue(
+                code="RULE_VALIDATION_ONLY",
+                message=(
+                    "Some rules are treated as validation-only in Basic Mode and ignored by the solver model: "
+                    + ", ".join(sorted(set(ignored_rules)))
+                ),
+                field_path="rules",
+                details={"ignored_rules": sorted(set(ignored_rules))},
+            )
+        )
+    rules = [
+        rule
+        for rule in rules
+        if not isinstance(rule, (BalanceRule, OrientationPercentageRule))
+    ]
 
     targets = _panel_targets(panels)
     T = [panel["thickness"] for panel in panels]

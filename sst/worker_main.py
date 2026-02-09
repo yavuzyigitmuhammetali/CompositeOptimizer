@@ -109,6 +109,7 @@ def _build_problem_for_streaming(request: Dict[str, Any]) -> SSTProblem:
     )
     from sst.rules.dropoff_strategy import DropOffStrategyRule
     from sst.rules.balance import BalanceRule
+    from sst.rules.orientation_percentage import OrientationPercentageRule
     from sst.rules.symmetry import SymmetryRule
 
     errors: List[ValidationIssue] = []
@@ -158,19 +159,23 @@ def _build_problem_for_streaming(request: Dict[str, Any]) -> SSTProblem:
         and rule.config.mode.upper() == "HARD"
         for rule in rules
     )
-    balance_hard = any(
-        isinstance(rule, BalanceRule)
-        and rule.config.enabled
-        and rule.config.mode.upper() == "HARD"
-        for rule in rules
-    )
     if symmetry_hard:
         _validate_symmetry(panels, errors)
-    if balance_hard:
-        _validate_balance(panels, errors)
+    orientation_params = None
+    for rule in rules:
+        if isinstance(rule, OrientationPercentageRule) and rule.config.enabled:
+            orientation_params = rule.config.params
+            break
+    _validate_balance(panels, warnings)
     _validate_surface_plies(panels, rules, errors)
     _validate_no_surface_drop(panels, rules, errors)
-    _validate_orientation_percentages(panels, rules, errors, warnings)
+    _validate_orientation_percentages(panels, warnings, orientation_params)
+
+    rules = [
+        rule
+        for rule in rules
+        if not isinstance(rule, (BalanceRule, OrientationPercentageRule))
+    ]
 
     targets = _panel_targets(panels)
     T = [panel["thickness"] for panel in panels]

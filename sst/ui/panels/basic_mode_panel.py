@@ -76,6 +76,7 @@ class ConfigurePanelsDialog(QDialog):
 
         # Validation summary
         self._validation_label = QLabel()
+        self._validation_label.setWordWrap(True)
         self._validation_label.setStyleSheet("color: #666; font-size: 11px;")
         layout.addWidget(self._validation_label)
 
@@ -150,41 +151,77 @@ class ConfigurePanelsDialog(QDialog):
 
         self._validate()
 
-    def _validate(self) -> List[str]:
+    def _validate(self) -> Dict[str, List[str]]:
         """Validate the panel configuration."""
-        errors = []
+        errors: List[str] = []
+        warnings: List[str] = []
 
         # Check for empty panels
         for i, panel in enumerate(self._panels):
             total = self._calculate_total(panel)
             if total == 0:
-                errors.append(f"Panel {i + 1} has zero thickness")
+                errors.append(self.tr("Panel {idx} has zero thickness").format(idx=i + 1))
 
         # Check panel order (thickest to thinnest)
         for i in range(len(self._panels) - 1):
             t_left = self._calculate_total(self._panels[i])
             t_right = self._calculate_total(self._panels[i + 1])
             if t_left < t_right:
-                errors.append(f"Panel {i + 1} ({t_left}) is thinner than panel {i + 2} ({t_right})")
+                errors.append(
+                    self.tr("Panel {left} ({t_left}) is thinner than panel {right} ({t_right})").format(
+                        left=i + 1,
+                        t_left=t_left,
+                        right=i + 2,
+                        t_right=t_right,
+                    )
+                )
+
+        # Balance warnings
+        for i, panel in enumerate(self._panels):
+            if panel.get("count45", 0) != panel.get("countm45", 0):
+                warnings.append(
+                    self.tr(
+                        "Panel {idx}: +45 and -45 counts are not balanced (+45={plus}, -45={minus})."
+                    ).format(
+                        idx=i + 1,
+                        plus=panel.get("count45", 0),
+                        minus=panel.get("countm45", 0),
+                    )
+                )
+
+        # Orientation percentage warnings (Boeing default bounds)
+        bounds, results = evaluate_orientation_percentage_panels(self._panels, None)
+        for result in results:
+            if result.ok:
+                continue
+            warnings.append(format_orientation_percentage_message(result, bounds))
 
         # Update validation label
         if errors:
-            self._validation_label.setText("\u26a0 " + "; ".join(errors))
+            lines = [self.tr("\u2717 Errors:")] + [f"- {msg}" for msg in errors]
+            if warnings:
+                lines.append(self.tr("\u26a0 Warnings:"))
+                lines.extend(f"- {msg}" for msg in warnings)
+            self._validation_label.setText("\n".join(lines))
             self._validation_label.setStyleSheet("color: #dc3545; font-size: 11px;")
+        elif warnings:
+            lines = [self.tr("\u26a0 Warnings:")] + [f"- {msg}" for msg in warnings]
+            self._validation_label.setText("\n".join(lines))
+            self._validation_label.setStyleSheet("color: #fd7e14; font-size: 11px;")
         else:
             self._validation_label.setText("\u2713 Panel configuration is valid")
             self._validation_label.setStyleSheet("color: #28a745; font-size: 11px;")
 
-        return errors
+        return {"errors": errors, "warnings": warnings}
 
     def _on_accept(self) -> None:
         """Handle accept button."""
-        errors = self._validate()
-        if errors:
+        results = self._validate()
+        if results["errors"]:
             result = QMessageBox.warning(
                 self,
                 self.tr("Validation Warning"),
-                self.tr("The panel configuration has issues:\n\n") + "\n".join(errors) +
+                self.tr("The panel configuration has issues:\n\n") + "\n".join(results["errors"]) +
                 self.tr("\n\nDo you want to save anyway?"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             )
@@ -438,13 +475,17 @@ class BasicModePanel(QGroupBox):
         self._set_indicator(self._symmetry_indicator, symmetry_ok)
 
         # Balance check
-        balance_ok = True
-        for panel in self._panels:
-            if panel.get("count45", 0) != panel.get("countm45", 0):
-                balance_ok = False
-                break
-
-        self._set_indicator(self._balance_indicator, balance_ok)
+        balance_ok = all(
+            panel.get("count45", 0) == panel.get("countm45", 0) for panel in self._panels
+        )
+        if balance_ok:
+            self._set_indicator_status(self._balance_indicator, "OK")
+        else:
+            self._set_indicator_status(
+                self._balance_indicator,
+                "WARN",
+                "Counts mismatch",
+            )
         self._update_orientation_validation()
 
     def _set_indicator(self, label: QLabel, ok: bool) -> None:
@@ -473,36 +514,11 @@ class BasicModePanel(QGroupBox):
             label.setText("N/A")
             label.setStyleSheet("color: #666; font-weight: bold;")
 
-    def _get_orientation_rule_config(self) -> Optional[Dict[str, Any]]:
-        for rule in self._rules_config:
-            name = str(rule.get("name", "")).strip().lower()
-            if name == "orientationpercentage":
-                return rule
-        return None
-
     def _update_orientation_validation(self) -> None:
-        rule_cfg = self._get_orientation_rule_config()
-        if not rule_cfg or not rule_cfg.get("enabled", True):
-            self._set_indicator_status(self._orientation_indicator, "NA")
-            return
-
-        try:
-            params = normalize_orientation_pct_params(rule_cfg.get("params"))
-        except ValueError as exc:
-            self._set_indicator_status(self._orientation_indicator, "WARN", str(exc))
-            return
-        bounds, results = evaluate_orientation_percentage_panels(self._panels, params)
+        bounds, results = evaluate_orientation_percentage_panels(self._panels, None)
         violations = [result for result in results if not result.ok]
-        mode = str(rule_cfg.get("mode", "SOFT")).upper()
         if not violations:
-            if mode == "HARD":
-                self._set_indicator_status(
-                    self._orientation_indicator,
-                    "WARN",
-                    "HARD not supported; treating as SOFT.",
-                )
-            else:
-                self._set_indicator_status(self._orientation_indicator, "OK")
+            self._set_indicator_status(self._orientation_indicator, "OK")
             return
 
         message = format_orientation_percentage_message(violations[0], bounds)
@@ -514,9 +530,6 @@ class BasicModePanel(QGroupBox):
             if len(violations) > 4:
                 suffix += ", ..."
             message += suffix
-
-        if mode == "HARD":
-            message = "HARD not supported; treating as SOFT.\n" + message
         self._set_indicator_status(self._orientation_indicator, "WARN", message)
 
     def get_panels(self) -> List[Dict[str, Any]]:
