@@ -1,6 +1,7 @@
 # CompositeOptimizer
 
 ## How To Run Quality Gate Locally
+- Python: `3.14.3`
 - Install dependencies: `python -m pip install -r requirements.txt`
 - `pytest -q` includes gap tests that are expected to fail until Boeing gaps are implemented.
 - Baseline (exclude gaps, fast): `python -m pytest -q -m "not gap and not slow"`

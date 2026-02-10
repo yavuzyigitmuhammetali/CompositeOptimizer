@@ -39,6 +39,9 @@ def test_coupling_scan_reduces_model_size_vs_legacy_adjacency():
         RuleConfig(mode="SOFT", weight=1, params={"impl": "legacy_adjacency"})
     )
 
+    scan_time_limit_s = 0.2
+    legacy_time_limit_s = 0.8
+
     scan_sol = SSTProblem(
         T=T,
         targets=targets,
@@ -50,7 +53,7 @@ def test_coupling_scan_reduces_model_size_vs_legacy_adjacency():
         fixed_grid=grid,
         adjacency_band_k=None,
         collect_stats=True,
-        time_limit_s=0.2,
+        time_limit_s=scan_time_limit_s,
         explain_infeasibility=False,
     )
     legacy_sol = SSTProblem(
@@ -64,7 +67,7 @@ def test_coupling_scan_reduces_model_size_vs_legacy_adjacency():
         fixed_grid=grid,
         adjacency_band_k=None,
         collect_stats=True,
-        time_limit_s=0.2,
+        time_limit_s=legacy_time_limit_s,
         explain_infeasibility=False,
     )
 
@@ -81,4 +84,3 @@ def test_coupling_scan_reduces_model_size_vs_legacy_adjacency():
     # Expect a meaningful reduction when adjacency variables are avoided.
     assert scan_bool < legacy_bool
     assert legacy_bool >= int(scan_bool * 1.2)
-

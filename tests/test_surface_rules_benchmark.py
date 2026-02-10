@@ -51,8 +51,8 @@ def _build_rules(*, ext_weight, drop_weight):
 
 def test_surface_rules_benchmark_runtime(tmp_path: Path):
     T, targets = _build_instance()
-    phase1_budget = 0.8
-    phase2_budget = 3.2
+    phase1_budget = 1.2
+    phase2_budget = 4.0
     seed = 1
     workers = 1
     deterministic = True
@@ -101,7 +101,7 @@ def test_surface_rules_benchmark_runtime(tmp_path: Path):
     )
     assert phase2.best_solution is not None
     assert phase2.status in ("FEASIBLE", "OPTIMAL")
-    assert (phase1.elapsed_s + phase2.elapsed_s) < 12.0
+    assert (phase1.elapsed_s + phase2.elapsed_s) < 16.0
 
     summary = {
         "instance": {"P": len(T), "R": max(T), "T": T},

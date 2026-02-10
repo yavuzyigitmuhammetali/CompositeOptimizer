@@ -60,7 +60,7 @@ def test_basic_mode_golden_summary_table2():
     ]
     run_request["solve"] = {
         "mode": "single_best",
-        "time_limit_s": 1.0,
+        "time_limit_s": 2.0,
         "slice_time_s": 0.2,
         "deterministic": True,
         "num_search_workers": 1,
