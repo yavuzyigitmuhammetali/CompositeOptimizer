@@ -572,7 +572,46 @@ class BasicModePanel(QGroupBox):
 
     def get_panels(self) -> List[Dict[str, Any]]:
         """Get the panel configurations."""
-        return self._panels
+        return [dict(panel) for panel in self._panels]
+
+    def set_panels(self, panels: List[Dict[str, Any]], *, emit_changed: bool = True) -> bool:
+        """Set panel configurations from an external profile payload."""
+        if not isinstance(panels, list):
+            return False
+
+        sanitized: List[Dict[str, Any]] = []
+        max_count = int(self._panel_count_spin.maximum())
+        for idx, panel in enumerate(panels[:max_count]):
+            if not isinstance(panel, dict):
+                continue
+            entry: Dict[str, Any] = {
+                "name": str(panel.get("name") or f"P{idx + 1}"),
+            }
+            for field in ("count0", "count90", "count45", "countm45"):
+                try:
+                    value = int(panel.get(field, 0) or 0)
+                except Exception:
+                    value = 0
+                entry[field] = max(0, value)
+            sanitized.append(entry)
+
+        if not sanitized:
+            return False
+
+        self.blockSignals(True)
+        self._panel_count_spin.blockSignals(True)
+        try:
+            self._panels = sanitized
+            self._panel_count_spin.setValue(len(self._panels))
+            self._update_summary()
+            self._update_validation()
+        finally:
+            self._panel_count_spin.blockSignals(False)
+            self.blockSignals(False)
+
+        if emit_changed:
+            self.panels_changed.emit()
+        return True
 
     def set_rules_config(self, rules: Optional[List[Dict[str, Any]]]) -> None:
         """Update rules configuration for validation display."""

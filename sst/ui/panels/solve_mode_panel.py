@@ -516,6 +516,134 @@ class SolveModePanel(QGroupBox):
         )
         return config.to_dict()
 
+    @staticmethod
+    def _safe_int(value: Any, fallback: int) -> int:
+        try:
+            return int(value)
+        except Exception:
+            return int(fallback)
+
+    @staticmethod
+    def _safe_float(value: Any, fallback: float) -> float:
+        try:
+            return float(value)
+        except Exception:
+            return float(fallback)
+
+    @staticmethod
+    def _set_spin_clamped(spin: QSpinBox, value: Any) -> None:
+        candidate = SolveModePanel._safe_int(value, spin.value())
+        spin.setValue(max(int(spin.minimum()), min(int(spin.maximum()), candidate)))
+
+    @staticmethod
+    def _set_double_spin_clamped(spin: QDoubleSpinBox, value: Any) -> None:
+        candidate = SolveModePanel._safe_float(value, spin.value())
+        spin.setValue(max(float(spin.minimum()), min(float(spin.maximum()), candidate)))
+
+    def set_solve_config(self, config: Dict[str, Any], *, emit_changed: bool = True) -> bool:
+        """Apply solve configuration from an external profile payload."""
+        if not isinstance(config, dict):
+            return False
+
+        mode_value = str(config.get("mode") or "live").strip().lower()
+        mode_to_id = {
+            "single_best": 0,
+            "timed": 1,
+            "n_best": 2,
+            "test": 3,
+            "live": 4,
+            "live_diversified": 5,
+        }
+        mode_id = mode_to_id.get(mode_value, 4)
+        mode_button = self._mode_group.button(mode_id)
+        if mode_button is None:
+            return False
+
+        self.blockSignals(True)
+        mode_button.blockSignals(True)
+        try:
+            mode_button.setChecked(True)
+            self._params_stack.setCurrentIndex(mode_id)
+            self._apply_mode_visibility(mode_id)
+            self._update_button_texts()
+
+            self._set_spin_clamped(self._seed_spin, config.get("random_seed", self._seed_spin.value()))
+            self._set_spin_clamped(
+                self._workers_spin, config.get("num_search_workers", self._workers_spin.value())
+            )
+            self._deterministic_check.setChecked(bool(config.get("deterministic", self._deterministic_check.isChecked())))
+            self._on_deterministic_changed(self._deterministic_check.checkState().value)
+
+            self._set_double_spin_clamped(self._single_time_limit, config.get("time_limit_s", self._single_time_limit.value()))
+            self._set_double_spin_clamped(self._single_slice, config.get("slice_time_s", self._single_slice.value()))
+
+            self._set_double_spin_clamped(self._timed_budget, config.get("total_time_budget_s", self._timed_budget.value()))
+            self._set_double_spin_clamped(self._timed_slice, config.get("slice_time_s", self._timed_slice.value()))
+            self._set_double_spin_clamped(
+                self._timed_per_attempt,
+                config.get("per_attempt_cut_time_s", self._timed_per_attempt.value()),
+            )
+
+            self._set_spin_clamped(self._nbest_n, config.get("n_best", self._nbest_n.value()))
+            self._set_double_spin_clamped(self._nbest_budget, config.get("total_time_budget_s", self._nbest_budget.value()))
+            self._set_double_spin_clamped(
+                self._nbest_per_attempt,
+                config.get("per_attempt_cut_time_s", self._nbest_per_attempt.value()),
+            )
+            self._set_double_spin_clamped(self._nbest_slice, config.get("slice_time_s", self._nbest_slice.value()))
+            self._set_spin_clamped(self._nbest_patience, config.get("stall_patience", self._nbest_patience.value()))
+
+            self._set_spin_clamped(self._test_topn, config.get("top_n", self._test_topn.value()))
+
+            self._set_spin_clamped(self._live_topn, config.get("top_n", self._live_topn.value()))
+            self._set_spin_clamped(
+                self._live_auto_next_time,
+                config.get("auto_next_time_sec", self._live_auto_next_time.value()),
+            )
+            self._set_spin_clamped(
+                self._live_auto_next_penalty,
+                config.get("auto_next_penalty_threshold", self._live_auto_next_penalty.value()),
+            )
+
+            self._set_spin_clamped(self._div_topn, config.get("top_n", self._div_topn.value()))
+            self._set_spin_clamped(
+                self._div_auto_next_time_base,
+                config.get("auto_next_time_base_sec", config.get("auto_next_time_sec", self._div_auto_next_time_base.value())),
+            )
+            self._set_spin_clamped(
+                self._div_auto_next_time_step,
+                config.get("auto_next_time_step_sec", self._div_auto_next_time_step.value()),
+            )
+            self._set_spin_clamped(
+                self._div_auto_next_time_max,
+                config.get("auto_next_time_max_sec", self._div_auto_next_time_max.value()),
+            )
+            self._set_spin_clamped(
+                self._div_auto_next_penalty_base,
+                config.get(
+                    "auto_next_penalty_base",
+                    config.get("auto_next_penalty_threshold", self._div_auto_next_penalty_base.value()),
+                ),
+            )
+            self._set_spin_clamped(
+                self._div_auto_next_penalty_step,
+                config.get("auto_next_penalty_step", self._div_auto_next_penalty_step.value()),
+            )
+            self._set_spin_clamped(
+                self._div_auto_next_penalty_max,
+                config.get("auto_next_penalty_max", self._div_auto_next_penalty_max.value()),
+            )
+
+            if "engine_settings_expanded" in config:
+                self._engine_group.setChecked(bool(config.get("engine_settings_expanded")))
+        finally:
+            mode_button.blockSignals(False)
+            self.blockSignals(False)
+
+        if emit_changed:
+            self.config_changed.emit()
+        return True
+
     def get_live_diversified_autonext_config(self) -> Dict[str, int]:
         return {
             "auto_next_time_base_sec": int(self._div_auto_next_time_base.value()),

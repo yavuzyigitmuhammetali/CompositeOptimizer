@@ -845,7 +845,7 @@ class RuleSetPanel(QGroupBox):
         self._drop_valley_count_spin: Optional[QSpinBox] = None
         self._drop_valley_depth_label: Optional[QLabel] = None
         self._drop_valley_depth_spin: Optional[QSpinBox] = None
-        self._preset_label: Optional[QLabel] = None
+        self._preset_combo: Optional[QComboBox] = None
         self._drop_group: Optional[QGroupBox] = None
         self._setup_ui()
 
@@ -855,20 +855,6 @@ class RuleSetPanel(QGroupBox):
 
         layout = QVBoxLayout(self)
         layout.setSpacing(8)
-
-        # Preset selector
-        preset_layout = QHBoxLayout()
-        self._preset_label = QLabel(self.tr("Preset:"))
-        preset_layout.addWidget(self._preset_label)
-
-        self._preset_combo = QComboBox()
-        for preset_name in PRESETS.keys():
-            self._preset_combo.addItem(preset_name)
-        self._preset_combo.setCurrentIndex(0)
-        self._preset_combo.currentIndexChanged.connect(self._on_preset_changed)
-        preset_layout.addWidget(self._preset_combo, 1)
-
-        layout.addLayout(preset_layout)
 
         # Drop-Off Strategy controls
         self._drop_group = QGroupBox(self.tr("Drop-Off Strategy"))
@@ -968,6 +954,8 @@ class RuleSetPanel(QGroupBox):
 
     def _on_preset_changed(self, index: int) -> None:
         """Handle preset selection change."""
+        if self._preset_combo is None:
+            return
         preset_name = self._preset_combo.currentText()
         self._apply_preset(preset_name)
 
@@ -1081,6 +1069,81 @@ class RuleSetPanel(QGroupBox):
             "params": params,
         }
 
+    def set_profile_config(
+        self,
+        *,
+        rules: Optional[List[Dict[str, Any]]],
+        drop_off: Optional[Dict[str, Any]],
+        emit_changed: bool = True,
+    ) -> bool:
+        """Apply profile payload for rules + drop-off settings."""
+        if rules is None:
+            rules = []
+        if not isinstance(rules, list):
+            return False
+
+        self.blockSignals(True)
+        try:
+            for widget in self._rule_widgets.values():
+                widget.set_config({"enabled": False})
+
+            for config in rules:
+                if not isinstance(config, dict):
+                    continue
+                rule_name = str(config.get("name") or "")
+                widget = self._rule_widgets.get(rule_name)
+                if widget is None:
+                    continue
+                widget.set_config(config)
+
+            if isinstance(drop_off, dict):
+                if self._drop_enabled_checkbox is not None:
+                    self._drop_enabled_checkbox.setChecked(bool(drop_off.get("enabled", True)))
+
+                strategy_id = str(drop_off.get("strategy_id", "FAST"))
+                if self._drop_strategy_combo is not None:
+                    idx = self._drop_strategy_combo.findData(strategy_id)
+                    if idx < 0:
+                        idx = 0
+                    self._drop_strategy_combo.setCurrentIndex(idx)
+
+                try:
+                    drop_weight = int(drop_off.get("weight", 10) or 0)
+                except Exception:
+                    drop_weight = 10
+                drop_weight = max(0, min(int(self._rule_weight_max), drop_weight))
+                if self._drop_weight_slider is not None:
+                    self._drop_weight_slider.setValue(drop_weight)
+                if self._drop_weight_spin is not None:
+                    self._drop_weight_spin.setValue(drop_weight)
+
+                params = drop_off.get("params")
+                if isinstance(params, dict):
+                    try:
+                        valley_count = int(params.get("valley_count_weight", 1) or 0)
+                    except Exception:
+                        valley_count = 1
+                    try:
+                        valley_depth = int(params.get("valley_depth_weight", 1) or 0)
+                    except Exception:
+                        valley_depth = 1
+                    if self._drop_valley_count_spin is not None:
+                        self._drop_valley_count_spin.setValue(
+                            max(int(self._drop_valley_count_spin.minimum()), min(int(self._drop_valley_count_spin.maximum()), valley_count))
+                        )
+                    if self._drop_valley_depth_spin is not None:
+                        self._drop_valley_depth_spin.setValue(
+                            max(int(self._drop_valley_depth_spin.minimum()), min(int(self._drop_valley_depth_spin.maximum()), valley_depth))
+                        )
+
+            self._update_drop_enabled_state()
+        finally:
+            self.blockSignals(False)
+
+        if emit_changed:
+            self.changed.emit()
+        return True
+
     def _update_drop_strategy_visibility(self) -> None:
         strategy = "FAST"
         if self._drop_strategy_combo is not None:
@@ -1140,8 +1203,6 @@ class RuleSetPanel(QGroupBox):
 
     def retranslate_ui(self) -> None:
         self.setTitle(self.tr("Rule Set"))
-        if self._preset_label is not None:
-            self._preset_label.setText(self.tr("Preset:"))
         if self._drop_group is not None:
             self._drop_group.setTitle(self.tr("Drop-Off Strategy"))
         if self._drop_enabled_checkbox is not None:

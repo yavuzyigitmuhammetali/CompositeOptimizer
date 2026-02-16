@@ -367,6 +367,11 @@ QPushButton {{
     min-height: 20px;
 }}
 
+QPushButton[compactAction="true"] {{
+    padding: 0px {s.sm}px;
+    min-height: 14px;
+}}
+
 QPushButton:hover {{
     border-color: {c.text_muted};
 }}

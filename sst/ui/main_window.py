@@ -14,6 +14,7 @@ from PySide6.QtCore import QProcess, QSettings, QTimer, Signal, Slot, Qt
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QDockWidget,
     QCheckBox,
     QDialog,
@@ -58,6 +59,14 @@ from sst.ui.i18n import (
     get_translation_manager,
 )
 from sst.ui.platform import open_path_in_file_manager
+from sst.ui.profiles import (
+    PROFILE_SCOPE_BASIC_INPUTS,
+    PROFILE_SCOPE_RULE_SET,
+    ProfileScopeStore,
+    UiProfile,
+    UiProfilesRepository,
+    UiProfilesStore,
+)
 from sst.ui.theme import (
     DEFAULT_THEME,
     THEME_EMBER,
@@ -143,6 +152,16 @@ class MainWindow(QMainWindow):
         self._last_viewport: Optional[ViewportClass] = None
         self._language_actions: Dict[str, QAction] = {}
         self._theme_actions: Dict[str, QAction] = {}
+        self._profile_repository = UiProfilesRepository()
+        self._ui_profiles_store = UiProfilesStore.empty()
+        self._rule_profiles: Dict[str, UiProfile] = {}
+        self._basic_input_profiles: Dict[str, UiProfile] = {}
+        self._active_rule_profile_name: Optional[str] = None
+        self._active_basic_profile_name: Optional[str] = None
+        self._rule_profile_dirty: bool = False
+        self._basic_profile_dirty: bool = False
+        self._rule_profile_applying: bool = False
+        self._basic_profile_applying: bool = False
         self._settings = QSettings()
         dev_mode_value = str(self._settings.value("ui/developer_mode", "false")).strip().lower()
         self._dev_mode_enabled = dev_mode_value in {"1", "true", "yes", "on"}
@@ -167,6 +186,7 @@ class MainWindow(QMainWindow):
         self._setup_ui()
         self._setup_timers()
         self._connect_signals()
+        self._load_ui_profiles()
         self._apply_adaptive_layout(force=True)
 
     def _setup_ui(self) -> None:
@@ -202,20 +222,96 @@ class MainWindow(QMainWindow):
         left_layout.setContentsMargins(8, 8, 8, 8)
         left_layout.setSpacing(10)
 
+        # Rule set profiles
+        self._rule_profiles_frame = QFrame()
+        self._rule_profiles_frame.setObjectName("ruleProfilesFrame")
+        rule_profiles_layout = QHBoxLayout(self._rule_profiles_frame)
+        rule_profiles_layout.setContentsMargins(0, 0, 0, 0)
+        rule_profiles_layout.setSpacing(6)
+
+        self._rule_profiles_label = QLabel(self.tr("Rule Profile:"))
+        self._rule_profiles_label.setProperty("variant", "muted")
+        rule_profiles_layout.addWidget(self._rule_profiles_label)
+
+        self._rule_profiles_combo = QComboBox()
+        self._rule_profiles_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._rule_profiles_combo.currentIndexChanged.connect(self._on_rule_profile_selected)
+        rule_profiles_layout.addWidget(self._rule_profiles_combo, 1)
+
+        self._rule_profiles_new_button = QPushButton(self.tr("New"))
+        self._rule_profiles_new_button.setProperty("role", "info")
+        self._rule_profiles_new_button.setProperty("compactAction", True)
+        self._rule_profiles_new_button.clicked.connect(self._on_new_rule_profile)
+        rule_profiles_layout.addWidget(self._rule_profiles_new_button)
+
+        self._rule_profiles_save_button = QPushButton(self.tr("Save"))
+        self._rule_profiles_save_button.setProperty("role", "primary")
+        self._rule_profiles_save_button.setProperty("compactAction", True)
+        self._rule_profiles_save_button.clicked.connect(self._on_save_rule_profile)
+        rule_profiles_layout.addWidget(self._rule_profiles_save_button)
+
+        self._rule_profiles_status_label = QLabel("")
+        self._rule_profiles_status_label.setProperty("variant", "muted")
+        rule_profiles_layout.addWidget(self._rule_profiles_status_label)
+
         # Rule Set Panel
         self._rule_panel = RuleSetPanel()
         self._rule_panel.set_rule_weight_max(self._rule_weight_max, emit_changed=False)
         left_layout.addWidget(self._rule_panel)
+        rule_panel_layout = self._rule_panel.layout()
+        if isinstance(rule_panel_layout, QVBoxLayout):
+            rule_panel_layout.insertWidget(0, self._rule_profiles_frame)
+        else:
+            self._rule_profiles_frame.setParent(self._rule_panel)
+
+        # Basic input profiles
+        self._basic_profiles_frame = QFrame()
+        self._basic_profiles_frame.setObjectName("basicProfilesFrame")
+        basic_profiles_layout = QHBoxLayout(self._basic_profiles_frame)
+        basic_profiles_layout.setContentsMargins(0, 0, 0, 0)
+        basic_profiles_layout.setSpacing(6)
+
+        self._basic_profiles_label = QLabel(self.tr("Input Profile:"))
+        self._basic_profiles_label.setProperty("variant", "muted")
+        basic_profiles_layout.addWidget(self._basic_profiles_label)
+
+        self._basic_profiles_combo = QComboBox()
+        self._basic_profiles_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._basic_profiles_combo.currentIndexChanged.connect(self._on_basic_profile_selected)
+        basic_profiles_layout.addWidget(self._basic_profiles_combo, 1)
+
+        self._basic_profiles_new_button = QPushButton(self.tr("New"))
+        self._basic_profiles_new_button.setProperty("role", "info")
+        self._basic_profiles_new_button.setProperty("compactAction", True)
+        self._basic_profiles_new_button.clicked.connect(self._on_new_basic_profile)
+        basic_profiles_layout.addWidget(self._basic_profiles_new_button)
+
+        self._basic_profiles_save_button = QPushButton(self.tr("Save"))
+        self._basic_profiles_save_button.setProperty("role", "primary")
+        self._basic_profiles_save_button.setProperty("compactAction", True)
+        self._basic_profiles_save_button.clicked.connect(self._on_save_basic_profile)
+        basic_profiles_layout.addWidget(self._basic_profiles_save_button)
+
+        self._basic_profiles_status_label = QLabel("")
+        self._basic_profiles_status_label.setProperty("variant", "muted")
+        basic_profiles_layout.addWidget(self._basic_profiles_status_label)
 
         # Basic Mode Panel
         self._basic_mode_panel = BasicModePanel()
         left_layout.addWidget(self._basic_mode_panel)
+        basic_panel_layout = self._basic_mode_panel.layout()
+        if isinstance(basic_panel_layout, QVBoxLayout):
+            basic_panel_layout.insertWidget(0, self._basic_profiles_frame)
+        else:
+            self._basic_profiles_frame.setParent(self._basic_mode_panel)
         self._rule_panel.changed.connect(self._on_rules_changed)
+        self._rule_panel.changed.connect(self._on_rule_profile_controls_changed)
         self._on_rules_changed()
 
         # Solve Mode Panel
         self._solve_mode_panel = SolveModePanel()
         left_layout.addWidget(self._solve_mode_panel)
+        self._basic_mode_panel.panels_changed.connect(self._on_basic_profile_controls_changed)
 
         # Connect start button
         self._solve_mode_panel.start_requested.connect(self._on_start_solve)
@@ -441,7 +537,13 @@ class MainWindow(QMainWindow):
         self._refresh_theme_menu_checks()
 
     def _setup_tab_order(self) -> None:
-        self.setTabOrder(self._rule_panel, self._basic_mode_panel)
+        self.setTabOrder(self._rule_profiles_combo, self._rule_profiles_new_button)
+        self.setTabOrder(self._rule_profiles_new_button, self._rule_profiles_save_button)
+        self.setTabOrder(self._rule_profiles_save_button, self._rule_panel)
+        self.setTabOrder(self._rule_panel, self._basic_profiles_combo)
+        self.setTabOrder(self._basic_profiles_combo, self._basic_profiles_new_button)
+        self.setTabOrder(self._basic_profiles_new_button, self._basic_profiles_save_button)
+        self.setTabOrder(self._basic_profiles_save_button, self._basic_mode_panel)
         self.setTabOrder(self._basic_mode_panel, self._solve_mode_panel)
         self.setTabOrder(self._solve_mode_panel, self._results_panel)
 
@@ -469,6 +571,489 @@ class MainWindow(QMainWindow):
 
     def _on_rules_changed(self) -> None:
         self._basic_mode_panel.set_rules_config(self._rule_panel.get_rules_config())
+
+    @staticmethod
+    def _clone_json_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            encoded = json.dumps(payload, ensure_ascii=False)
+            decoded = json.loads(encoded)
+            return decoded if isinstance(decoded, dict) else {}
+        except Exception:
+            return {}
+
+    def _collect_rule_profile_payload(self) -> Dict[str, Any]:
+        payload = {
+            "rules": self._rule_panel.get_rules_config(),
+            "drop_off": self._rule_panel.get_drop_off_config(),
+        }
+        return self._clone_json_payload(payload)
+
+    def _apply_rule_profile_payload(self, payload: Dict[str, Any]) -> bool:
+        if not isinstance(payload, dict):
+            return False
+        rules = payload.get("rules") if isinstance(payload.get("rules"), list) else []
+        drop_off = payload.get("drop_off") if isinstance(payload.get("drop_off"), dict) else {}
+        self._rule_profile_applying = True
+        try:
+            applied = self._rule_panel.set_profile_config(
+                rules=rules,
+                drop_off=drop_off,
+                emit_changed=False,
+            )
+            if not applied:
+                return False
+            self._on_rules_changed()
+        finally:
+            self._rule_profile_applying = False
+        return True
+
+    def _collect_basic_profile_payload(self) -> Dict[str, Any]:
+        payload = {
+            "panels": self._basic_mode_panel.get_panels(),
+        }
+        return self._clone_json_payload(payload)
+
+    def _apply_basic_profile_payload(self, payload: Dict[str, Any]) -> bool:
+        if not isinstance(payload, dict):
+            return False
+        panels = payload.get("panels") if isinstance(payload.get("panels"), list) else []
+        self._basic_profile_applying = True
+        try:
+            applied = self._basic_mode_panel.set_panels(
+                panels,
+                emit_changed=False,
+            )
+            if not applied:
+                return False
+        finally:
+            self._basic_profile_applying = False
+        return True
+
+    @staticmethod
+    def _normalized_profile_name(name: str) -> str:
+        return str(name or "").strip().lower()
+
+    def _profile_name_exists(self, name: str, *, profiles: Dict[str, UiProfile]) -> Optional[str]:
+        target = self._normalized_profile_name(name)
+        if not target:
+            return None
+        for existing in profiles.keys():
+            if self._normalized_profile_name(existing) == target:
+                return existing
+        return None
+
+    def _refresh_profile_combo(
+        self,
+        combo: QComboBox,
+        *,
+        profiles: Dict[str, UiProfile],
+        active_profile_name: Optional[str],
+    ) -> None:
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            combo.addItem(self.tr("Select profile..."), None)
+            for name in sorted(profiles.keys(), key=lambda item: item.lower()):
+                combo.addItem(name, name)
+            if active_profile_name:
+                idx = combo.findData(active_profile_name)
+                combo.setCurrentIndex(idx if idx >= 0 else 0)
+            else:
+                combo.setCurrentIndex(0)
+        finally:
+            combo.blockSignals(False)
+
+    def _refresh_rule_profile_combo(self) -> None:
+        self._refresh_profile_combo(
+            self._rule_profiles_combo,
+            profiles=self._rule_profiles,
+            active_profile_name=self._active_rule_profile_name,
+        )
+
+    def _refresh_basic_profile_combo(self) -> None:
+        self._refresh_profile_combo(
+            self._basic_profiles_combo,
+            profiles=self._basic_input_profiles,
+            active_profile_name=self._active_basic_profile_name,
+        )
+
+    def _set_rule_profile_dirty(self, dirty: bool) -> None:
+        self._rule_profile_dirty = bool(dirty)
+        has_active = bool(self._active_rule_profile_name)
+        self._rule_profiles_save_button.setEnabled(has_active)
+        self._update_rule_profile_status_text()
+
+    def _set_basic_profile_dirty(self, dirty: bool) -> None:
+        self._basic_profile_dirty = bool(dirty)
+        has_active = bool(self._active_basic_profile_name)
+        self._basic_profiles_save_button.setEnabled(has_active)
+        self._update_basic_profile_status_text()
+
+    def _update_rule_profile_status_text(self) -> None:
+        if not self._active_rule_profile_name:
+            self._rule_profiles_status_label.setText(self.tr("No profile selected"))
+            return
+        if self._rule_profile_dirty:
+            self._rule_profiles_status_label.setText(self.tr("Unsaved changes"))
+            return
+        self._rule_profiles_status_label.setText(self.tr("Saved"))
+
+    def _update_basic_profile_status_text(self) -> None:
+        if not self._active_basic_profile_name:
+            self._basic_profiles_status_label.setText(self.tr("No profile selected"))
+            return
+        if self._basic_profile_dirty:
+            self._basic_profiles_status_label.setText(self.tr("Unsaved changes"))
+            return
+        self._basic_profiles_status_label.setText(self.tr("Saved"))
+
+    def _persist_ui_profile_store(self) -> bool:
+        try:
+            store = UiProfilesStore(
+                scopes={
+                    PROFILE_SCOPE_RULE_SET: ProfileScopeStore(
+                        profiles=dict(self._rule_profiles),
+                        active_profile_name=self._active_rule_profile_name,
+                    ),
+                    PROFILE_SCOPE_BASIC_INPUTS: ProfileScopeStore(
+                        profiles=dict(self._basic_input_profiles),
+                        active_profile_name=self._active_basic_profile_name,
+                    ),
+                }
+            )
+            self._profile_repository.save(store)
+            self._ui_profiles_store = store
+            return True
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                self.tr("Profile Save Error"),
+                self.tr("Failed to persist profiles: {error}").format(error=exc),
+            )
+            return False
+
+    def _save_active_rule_profile(self, *, show_feedback: bool) -> bool:
+        profile_name = self._active_rule_profile_name
+        if not profile_name:
+            QMessageBox.warning(
+                self,
+                self.tr("Save Rule Profile"),
+                self.tr("Select or create a profile first."),
+            )
+            return False
+        payload = self._collect_rule_profile_payload()
+        now_ms = int(time.time() * 1000)
+        existing = self._rule_profiles.get(profile_name)
+        created_at_ms = existing.created_at_ms if existing is not None else now_ms
+        self._rule_profiles[profile_name] = UiProfile(
+            name=profile_name,
+            payload=payload,
+            created_at_ms=created_at_ms,
+            updated_at_ms=now_ms,
+        )
+        if not self._persist_ui_profile_store():
+            return False
+        self._set_rule_profile_dirty(False)
+        if show_feedback:
+            self._statusbar.showMessage(self.tr("Rule profile saved"), 2500)
+        return True
+
+    def _save_active_basic_profile(self, *, show_feedback: bool) -> bool:
+        profile_name = self._active_basic_profile_name
+        if not profile_name:
+            QMessageBox.warning(
+                self,
+                self.tr("Save Input Profile"),
+                self.tr("Select or create a profile first."),
+            )
+            return False
+        payload = self._collect_basic_profile_payload()
+        now_ms = int(time.time() * 1000)
+        existing = self._basic_input_profiles.get(profile_name)
+        created_at_ms = existing.created_at_ms if existing is not None else now_ms
+        self._basic_input_profiles[profile_name] = UiProfile(
+            name=profile_name,
+            payload=payload,
+            created_at_ms=created_at_ms,
+            updated_at_ms=now_ms,
+        )
+        if not self._persist_ui_profile_store():
+            return False
+        self._set_basic_profile_dirty(False)
+        if show_feedback:
+            self._statusbar.showMessage(self.tr("Input profile saved"), 2500)
+        return True
+
+    def _confirm_unsaved_rule_profile_changes(self) -> bool:
+        if not self._rule_profile_dirty or not self._active_rule_profile_name:
+            return True
+        choice = QMessageBox.question(
+            self,
+            self.tr("Unsaved Rule Profile Changes"),
+            self.tr("Save changes to rule profile '{name}' before switching?").format(
+                name=self._active_rule_profile_name
+            ),
+            QMessageBox.StandardButton.Save
+            | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save,
+        )
+        if choice == QMessageBox.StandardButton.Save:
+            return self._save_active_rule_profile(show_feedback=False)
+        if choice == QMessageBox.StandardButton.Discard:
+            return True
+        return False
+
+    def _confirm_unsaved_basic_profile_changes(self) -> bool:
+        if not self._basic_profile_dirty or not self._active_basic_profile_name:
+            return True
+        choice = QMessageBox.question(
+            self,
+            self.tr("Unsaved Input Profile Changes"),
+            self.tr("Save changes to input profile '{name}' before switching?").format(
+                name=self._active_basic_profile_name
+            ),
+            QMessageBox.StandardButton.Save
+            | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save,
+        )
+        if choice == QMessageBox.StandardButton.Save:
+            return self._save_active_basic_profile(show_feedback=False)
+        if choice == QMessageBox.StandardButton.Discard:
+            return True
+        return False
+
+    def _load_ui_profiles(self) -> None:
+        store = self._profile_repository.load()
+        self._ui_profiles_store = store
+        rule_scope = store.scope(PROFILE_SCOPE_RULE_SET)
+        basic_scope = store.scope(PROFILE_SCOPE_BASIC_INPUTS)
+        self._rule_profiles = dict(rule_scope.profiles)
+        self._basic_input_profiles = dict(basic_scope.profiles)
+
+        self._active_rule_profile_name = None
+        self._active_basic_profile_name = None
+        self._set_rule_profile_dirty(False)
+        self._set_basic_profile_dirty(False)
+        self._refresh_rule_profile_combo()
+        self._refresh_basic_profile_combo()
+
+        rule_target = rule_scope.active_profile_name
+        if rule_target is None and self._rule_profiles:
+            rule_target = sorted(self._rule_profiles.keys(), key=lambda item: item.lower())[0]
+        if rule_target:
+            self._load_rule_profile(rule_target, persist=False)
+
+        basic_target = basic_scope.active_profile_name
+        if basic_target is None and self._basic_input_profiles:
+            basic_target = sorted(self._basic_input_profiles.keys(), key=lambda item: item.lower())[0]
+        if basic_target:
+            self._load_basic_profile(basic_target, persist=False)
+
+    def _load_rule_profile(self, profile_name: str, *, persist: bool) -> bool:
+        profile = self._rule_profiles.get(profile_name)
+        if profile is None:
+            return False
+        if not self._apply_rule_profile_payload(profile.payload):
+            return False
+        self._active_rule_profile_name = profile_name
+        self._refresh_rule_profile_combo()
+        if persist and not self._persist_ui_profile_store():
+            return False
+        self._set_rule_profile_dirty(False)
+        return True
+
+    def _load_basic_profile(self, profile_name: str, *, persist: bool) -> bool:
+        profile = self._basic_input_profiles.get(profile_name)
+        if profile is None:
+            return False
+        if not self._apply_basic_profile_payload(profile.payload):
+            return False
+        self._active_basic_profile_name = profile_name
+        self._refresh_basic_profile_combo()
+        if persist and not self._persist_ui_profile_store():
+            return False
+        self._set_basic_profile_dirty(False)
+        return True
+
+    def _on_new_rule_profile(self) -> None:
+        if not self._confirm_unsaved_rule_profile_changes():
+            return
+
+        name, ok = QInputDialog.getText(
+            self,
+            self.tr("New Rule Profile"),
+            self.tr("Rule profile name:"),
+            text=self.tr("New Rule Profile"),
+        )
+        if not ok:
+            return
+        profile_name = str(name or "").strip()
+        if not profile_name:
+            QMessageBox.warning(
+                self,
+                self.tr("New Rule Profile"),
+                self.tr("Profile name cannot be empty."),
+            )
+            return
+        existing = self._profile_name_exists(profile_name, profiles=self._rule_profiles)
+        if existing is not None:
+            QMessageBox.information(
+                self,
+                self.tr("New Rule Profile"),
+                self.tr("A profile named '{name}' already exists.").format(name=existing),
+            )
+            self._active_rule_profile_name = existing
+            self._refresh_rule_profile_combo()
+            self._set_rule_profile_dirty(False)
+            return
+
+        now_ms = int(time.time() * 1000)
+        self._rule_profiles[profile_name] = UiProfile(
+            name=profile_name,
+            payload=self._collect_rule_profile_payload(),
+            created_at_ms=now_ms,
+            updated_at_ms=now_ms,
+        )
+        self._active_rule_profile_name = profile_name
+        self._refresh_rule_profile_combo()
+        self._set_rule_profile_dirty(True)
+        self._statusbar.showMessage(
+            self.tr("Rule profile '{name}' created. Adjust settings and click Save.").format(
+                name=profile_name
+            ),
+            3500,
+        )
+
+    def _on_new_basic_profile(self) -> None:
+        if not self._confirm_unsaved_basic_profile_changes():
+            return
+
+        name, ok = QInputDialog.getText(
+            self,
+            self.tr("New Input Profile"),
+            self.tr("Input profile name:"),
+            text=self.tr("New Input Profile"),
+        )
+        if not ok:
+            return
+        profile_name = str(name or "").strip()
+        if not profile_name:
+            QMessageBox.warning(
+                self,
+                self.tr("New Input Profile"),
+                self.tr("Profile name cannot be empty."),
+            )
+            return
+        existing = self._profile_name_exists(profile_name, profiles=self._basic_input_profiles)
+        if existing is not None:
+            QMessageBox.information(
+                self,
+                self.tr("New Input Profile"),
+                self.tr("A profile named '{name}' already exists.").format(name=existing),
+            )
+            self._active_basic_profile_name = existing
+            self._refresh_basic_profile_combo()
+            self._set_basic_profile_dirty(False)
+            return
+
+        now_ms = int(time.time() * 1000)
+        self._basic_input_profiles[profile_name] = UiProfile(
+            name=profile_name,
+            payload=self._collect_basic_profile_payload(),
+            created_at_ms=now_ms,
+            updated_at_ms=now_ms,
+        )
+        self._active_basic_profile_name = profile_name
+        self._refresh_basic_profile_combo()
+        self._set_basic_profile_dirty(True)
+        self._statusbar.showMessage(
+            self.tr("Input profile '{name}' created. Adjust settings and click Save.").format(
+                name=profile_name
+            ),
+            3500,
+        )
+
+    def _on_save_rule_profile(self) -> None:
+        self._save_active_rule_profile(show_feedback=True)
+
+    def _on_save_basic_profile(self) -> None:
+        self._save_active_basic_profile(show_feedback=True)
+
+    def _on_rule_profile_selected(self, _index: int) -> None:
+        if self._rule_profile_applying:
+            return
+
+        selected = self._rule_profiles_combo.currentData()
+        selected_name = str(selected).strip() if isinstance(selected, str) else None
+        current_name = self._active_rule_profile_name
+
+        if selected_name == current_name:
+            return
+
+        if not self._confirm_unsaved_rule_profile_changes():
+            self._refresh_rule_profile_combo()
+            return
+
+        if not selected_name:
+            self._active_rule_profile_name = None
+            if self._persist_ui_profile_store():
+                self._set_rule_profile_dirty(False)
+            return
+
+        if not self._load_rule_profile(selected_name, persist=True):
+            QMessageBox.warning(
+                self,
+                self.tr("Rule Profile Load Error"),
+                self.tr("Failed to apply profile '{name}'.").format(name=selected_name),
+            )
+            self._refresh_rule_profile_combo()
+            return
+
+    def _on_basic_profile_selected(self, _index: int) -> None:
+        if self._basic_profile_applying:
+            return
+
+        selected = self._basic_profiles_combo.currentData()
+        selected_name = str(selected).strip() if isinstance(selected, str) else None
+        current_name = self._active_basic_profile_name
+
+        if selected_name == current_name:
+            return
+
+        if not self._confirm_unsaved_basic_profile_changes():
+            self._refresh_basic_profile_combo()
+            return
+
+        if not selected_name:
+            self._active_basic_profile_name = None
+            if self._persist_ui_profile_store():
+                self._set_basic_profile_dirty(False)
+            return
+
+        if not self._load_basic_profile(selected_name, persist=True):
+            QMessageBox.warning(
+                self,
+                self.tr("Input Profile Load Error"),
+                self.tr("Failed to apply profile '{name}'.").format(name=selected_name),
+            )
+            self._refresh_basic_profile_combo()
+            return
+
+    def _on_rule_profile_controls_changed(self) -> None:
+        if self._rule_profile_applying:
+            return
+        if not self._active_rule_profile_name:
+            return
+        self._set_rule_profile_dirty(True)
+
+    def _on_basic_profile_controls_changed(self) -> None:
+        if self._basic_profile_applying:
+            return
+        if not self._active_basic_profile_name:
+            return
+        self._set_basic_profile_dirty(True)
 
     def _log(self, message: str) -> None:
         """Add a message to the log panel."""
@@ -762,6 +1347,12 @@ class MainWindow(QMainWindow):
         self._open_settings_action.setText(self.tr("Open Settings..."))
         self._developer_mode_action.setText(self.tr("Developer Mode"))
         self._console_visible_action.setText(self.tr("Show Console"))
+        self._rule_profiles_label.setText(self.tr("Rule Profile:"))
+        self._rule_profiles_new_button.setText(self.tr("New"))
+        self._rule_profiles_save_button.setText(self.tr("Save"))
+        self._basic_profiles_label.setText(self.tr("Input Profile:"))
+        self._basic_profiles_new_button.setText(self.tr("New"))
+        self._basic_profiles_save_button.setText(self.tr("Save"))
         self._refresh_rule_weight_max_menu_label()
         self._theme_menu.setTitle(self.tr("Theme"))
         self._language_menu.setTitle(self.tr("&Language"))
@@ -770,6 +1361,10 @@ class MainWindow(QMainWindow):
 
         self._refresh_language_menu_checks()
         self._refresh_theme_menu_checks()
+        self._refresh_rule_profile_combo()
+        self._refresh_basic_profile_combo()
+        self._update_rule_profile_status_text()
+        self._update_basic_profile_status_text()
         self._set_status_value(self._status_value)
         self._set_elapsed_value(self._elapsed_value)
         self._set_solutions_value(self._solutions_value)
