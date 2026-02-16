@@ -71,3 +71,119 @@ def test_results_panel_leaderboard_row_renders_colored_preview(qapp):
     assert samples[4] == "#ffffff"  # DROP
 
     assert "Rank: 1" in panel._details_text.toPlainText()
+
+
+@pytest.mark.smoke
+def test_results_panel_leaderboard_hover_shows_soft_rule_summary(qapp):
+    from sst.ui.panels.results_panel import ResultsPanel
+
+    panel = ResultsPanel()
+    panel.show()
+
+    entries = [
+        {
+            "signature": "sig1",
+            "soft_penalty_total": 15,
+            "solution_id": 1,
+            "payload": {"grid": [["0"]]},
+            "soft_breakdown": {"RuleA": 12, "RuleB": 3},
+        },
+    ]
+    panel.update_leaderboard(entries)
+
+    tooltip = panel._leaderboard_table.item(0, 0).toolTip()
+    assert "Soft penalties (total 15):" in tooltip
+    assert "RuleA: 12" in tooltip
+    assert "RuleB: 3" in tooltip
+
+
+@pytest.mark.smoke
+def test_results_panel_leaderboard_double_click_opens_report(qapp):
+    from PySide6.QtTest import QTest
+
+    from sst.ui.panels.results_panel import ResultsPanel
+
+    panel = ResultsPanel()
+    panel.show()
+    QTest.qWait(10)
+
+    entries = [
+        {
+            "signature": "sig1",
+            "soft_penalty_total": 10,
+            "solution_id": 42,
+            "payload": {"run_id": 7, "solution_id": 42, "grid": [["0"]]},
+            "soft_breakdown": {"RuleA": 10},
+        },
+    ]
+    panel.update_leaderboard(entries)
+    QTest.qWait(10)
+
+    calls = []
+
+    def _fake_show(*, entry, rank):
+        calls.append((entry.get("signature"), int(rank)))
+
+    panel._show_entry_report_dialog = _fake_show  # type: ignore[method-assign]
+    panel._leaderboard_table.cellDoubleClicked.emit(0, 0)
+    QTest.qWait(10)
+
+    assert calls == [("sig1", 1)]
+
+
+@pytest.mark.smoke
+def test_results_panel_topn_footer_toggle_collapses_and_expands(qapp):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from sst.ui.panels.results_panel import ResultsPanel
+    from sst.ui.adaptive import ViewportClass
+
+    panel = ResultsPanel()
+    panel.set_viewport_class(ViewportClass.MEDIUM)
+    panel.show()
+    QTest.qWait(10)
+
+    entries = [
+        {
+            "signature": "sig1",
+            "soft_penalty_total": 10,
+            "solution_id": 1,
+            "payload": {"panel_names": ["P1"], "symmetry_line": False, "grid": [["0"]]},
+        },
+    ]
+
+    panel.update_leaderboard(entries)
+    QTest.qWait(10)
+    assert panel._topn_footer_widget.isVisible()
+    assert panel._leaderboard_group.isVisible()
+    assert panel._leaderboard_group.maximumHeight() >= 400
+
+    panel._topn_toggle_button.click()
+    QTest.qWait(10)
+    assert panel._topn_toggle_button.arrowType() == Qt.ArrowType.RightArrow
+    assert not panel._leaderboard_group.isVisible()
+    assert panel._topn_footer_widget.isVisible()
+
+    panel._topn_toggle_button.click()
+    QTest.qWait(10)
+    assert panel._topn_toggle_button.arrowType() == Qt.ArrowType.DownArrow
+    assert panel._leaderboard_group.isVisible()
+
+
+@pytest.mark.smoke
+def test_results_panel_zoom_supports_one_percent(qapp):
+    from PySide6.QtTest import QTest
+
+    from sst.ui.panels.results_panel import ResultsPanel
+
+    panel = ResultsPanel()
+    panel.show()
+    QTest.qWait(10)
+
+    assert panel._zoom_slider.minimum() == 1
+    panel._zoom_slider.setValue(1)
+    QTest.qWait(10)
+
+    assert panel._zoom_label.text() == "1%"
+    assert panel._zoom_factor == pytest.approx(0.01)

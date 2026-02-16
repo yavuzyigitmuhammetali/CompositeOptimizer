@@ -4,6 +4,7 @@ Solve Mode configuration panel.
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
 from PySide6.QtCore import Signal, Qt
@@ -23,6 +24,27 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sst.ui.adaptive import ViewportClass
+
+
+@dataclass(frozen=True)
+class SolveModeConfig:
+    mode: str
+    deterministic: bool
+    num_search_workers: int
+    random_seed: int
+    params: Dict[str, Any]
+
+    def to_dict(self) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {
+            "mode": self.mode,
+            "deterministic": self.deterministic,
+            "num_search_workers": self.num_search_workers,
+            "random_seed": self.random_seed,
+        }
+        payload.update(self.params)
+        return payload
+
 
 class SolveModePanel(QGroupBox):
     """Panel for configuring solve mode and parameters."""
@@ -36,6 +58,8 @@ class SolveModePanel(QGroupBox):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._is_running = False
+        self._compact_mode = False
+        self._viewport_class = ViewportClass.MEDIUM
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -46,8 +70,8 @@ class SolveModePanel(QGroupBox):
         layout.setSpacing(12)
 
         # Mode selection
-        mode_group = QGroupBox(self.tr("Mode"))
-        mode_layout = QVBoxLayout(mode_group)
+        self._mode_group_box = QGroupBox(self.tr("Mode"))
+        mode_layout = QVBoxLayout(self._mode_group_box)
 
         self._mode_group = QButtonGroup(self)
 
@@ -89,15 +113,15 @@ class SolveModePanel(QGroupBox):
         self._mode_group.idClicked.connect(self._on_mode_changed)
         self._live_radio.setChecked(True)
 
-        layout.addWidget(mode_group)
+        layout.addWidget(self._mode_group_box)
 
         # Mode-specific parameters
         self._params_stack = QStackedWidget()
 
         # Single Best params
         single_widget = QWidget()
-        single_layout = QFormLayout(single_widget)
-        single_layout.setContentsMargins(0, 0, 0, 0)
+        self._single_form_layout = QFormLayout(single_widget)
+        self._single_form_layout.setContentsMargins(0, 0, 0, 0)
 
         self._single_time_limit = QDoubleSpinBox()
         self._single_time_limit.setRange(0, 3600)
@@ -105,35 +129,35 @@ class SolveModePanel(QGroupBox):
         self._single_time_limit.setValue(0)
         self._single_time_limit.setSpecialValueText(self.tr("No limit"))
         self._single_time_limit.setSuffix(" s")
-        single_layout.addRow(self.tr("Time Limit:"), self._single_time_limit)
+        self._single_form_layout.addRow(self.tr("Time Limit:"), self._single_time_limit)
 
         self._single_slice = QDoubleSpinBox()
         self._single_slice.setRange(0.1, 60)
         self._single_slice.setDecimals(1)
         self._single_slice.setValue(1.0)
         self._single_slice.setSuffix(" s")
-        single_layout.addRow(self.tr("Slice Time:"), self._single_slice)
+        self._single_form_layout.addRow(self.tr("Slice Time:"), self._single_slice)
 
         self._params_stack.addWidget(single_widget)
 
         # Timed params
         timed_widget = QWidget()
-        timed_layout = QFormLayout(timed_widget)
-        timed_layout.setContentsMargins(0, 0, 0, 0)
+        self._timed_form_layout = QFormLayout(timed_widget)
+        self._timed_form_layout.setContentsMargins(0, 0, 0, 0)
 
         self._timed_budget = QDoubleSpinBox()
         self._timed_budget.setRange(1, 3600)
         self._timed_budget.setDecimals(0)
         self._timed_budget.setValue(60)
         self._timed_budget.setSuffix(" s")
-        timed_layout.addRow(self.tr("Total Budget:"), self._timed_budget)
+        self._timed_form_layout.addRow(self.tr("Total Budget:"), self._timed_budget)
 
         self._timed_slice = QDoubleSpinBox()
         self._timed_slice.setRange(0.1, 60)
         self._timed_slice.setDecimals(1)
         self._timed_slice.setValue(1.0)
         self._timed_slice.setSuffix(" s")
-        timed_layout.addRow(self.tr("Slice Time:"), self._timed_slice)
+        self._timed_form_layout.addRow(self.tr("Slice Time:"), self._timed_slice)
 
         self._timed_per_attempt = QDoubleSpinBox()
         self._timed_per_attempt.setRange(0, 300)
@@ -141,19 +165,19 @@ class SolveModePanel(QGroupBox):
         self._timed_per_attempt.setValue(0)
         self._timed_per_attempt.setSpecialValueText(self.tr("Auto"))
         self._timed_per_attempt.setSuffix(" s")
-        timed_layout.addRow(self.tr("Per-Attempt Cut:"), self._timed_per_attempt)
+        self._timed_form_layout.addRow(self.tr("Per-Attempt Cut:"), self._timed_per_attempt)
 
         self._params_stack.addWidget(timed_widget)
 
         # N-Best params
         nbest_widget = QWidget()
-        nbest_layout = QFormLayout(nbest_widget)
-        nbest_layout.setContentsMargins(0, 0, 0, 0)
+        self._nbest_form_layout = QFormLayout(nbest_widget)
+        self._nbest_form_layout.setContentsMargins(0, 0, 0, 0)
 
         self._nbest_n = QSpinBox()
         self._nbest_n.setRange(1, 100)
         self._nbest_n.setValue(5)
-        nbest_layout.addRow(self.tr("N Target:"), self._nbest_n)
+        self._nbest_form_layout.addRow(self.tr("N Target:"), self._nbest_n)
 
         self._nbest_budget = QDoubleSpinBox()
         self._nbest_budget.setRange(0, 3600)
@@ -161,62 +185,62 @@ class SolveModePanel(QGroupBox):
         self._nbest_budget.setValue(0)
         self._nbest_budget.setSpecialValueText(self.tr("No limit"))
         self._nbest_budget.setSuffix(" s")
-        nbest_layout.addRow(self.tr("Time Budget:"), self._nbest_budget)
+        self._nbest_form_layout.addRow(self.tr("Time Budget:"), self._nbest_budget)
 
         self._nbest_per_attempt = QDoubleSpinBox()
         self._nbest_per_attempt.setRange(0, 300)
         self._nbest_per_attempt.setDecimals(1)
         self._nbest_per_attempt.setValue(5)
         self._nbest_per_attempt.setSuffix(" s")
-        nbest_layout.addRow(self.tr("Per-Attempt Cut:"), self._nbest_per_attempt)
+        self._nbest_form_layout.addRow(self.tr("Per-Attempt Cut:"), self._nbest_per_attempt)
 
         self._nbest_slice = QDoubleSpinBox()
         self._nbest_slice.setRange(0.1, 60)
         self._nbest_slice.setDecimals(1)
         self._nbest_slice.setValue(1.0)
         self._nbest_slice.setSuffix(" s")
-        nbest_layout.addRow(self.tr("Slice Time:"), self._nbest_slice)
+        self._nbest_form_layout.addRow(self.tr("Slice Time:"), self._nbest_slice)
 
         self._nbest_patience = QSpinBox()
         self._nbest_patience.setRange(0, 100)
         self._nbest_patience.setValue(0)
         self._nbest_patience.setSpecialValueText(self.tr("Disabled"))
-        nbest_layout.addRow(self.tr("Stall Patience:"), self._nbest_patience)
+        self._nbest_form_layout.addRow(self.tr("Stall Patience:"), self._nbest_patience)
 
         self._params_stack.addWidget(nbest_widget)
 
         # TEST params
         test_widget = QWidget()
-        test_layout = QFormLayout(test_widget)
-        test_layout.setContentsMargins(0, 0, 0, 0)
+        self._test_form_layout = QFormLayout(test_widget)
+        self._test_form_layout.setContentsMargins(0, 0, 0, 0)
 
         self._test_topn = QSpinBox()
         self._test_topn.setRange(1, 100)
         self._test_topn.setValue(10)
-        test_layout.addRow(self.tr("TopN:"), self._test_topn)
+        self._test_form_layout.addRow(self.tr("TopN:"), self._test_topn)
 
         self._params_stack.addWidget(test_widget)
 
         # LIVE params
         live_widget = QWidget()
-        live_layout = QFormLayout(live_widget)
-        live_layout.setContentsMargins(0, 0, 0, 0)
+        self._live_form_layout = QFormLayout(live_widget)
+        self._live_form_layout.setContentsMargins(0, 0, 0, 0)
 
         self._live_topn = QSpinBox()
         self._live_topn.setRange(1, 100)
         self._live_topn.setValue(10)
-        live_layout.addRow(self.tr("TopN:"), self._live_topn)
+        self._live_form_layout.addRow(self.tr("TopN:"), self._live_topn)
 
         self._live_auto_next_time = QSpinBox()
         self._live_auto_next_time.setRange(0, 3600)
         self._live_auto_next_time.setValue(0)
         self._live_auto_next_time.setSuffix(" s")
-        live_layout.addRow(self.tr("AutoNext Time:"), self._live_auto_next_time)
+        self._live_form_layout.addRow(self.tr("AutoNext Time:"), self._live_auto_next_time)
 
         self._live_auto_next_penalty = QSpinBox()
         self._live_auto_next_penalty.setRange(0, 1_000_000)
         self._live_auto_next_penalty.setValue(0)
-        live_layout.addRow(self.tr("AutoNext Penalty ≤"), self._live_auto_next_penalty)
+        self._live_form_layout.addRow(self.tr("AutoNext Penalty ≤"), self._live_auto_next_penalty)
 
         set_widget = QWidget()
         set_layout = QHBoxLayout(set_widget)
@@ -226,52 +250,52 @@ class SolveModePanel(QGroupBox):
         self._live_autonext_set_button.setEnabled(False)
         self._live_autonext_set_button.clicked.connect(self._on_autonext_set_clicked)
         set_layout.addWidget(self._live_autonext_set_button)
-        live_layout.addRow("", set_widget)
+        self._live_form_layout.addRow("", set_widget)
 
         self._params_stack.addWidget(live_widget)
 
         # LIVE (Diversified) params
         div_widget = QWidget()
-        div_layout = QFormLayout(div_widget)
-        div_layout.setContentsMargins(0, 0, 0, 0)
+        self._div_form_layout = QFormLayout(div_widget)
+        self._div_form_layout.setContentsMargins(0, 0, 0, 0)
 
         self._div_topn = QSpinBox()
         self._div_topn.setRange(1, 100)
         self._div_topn.setValue(10)
-        div_layout.addRow(self.tr("TopN:"), self._div_topn)
+        self._div_form_layout.addRow(self.tr("TopN:"), self._div_topn)
 
         self._div_auto_next_time_base = QSpinBox()
         self._div_auto_next_time_base.setRange(0, 3600)
         self._div_auto_next_time_base.setValue(0)
         self._div_auto_next_time_base.setSuffix(" s")
-        div_layout.addRow(self.tr("AutoNext Time Base:"), self._div_auto_next_time_base)
+        self._div_form_layout.addRow(self.tr("AutoNext Time Base:"), self._div_auto_next_time_base)
 
         self._div_auto_next_penalty_base = QSpinBox()
         self._div_auto_next_penalty_base.setRange(0, 1_000_000)
         self._div_auto_next_penalty_base.setValue(0)
-        div_layout.addRow(self.tr("AutoNext Penalty Base ≤"), self._div_auto_next_penalty_base)
+        self._div_form_layout.addRow(self.tr("AutoNext Penalty Base ≤"), self._div_auto_next_penalty_base)
 
         self._div_auto_next_time_step = QSpinBox()
         self._div_auto_next_time_step.setRange(0, 3600)
         self._div_auto_next_time_step.setValue(0)
         self._div_auto_next_time_step.setSuffix(" s")
-        div_layout.addRow(self.tr("AutoNext Time Step:"), self._div_auto_next_time_step)
+        self._div_form_layout.addRow(self.tr("AutoNext Time Step:"), self._div_auto_next_time_step)
 
         self._div_auto_next_time_max = QSpinBox()
         self._div_auto_next_time_max.setRange(0, 3600)
         self._div_auto_next_time_max.setValue(0)
         self._div_auto_next_time_max.setSuffix(" s")
-        div_layout.addRow(self.tr("AutoNext Time Max:"), self._div_auto_next_time_max)
+        self._div_form_layout.addRow(self.tr("AutoNext Time Max:"), self._div_auto_next_time_max)
 
         self._div_auto_next_penalty_step = QSpinBox()
         self._div_auto_next_penalty_step.setRange(0, 1_000_000)
         self._div_auto_next_penalty_step.setValue(0)
-        div_layout.addRow(self.tr("AutoNext Penalty Step:"), self._div_auto_next_penalty_step)
+        self._div_form_layout.addRow(self.tr("AutoNext Penalty Step:"), self._div_auto_next_penalty_step)
 
         self._div_auto_next_penalty_max = QSpinBox()
         self._div_auto_next_penalty_max.setRange(0, 1_000_000)
         self._div_auto_next_penalty_max.setValue(0)
-        div_layout.addRow(self.tr("AutoNext Penalty Max:"), self._div_auto_next_penalty_max)
+        self._div_form_layout.addRow(self.tr("AutoNext Penalty Max:"), self._div_auto_next_penalty_max)
 
         div_set_widget = QWidget()
         div_set_layout = QHBoxLayout(div_set_widget)
@@ -281,7 +305,7 @@ class SolveModePanel(QGroupBox):
         self._div_autonext_set_button.setEnabled(False)
         self._div_autonext_set_button.clicked.connect(self._on_autonext_set_clicked)
         div_set_layout.addWidget(self._div_autonext_set_button)
-        div_layout.addRow("", div_set_widget)
+        self._div_form_layout.addRow("", div_set_widget)
 
         self._params_stack.addWidget(div_widget)
 
@@ -291,65 +315,55 @@ class SolveModePanel(QGroupBox):
         self._engine_group = QGroupBox(self.tr("Engine Settings"))
         self._engine_group.setCheckable(True)
         self._engine_group.setChecked(True)
-        engine_layout = QFormLayout(self._engine_group)
+        self._engine_form_layout = QFormLayout(self._engine_group)
 
         self._workers_spin = QSpinBox()
         self._workers_spin.setRange(1, os.cpu_count() or 8)
         self._workers_spin.setValue(os.cpu_count() or 8)
         self._workers_label = QLabel(self.tr("Workers:"))
-        engine_layout.addRow(self._workers_label, self._workers_spin)
+        self._engine_form_layout.addRow(self._workers_label, self._workers_spin)
 
         self._seed_spin = QSpinBox()
         self._seed_spin.setRange(0, 999999)
         self._seed_spin.setValue(1)
         self._seed_label = QLabel(self.tr("Random Seed:"))
-        engine_layout.addRow(self._seed_label, self._seed_spin)
+        self._engine_form_layout.addRow(self._seed_label, self._seed_spin)
 
         self._deterministic_check = QCheckBox()
         self._deterministic_check.setChecked(False)
         self._deterministic_check.stateChanged.connect(self._on_deterministic_changed)
         self._deterministic_label = QLabel(self.tr("Deterministic:"))
-        engine_layout.addRow(self._deterministic_label, self._deterministic_check)
+        self._engine_form_layout.addRow(self._deterministic_label, self._deterministic_check)
 
         layout.addWidget(self._engine_group)
 
-        # Start button
-        self._start_button = QPushButton(self.tr("START"))
-        self._start_button.setStyleSheet(
-            "QPushButton { background-color: #28a745; color: white; font-weight: bold; "
-            "font-size: 14px; padding: 12px; border-radius: 6px; } "
-            "QPushButton:hover { background-color: #218838; } "
-            "QPushButton:disabled { background-color: #6c757d; }"
-        )
-        self._start_button.clicked.connect(self._on_start_clicked)
-        layout.addWidget(self._start_button)
+        # Embedded action controls (can be hidden when promoted to main header).
+        self._action_controls_widget = QWidget()
+        action_controls_layout = QVBoxLayout(self._action_controls_widget)
+        action_controls_layout.setContentsMargins(0, 0, 0, 0)
+        action_controls_layout.setSpacing(8)
 
-        # Stop / Next row
+        self._start_button = QPushButton(self.tr("START"))
+        self._start_button.setProperty("role", "primary")
+        self._start_button.clicked.connect(self._on_start_clicked)
+        action_controls_layout.addWidget(self._start_button)
+
         action_row = QHBoxLayout()
 
         self._stop_button = QPushButton(self.tr("Stop"))
         self._stop_button.setEnabled(False)
-        self._stop_button.setStyleSheet(
-            "QPushButton { background-color: #dc3545; color: white; font-weight: bold; "
-            "padding: 8px 12px; border-radius: 4px; } "
-            "QPushButton:hover { background-color: #c82333; } "
-            "QPushButton:disabled { background-color: #6c757d; }"
-        )
+        self._stop_button.setProperty("role", "danger")
         self._stop_button.clicked.connect(self._on_stop_clicked)
         action_row.addWidget(self._stop_button)
 
         self._next_button = QPushButton(self.tr("Next"))
         self._next_button.setEnabled(False)
-        self._next_button.setStyleSheet(
-            "QPushButton { background-color: #007bff; color: white; font-weight: bold; "
-            "padding: 8px 12px; border-radius: 4px; } "
-            "QPushButton:hover { background-color: #0069d9; } "
-            "QPushButton:disabled { background-color: #6c757d; }"
-        )
+        self._next_button.setProperty("role", "info")
         self._next_button.clicked.connect(self._on_next_clicked)
         action_row.addWidget(self._next_button)
 
-        layout.addLayout(action_row)
+        action_controls_layout.addLayout(action_row)
+        layout.addWidget(self._action_controls_widget)
 
         # Apply initial visibility for LIVE as the default mode.
         self._on_mode_changed(self._mode_group.checkedId())
@@ -436,67 +450,71 @@ class SolveModePanel(QGroupBox):
         """Get the solve configuration."""
         mode_id = self._mode_group.checkedId()
 
-        config = {
-            "deterministic": self._deterministic_check.isChecked(),
-            "num_search_workers": self._workers_spin.value(),
-            "random_seed": self._seed_spin.value(),
-        }
+        mode = "live"
+        params: Dict[str, Any] = {}
 
         if mode_id == 0:  # Single Best
-            config["mode"] = "single_best"
+            mode = "single_best"
             time_limit = self._single_time_limit.value()
             if time_limit > 0:
-                config["time_limit_s"] = time_limit
-            config["slice_time_s"] = self._single_slice.value()
+                params["time_limit_s"] = time_limit
+            params["slice_time_s"] = self._single_slice.value()
         elif mode_id == 1:  # Timed
-            config["mode"] = "timed"
-            config["total_time_budget_s"] = self._timed_budget.value()
-            config["slice_time_s"] = self._timed_slice.value()
+            mode = "timed"
+            params["total_time_budget_s"] = self._timed_budget.value()
+            params["slice_time_s"] = self._timed_slice.value()
             per_attempt = self._timed_per_attempt.value()
             if per_attempt > 0:
-                config["per_attempt_cut_time_s"] = per_attempt
+                params["per_attempt_cut_time_s"] = per_attempt
         elif mode_id == 2:  # N-Best
-            config["mode"] = "n_best"
-            config["n_best"] = self._nbest_n.value()
+            mode = "n_best"
+            params["n_best"] = self._nbest_n.value()
             budget = self._nbest_budget.value()
             if budget > 0:
-                config["total_time_budget_s"] = budget
+                params["total_time_budget_s"] = budget
             per_attempt = self._nbest_per_attempt.value()
             if per_attempt > 0:
-                config["per_attempt_cut_time_s"] = per_attempt
+                params["per_attempt_cut_time_s"] = per_attempt
             patience = self._nbest_patience.value()
             if patience > 0:
-                config["stall_patience"] = patience
-            config["slice_time_s"] = self._nbest_slice.value()
+                params["stall_patience"] = patience
+            params["slice_time_s"] = self._nbest_slice.value()
         elif mode_id == 3:  # TEST
-            config["mode"] = "test"
-            config["top_n"] = self._test_topn.value()
+            mode = "test"
+            params["top_n"] = self._test_topn.value()
         elif mode_id == 4:  # LIVE (Standard)
-            config["mode"] = "live"
-            config["top_n"] = self._live_topn.value()
-            config["auto_next_time_sec"] = self._live_auto_next_time.value()
-            config["auto_next_penalty_threshold"] = self._live_auto_next_penalty.value()
-            config["auto_next_time_base_sec"] = self._live_auto_next_time.value()
-            config["auto_next_penalty_base"] = self._live_auto_next_penalty.value()
+            mode = "live"
+            params["top_n"] = self._live_topn.value()
+            params["auto_next_time_sec"] = self._live_auto_next_time.value()
+            params["auto_next_penalty_threshold"] = self._live_auto_next_penalty.value()
+            params["auto_next_time_base_sec"] = self._live_auto_next_time.value()
+            params["auto_next_penalty_base"] = self._live_auto_next_penalty.value()
         elif mode_id == 5:  # LIVE (Diversified)
-            config["mode"] = "live_diversified"
-            config["top_n"] = self._div_topn.value()
-            config["auto_next_time_base_sec"] = self._div_auto_next_time_base.value()
-            config["auto_next_time_step_sec"] = self._div_auto_next_time_step.value()
-            config["auto_next_time_max_sec"] = self._div_auto_next_time_max.value()
-            config["auto_next_penalty_base"] = self._div_auto_next_penalty_base.value()
-            config["auto_next_penalty_step"] = self._div_auto_next_penalty_step.value()
-            config["auto_next_penalty_max"] = self._div_auto_next_penalty_max.value()
+            mode = "live_diversified"
+            params["top_n"] = self._div_topn.value()
+            params["auto_next_time_base_sec"] = self._div_auto_next_time_base.value()
+            params["auto_next_time_step_sec"] = self._div_auto_next_time_step.value()
+            params["auto_next_time_max_sec"] = self._div_auto_next_time_max.value()
+            params["auto_next_penalty_base"] = self._div_auto_next_penalty_base.value()
+            params["auto_next_penalty_step"] = self._div_auto_next_penalty_step.value()
+            params["auto_next_penalty_max"] = self._div_auto_next_penalty_max.value()
             # Backwards-compatible base keys (treated as base).
-            config["auto_next_time_sec"] = self._div_auto_next_time_base.value()
-            config["auto_next_penalty_threshold"] = self._div_auto_next_penalty_base.value()
+            params["auto_next_time_sec"] = self._div_auto_next_time_base.value()
+            params["auto_next_penalty_threshold"] = self._div_auto_next_penalty_base.value()
         else:  # Fallback to live
-            config["mode"] = "live"
-            config["top_n"] = self._live_topn.value()
-            config["auto_next_time_sec"] = self._live_auto_next_time.value()
-            config["auto_next_penalty_threshold"] = self._live_auto_next_penalty.value()
+            mode = "live"
+            params["top_n"] = self._live_topn.value()
+            params["auto_next_time_sec"] = self._live_auto_next_time.value()
+            params["auto_next_penalty_threshold"] = self._live_auto_next_penalty.value()
 
-        return config
+        config = SolveModeConfig(
+            mode=mode,
+            deterministic=self._deterministic_check.isChecked(),
+            num_search_workers=self._workers_spin.value(),
+            random_seed=self._seed_spin.value(),
+            params=params,
+        )
+        return config.to_dict()
 
     def get_live_diversified_autonext_config(self) -> Dict[str, int]:
         return {
@@ -510,3 +528,97 @@ class SolveModePanel(QGroupBox):
 
     def set_seed(self, seed: int) -> None:
         self._seed_spin.setValue(int(seed))
+
+    def set_action_controls_visible(self, visible: bool) -> None:
+        self._action_controls_widget.setVisible(bool(visible))
+
+    def start_button_text(self) -> str:
+        return str(self._start_button.text())
+
+    def set_compact_mode(self, compact: bool) -> None:
+        self._compact_mode = bool(compact)
+        self.setProperty("compactMode", self._compact_mode)
+        layout = self.layout()
+        if isinstance(layout, QVBoxLayout):
+            layout.setSpacing(8 if self._compact_mode else 12)
+        if self._compact_mode and not self._is_running:
+            self._engine_group.setChecked(False)
+        elif not self._compact_mode:
+            self._engine_group.setChecked(True)
+
+    def set_viewport_class(self, viewport: ViewportClass) -> None:
+        self._viewport_class = viewport
+
+    @staticmethod
+    def _set_form_row_label(layout: QFormLayout, field: QWidget, text: str) -> None:
+        label = layout.labelForField(field)
+        if isinstance(label, QLabel):
+            label.setText(text)
+
+    def retranslate_ui(self) -> None:
+        self.setTitle(self.tr("Solve Mode"))
+        self._mode_group_box.setTitle(self.tr("Mode"))
+
+        self._single_best_radio.setText(self.tr("Single Best (Deprecated)"))
+        self._single_best_radio.setToolTip(self.tr("Deprecated. Use LIVE or TEST."))
+        self._timed_radio.setText(self.tr("Timed (Deprecated)"))
+        self._timed_radio.setToolTip(self.tr("Deprecated. Use LIVE or TEST."))
+        self._n_best_radio.setText(self.tr("N-Best (Deprecated)"))
+        self._n_best_radio.setToolTip(self.tr("Deprecated. Use LIVE or TEST."))
+        self._test_radio.setText(self.tr("TEST (Stream Feasible)"))
+        self._test_radio.setToolTip(self.tr("Objective OFF; stream every feasible solution until Stop"))
+        self._live_radio.setText(self.tr("LIVE (Improve + Next)"))
+        self._live_radio.setToolTip(self.tr("Objective ON; improve until Next triggers a new run"))
+        self._live_diversified_radio.setText(self.tr("LIVE (Diversified)"))
+        self._live_diversified_radio.setToolTip(
+            self.tr("Same as LIVE, but bans exact repeats of prior run best solutions")
+        )
+
+        self._single_time_limit.setSpecialValueText(self.tr("No limit"))
+        self._timed_per_attempt.setSpecialValueText(self.tr("Auto"))
+        self._nbest_budget.setSpecialValueText(self.tr("No limit"))
+        self._nbest_patience.setSpecialValueText(self.tr("Disabled"))
+
+        self._set_form_row_label(self._single_form_layout, self._single_time_limit, self.tr("Time Limit:"))
+        self._set_form_row_label(self._single_form_layout, self._single_slice, self.tr("Slice Time:"))
+        self._set_form_row_label(self._timed_form_layout, self._timed_budget, self.tr("Total Budget:"))
+        self._set_form_row_label(self._timed_form_layout, self._timed_slice, self.tr("Slice Time:"))
+        self._set_form_row_label(self._timed_form_layout, self._timed_per_attempt, self.tr("Per-Attempt Cut:"))
+        self._set_form_row_label(self._nbest_form_layout, self._nbest_n, self.tr("N Target:"))
+        self._set_form_row_label(self._nbest_form_layout, self._nbest_budget, self.tr("Time Budget:"))
+        self._set_form_row_label(self._nbest_form_layout, self._nbest_per_attempt, self.tr("Per-Attempt Cut:"))
+        self._set_form_row_label(self._nbest_form_layout, self._nbest_slice, self.tr("Slice Time:"))
+        self._set_form_row_label(self._nbest_form_layout, self._nbest_patience, self.tr("Stall Patience:"))
+        self._set_form_row_label(self._test_form_layout, self._test_topn, self.tr("TopN:"))
+        self._set_form_row_label(self._live_form_layout, self._live_topn, self.tr("TopN:"))
+        self._set_form_row_label(self._live_form_layout, self._live_auto_next_time, self.tr("AutoNext Time:"))
+        self._set_form_row_label(self._live_form_layout, self._live_auto_next_penalty, self.tr("AutoNext Penalty ≤"))
+        self._set_form_row_label(self._div_form_layout, self._div_topn, self.tr("TopN:"))
+        self._set_form_row_label(
+            self._div_form_layout, self._div_auto_next_time_base, self.tr("AutoNext Time Base:")
+        )
+        self._set_form_row_label(
+            self._div_form_layout, self._div_auto_next_penalty_base, self.tr("AutoNext Penalty Base ≤")
+        )
+        self._set_form_row_label(
+            self._div_form_layout, self._div_auto_next_time_step, self.tr("AutoNext Time Step:")
+        )
+        self._set_form_row_label(
+            self._div_form_layout, self._div_auto_next_time_max, self.tr("AutoNext Time Max:")
+        )
+        self._set_form_row_label(
+            self._div_form_layout, self._div_auto_next_penalty_step, self.tr("AutoNext Penalty Step:")
+        )
+        self._set_form_row_label(
+            self._div_form_layout, self._div_auto_next_penalty_max, self.tr("AutoNext Penalty Max:")
+        )
+
+        self._live_autonext_set_button.setText(self.tr("SET"))
+        self._div_autonext_set_button.setText(self.tr("SET"))
+        self._engine_group.setTitle(self.tr("Engine Settings"))
+        self._workers_label.setText(self.tr("Workers:"))
+        self._seed_label.setText(self.tr("Random Seed:"))
+        self._deterministic_label.setText(self.tr("Deterministic:"))
+        self._stop_button.setText(self.tr("Stop"))
+        self._next_button.setText(self.tr("Next"))
+        self._update_button_texts()

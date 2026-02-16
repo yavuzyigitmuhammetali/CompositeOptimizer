@@ -168,6 +168,96 @@ def test_ui_smoke_live_mode_next_increments_seed(qapp, monkeypatch):
 
 
 @pytest.mark.smoke
+def test_ui_header_best_score_shows_current_and_all_runs(qapp, monkeypatch):
+    from PySide6.QtTest import QTest
+
+    worker = _FakeWorkerClient()
+    from sst.ui.main_window import MainWindow
+
+    window = MainWindow(worker_client=worker)
+    _patch_window_for_smoke(
+        window,
+        solve_cfg={
+            "mode": "live",
+            "top_n": 3,
+            "random_seed": 21,
+            "auto_next_time_sec": 0,
+            "auto_next_penalty_threshold": 0,
+        },
+        monkeypatch=monkeypatch,
+    )
+    window.show()
+    QTest.qWait(10)
+
+    window._solve_mode_panel._live_radio.click()
+    window._solve_mode_panel._start_button.click()
+    QTest.qWait(10)
+
+    assert worker.last_job_id is not None
+    first_job_id = worker.last_job_id
+
+    window._run_controller.on_worker_message(
+        {
+            "type": "SOLUTION",
+            "job_id": first_job_id,
+            "payload": {
+                "grid": [["0"]],
+                "rule_report": {"RuleA": {"penalty": 1200, "count": 1}},
+            },
+        }
+    )
+    QTest.qWait(10)
+
+    first_label = window._best_score_label.text()
+    assert "Best Score: 1200" in first_label
+    assert "All Runs: 1200 (run 1)" in first_label
+
+    window._run_controller.next()
+    QTest.qWait(10)
+    window._run_controller.on_worker_message(
+        {"type": "DONE", "job_id": first_job_id, "payload": {"status": "STOPPED"}}
+    )
+    QTest.qWait(10)
+
+    assert worker.last_job_id is not None
+    assert worker.last_job_id != first_job_id
+    second_job_id = worker.last_job_id
+
+    window._run_controller.on_worker_message(
+        {
+            "type": "SOLUTION",
+            "job_id": second_job_id,
+            "payload": {
+                "grid": [["90"]],
+                "rule_report": {"RuleA": {"penalty": 1300, "count": 1}},
+            },
+        }
+    )
+    QTest.qWait(10)
+
+    second_label = window._best_score_label.text()
+    assert "Best Score: 1300" in second_label
+    assert "All Runs: 1200 (run 1)" in second_label
+
+    window._run_controller.on_worker_message(
+        {
+            "type": "SOLUTION",
+            "job_id": second_job_id,
+            "payload": {
+                "grid": [["45"]],
+                "rule_report": {"RuleA": {"penalty": 1100, "count": 1}},
+            },
+        }
+    )
+    QTest.qWait(10)
+
+    third_label = window._best_score_label.text()
+    assert "Best Score: 1100" in third_label
+    assert "All Runs: 1100 (run 2)" in third_label
+    window.close()
+
+
+@pytest.mark.smoke
 def test_ui_ignores_invalid_run_event(qapp, monkeypatch):
     from PySide6.QtTest import QTest
 

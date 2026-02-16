@@ -6,12 +6,13 @@ from __future__ import annotations
 import logging
 import sys
 from importlib import metadata
-from pathlib import Path
 
-from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
+from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 
+from sst.ui.i18n import get_translation_manager
 from sst.ui.main_window import MainWindow
+from sst.ui.theme import DEFAULT_THEME, build_stylesheet, normalize_theme_id
 
 
 def _startup_logger() -> logging.Logger:
@@ -42,28 +43,6 @@ def _log_runtime_versions() -> None:
         logger.info("%s version: %s", package, _package_version(package))
 
 
-def _setup_translator(app: QApplication) -> QTranslator:
-    """Set up Qt translation infrastructure."""
-    translator = QTranslator(app)
-
-    # Try to load translations from i18n folder
-    i18n_path = Path(__file__).parent.parent.parent / "i18n"
-    locale = QLocale.system().name()
-
-    # Try application-specific translations first
-    if i18n_path.exists():
-        translator.load(f"sst_{locale}", str(i18n_path))
-
-    # Also load Qt's built-in translations
-    qt_translator = QTranslator(app)
-    qt_translations_path = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
-    qt_translator.load(f"qtbase_{locale}", qt_translations_path)
-    app.installTranslator(qt_translator)
-
-    app.installTranslator(translator)
-    return translator
-
-
 def run_app() -> int:
     """Run the application and return exit code."""
     _log_runtime_versions()
@@ -71,10 +50,15 @@ def run_app() -> int:
     app.setApplicationName("SST Composite Optimizer")
     app.setOrganizationName("Turkish Aerospace Industries - TUSAŞ")
     app.setApplicationVersion("1.0.0")
+    app.setStyle("Fusion")
+    theme_value = QSettings().value("ui/theme", DEFAULT_THEME)
+    theme_id = normalize_theme_id(str(theme_value or DEFAULT_THEME))
+    app.setStyleSheet(build_stylesheet(theme_id))
 
-    _setup_translator(app)
+    translation_manager = get_translation_manager(app)
+    translation_manager.apply_startup_language()
 
-    window = MainWindow()
+    window = MainWindow(translation_manager=translation_manager)
     window.show()
 
     return app.exec()

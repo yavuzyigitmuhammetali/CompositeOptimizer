@@ -36,7 +36,7 @@ def qapp():
 
 
 @pytest.mark.smoke
-def test_dev_mode_toggle_shows_global_stop(qapp):
+def test_dev_mode_toggle_does_not_show_extra_header_stop(qapp):
     from PySide6.QtTest import QTest
 
     from sst.ui.main_window import MainWindow
@@ -46,20 +46,19 @@ def test_dev_mode_toggle_shows_global_stop(qapp):
     QTest.qWait(10)
 
     assert not window._dev_mode_checkbox.isChecked()
-    assert not window._stop_button.isVisible()
+    assert not hasattr(window, "_stop_button")
     assert not window._dev_mode_enabled
 
     window._dev_mode_checkbox.setChecked(True)
     QTest.qWait(10)
 
-    assert window._stop_button.isVisible()
+    assert not hasattr(window, "_stop_button")
     assert window._dev_mode_enabled
 
     window._dev_mode_checkbox.setChecked(False)
     QTest.qWait(10)
 
-    assert not window._stop_button.isVisible()
+    assert not hasattr(window, "_stop_button")
     assert not window._dev_mode_enabled
 
     window.close()
-

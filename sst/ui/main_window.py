@@ -4,21 +4,22 @@ Main window for the SST Composite Optimizer UI.
 from __future__ import annotations
 
 import json
-import os
 import time
 import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QProcess, QTimer, Signal, Slot, Qt
-from PySide6.QtGui import QAction, QPixmap
+from PySide6.QtCore import QProcess, QSettings, QTimer, Signal, Slot, Qt
+from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import (
+    QApplication,
     QDockWidget,
     QCheckBox,
+    QDialog,
     QFrame,
-    QGroupBox,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QMainWindow,
     QMessageBox,
@@ -32,10 +33,42 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sst.ui.panels.rule_panel import RuleSetPanel
+from sst.ui.panels.rule_panel import (
+    ABSOLUTE_RULE_WEIGHT_MAX,
+    DEFAULT_RULE_WEIGHT_MAX,
+    RuleSetPanel,
+    normalize_rule_weight_max,
+)
 from sst.ui.panels.basic_mode_panel import BasicModePanel
 from sst.ui.panels.solve_mode_panel import SolveModePanel
 from sst.ui.panels.results_panel import ResultsPanel
+from sst.ui.dialogs.settings_dialog import SettingsDialog, SettingsDialogValues
+from sst.ui.adaptive import (
+    AdaptiveMetrics,
+    ViewportClass,
+    horizontal_split_sizes,
+    measure_viewport,
+)
+from sst.ui.i18n import (
+    LANGUAGE_EN_US,
+    LANGUAGE_OPTIONS,
+    LANGUAGE_SYSTEM,
+    LANGUAGE_TR_TR,
+    TranslationManager,
+    get_translation_manager,
+)
+from sst.ui.platform import open_path_in_file_manager
+from sst.ui.theme import (
+    DEFAULT_THEME,
+    THEME_EMBER,
+    THEME_GRAPHITE,
+    THEME_LIGHT,
+    THEME_NIGHT,
+    THEME_OBSIDIAN,
+    available_theme_ids,
+    build_stylesheet,
+    normalize_theme_id,
+)
 from sst.ipc_validation import validate_run_event, validate_worker_message
 from sst.run_controller import RunController
 from sst.run_modes import RunMode
@@ -74,6 +107,7 @@ class MainWindow(QMainWindow):
         parent: Optional[QWidget] = None,
         *,
         worker_client: Optional[Any] = None,
+        translation_manager: Optional[TranslationManager] = None,
     ) -> None:
         super().__init__(parent)
 
@@ -86,6 +120,7 @@ class MainWindow(QMainWindow):
         self._pending_output: str = ""
         self._controller_mode_active: bool = False
         self._controller_run_mode: Optional[RunMode] = None
+        self._controller_current_run_id: Optional[int] = None
         self._controller_run_start_ms: Optional[int] = None
         self._controller_first_solution_ms: Optional[int] = None
         self._controller_seen_signatures: set[str] = set()
@@ -96,22 +131,52 @@ class MainWindow(QMainWindow):
         self._controller_pending_restart: bool = False
         self._force_stop_target: Optional[tuple[str, int]] = None
         self._dev_mode_enabled: bool = False
+        self._status_value: str = "Idle"
+        self._elapsed_value: str = "--"
+        self._solutions_value: int = 0
+        self._unique_value: int = 0
+        self._best_score_value: Optional[int] = None
+        self._all_runs_best_score_value: Optional[int] = None
+        self._all_runs_best_run_id: Optional[int] = None
+        self._phase_value: str = "--"
+        self._adaptive_metrics: Optional[AdaptiveMetrics] = None
+        self._last_viewport: Optional[ViewportClass] = None
+        self._language_actions: Dict[str, QAction] = {}
+        self._theme_actions: Dict[str, QAction] = {}
+        self._settings = QSettings()
+        dev_mode_value = str(self._settings.value("ui/developer_mode", "false")).strip().lower()
+        self._dev_mode_enabled = dev_mode_value in {"1", "true", "yes", "on"}
+        console_value = str(self._settings.value("ui/console_visible", "true")).strip().lower()
+        self._console_visible_preference = console_value in {"1", "true", "yes", "on"}
+        theme_value = self._settings.value("ui/theme", DEFAULT_THEME)
+        self._current_theme = normalize_theme_id(str(theme_value or DEFAULT_THEME))
+        rule_weight_max_value = self._settings.value("ui/rule_weight_max", DEFAULT_RULE_WEIGHT_MAX)
+        self._rule_weight_max = normalize_rule_weight_max(rule_weight_max_value)
+
+        app = QApplication.instance()
+        self._translation_manager: Optional[TranslationManager] = translation_manager
+        if self._translation_manager is None and isinstance(app, QApplication):
+            self._translation_manager = get_translation_manager(app)
 
         self.run_event_received.connect(self._on_run_event)
         worker = worker_client if worker_client is not None else _QtWorkerClient(self)
         self._run_controller = RunController(worker=worker, emit=self.run_event_received.emit)
+        if self._translation_manager is not None:
+            self._translation_manager.language_changed.connect(self._on_language_changed)
 
         self._setup_ui()
         self._setup_timers()
         self._connect_signals()
+        self._apply_adaptive_layout(force=True)
 
     def _setup_ui(self) -> None:
         """Set up the user interface."""
         self.setWindowTitle(self.tr("SST Composite Optimizer - Turkish Aerospace Industries - TUSAŞ"))
-        self.setMinimumSize(1200, 800)
+        self.setMinimumSize(880, 620)
 
         # Create central widget with splitter
         central_widget = QWidget()
+        central_widget.setObjectName("centralRoot")
         self.setCentralWidget(central_widget)
         main_layout = QVBoxLayout(central_widget)
         main_layout.setContentsMargins(0, 0, 0, 0)
@@ -126,19 +191,20 @@ class MainWindow(QMainWindow):
         main_layout.addWidget(self._main_splitter, 1)
 
         # Left panel (scrollable controls)
-        left_scroll = QScrollArea()
-        left_scroll.setWidgetResizable(True)
-        left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        left_scroll.setMinimumWidth(350)
-        left_scroll.setMaximumWidth(550)
+        self._left_scroll = QScrollArea()
+        self._left_scroll.setWidgetResizable(True)
+        self._left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._left_scroll.setMinimumWidth(280)
+        self._left_scroll.setMaximumWidth(16777215)
 
         left_widget = QWidget()
         left_layout = QVBoxLayout(left_widget)
         left_layout.setContentsMargins(8, 8, 8, 8)
-        left_layout.setSpacing(12)
+        left_layout.setSpacing(10)
 
         # Rule Set Panel
         self._rule_panel = RuleSetPanel()
+        self._rule_panel.set_rule_weight_max(self._rule_weight_max, emit_changed=False)
         left_layout.addWidget(self._rule_panel)
 
         # Basic Mode Panel
@@ -156,10 +222,12 @@ class MainWindow(QMainWindow):
         self._solve_mode_panel.stop_requested.connect(self._on_stop_clicked)
         self._solve_mode_panel.next_requested.connect(self._on_next_clicked)
         self._solve_mode_panel.autonext_set_requested.connect(self._on_autonext_set_requested)
+        self._solve_mode_panel.config_changed.connect(self._sync_header_solve_actions)
+        self._solve_mode_panel.set_action_controls_visible(False)
 
         left_layout.addStretch()
-        left_scroll.setWidget(left_widget)
-        self._main_splitter.addWidget(left_scroll)
+        self._left_scroll.setWidget(left_widget)
+        self._main_splitter.addWidget(self._left_scroll)
 
         # Right panel (results)
         self._results_panel = ResultsPanel()
@@ -176,93 +244,101 @@ class MainWindow(QMainWindow):
 
         # Menu bar
         self._setup_menu_bar()
+        self._setup_tab_order()
+        self._apply_theme(self._current_theme, persist=False)
+        self._sync_header_solve_actions()
 
     def _create_header(self) -> QFrame:
         """Create the header bar with status indicators."""
         header = QFrame()
+        header.setObjectName("headerBar")
         header.setFrameShape(QFrame.Shape.StyledPanel)
-        header.setStyleSheet("QFrame { background-color: #f0f0f0; border-bottom: 1px solid #ccc; }")
-        header.setFixedHeight(48)
+        header.setMinimumHeight(48)
 
         layout = QHBoxLayout(header)
         layout.setContentsMargins(12, 4, 12, 4)
+        layout.setSpacing(10)
+
+        self._header_settings_button = QPushButton(self.tr("Settings"))
+        self._header_settings_button.setProperty("role", "info")
+        self._header_settings_button.clicked.connect(self._on_open_settings_action_triggered)
+        layout.addWidget(self._header_settings_button)
 
         # Title
-        title = QLabel(self.tr("SST Composite Optimizer"))
-        title.setStyleSheet("font-size: 14px; font-weight: bold; color: #333;")
-        layout.addWidget(title)
-
-        layout.addSpacing(24)
+        self._title_label = QLabel(self.tr("SST Composite Optimizer"))
+        self._title_label.setProperty("variant", "value")
+        layout.addWidget(self._title_label)
 
         # Status label
-        self._status_label = QLabel(self.tr("Status: Idle"))
-        self._status_label.setStyleSheet("font-size: 12px; color: #666;")
+        self._status_label = QLabel()
+        self._status_label.setProperty("variant", "metric")
         layout.addWidget(self._status_label)
 
-        layout.addSpacing(16)
-
         # Elapsed time
-        self._elapsed_label = QLabel(self.tr("Elapsed: --"))
-        self._elapsed_label.setStyleSheet("font-size: 12px; color: #666;")
+        self._elapsed_label = QLabel()
+        self._elapsed_label.setProperty("variant", "metric")
         layout.addWidget(self._elapsed_label)
 
-        layout.addSpacing(16)
-
         # Solutions count
-        self._solutions_label = QLabel(self.tr("Solutions: 0"))
-        self._solutions_label.setStyleSheet("font-size: 12px; color: #666;")
+        self._solutions_label = QLabel()
+        self._solutions_label.setProperty("variant", "metric")
         layout.addWidget(self._solutions_label)
 
-        layout.addSpacing(16)
-
         # Unique solutions count
-        self._unique_label = QLabel(self.tr("Unique: 0"))
-        self._unique_label.setStyleSheet("font-size: 12px; color: #666;")
+        self._unique_label = QLabel()
+        self._unique_label.setProperty("variant", "metric")
         layout.addWidget(self._unique_label)
 
-        layout.addSpacing(16)
-
         # Best score
-        self._best_score_label = QLabel(self.tr("Best Score: --"))
-        self._best_score_label.setStyleSheet("font-size: 12px; color: #666;")
+        self._best_score_label = QLabel()
+        self._best_score_label.setProperty("variant", "metric")
         layout.addWidget(self._best_score_label)
 
-        layout.addSpacing(16)
-
         # Live phase
-        self._phase_label = QLabel(self.tr("Phase: --"))
-        self._phase_label.setStyleSheet("font-size: 12px; color: #666;")
+        self._phase_label = QLabel()
+        self._phase_label.setProperty("variant", "metric")
         layout.addWidget(self._phase_label)
 
         layout.addStretch()
 
+        self._header_start_button = QPushButton(self.tr("START"))
+        self._header_start_button.setProperty("role", "primary")
+        self._header_start_button.clicked.connect(self._on_header_start_clicked)
+        layout.addWidget(self._header_start_button)
+
+        self._header_stop_button = QPushButton(self.tr("Stop"))
+        self._header_stop_button.setProperty("role", "danger")
+        self._header_stop_button.clicked.connect(self._on_header_stop_clicked)
+        layout.addWidget(self._header_stop_button)
+
+        self._header_next_button = QPushButton(self.tr("Next"))
+        self._header_next_button.setProperty("role", "info")
+        self._header_next_button.clicked.connect(self._on_header_next_clicked)
+        layout.addWidget(self._header_next_button)
+
         # Developer Mode toggle (top-right)
         self._dev_mode_checkbox = QCheckBox(self.tr("Developer Mode"))
-        self._dev_mode_checkbox.setChecked(False)
+        self._dev_mode_checkbox.setChecked(self._dev_mode_enabled)
         self._dev_mode_checkbox.toggled.connect(self._on_dev_mode_toggled)
+        self._dev_mode_checkbox.setVisible(False)
         layout.addWidget(self._dev_mode_checkbox)
 
-        # Stop button
-        self._stop_button = QPushButton(self.tr("STOP"))
-        self._stop_button.setStyleSheet(
-            "QPushButton { background-color: #dc3545; color: white; font-weight: bold; "
-            "padding: 6px 16px; border-radius: 4px; } "
-            "QPushButton:hover { background-color: #c82333; } "
-            "QPushButton:disabled { background-color: #6c757d; }"
-        )
-        self._stop_button.setEnabled(False)
-        self._stop_button.setVisible(False)
-        self._stop_button.clicked.connect(self._on_stop_clicked)
-        layout.addWidget(self._stop_button)
+        self._set_status_value(self._status_value)
+        self._set_elapsed_value(self._elapsed_value)
+        self._set_solutions_value(self._solutions_value)
+        self._set_unique_value(self._unique_value)
+        self._set_best_score_value(self._best_score_value)
+        self._set_phase_value(self._phase_value)
 
         return header
 
     def _on_dev_mode_toggled(self, enabled: bool) -> None:
         self._dev_mode_enabled = bool(enabled)
-        self._stop_button.setVisible(self._dev_mode_enabled)
-        running = bool(getattr(self._solve_mode_panel, "_is_running", False))
-        self._set_global_stop_enabled(running)
-        self._log("Developer Mode enabled" if self._dev_mode_enabled else "Developer Mode disabled")
+        self._settings.setValue("ui/developer_mode", bool(self._dev_mode_enabled))
+        if hasattr(self, "_developer_mode_action"):
+            self._developer_mode_action.blockSignals(True)
+            self._developer_mode_action.setChecked(self._dev_mode_enabled)
+            self._developer_mode_action.blockSignals(False)
 
     def _setup_log_panel(self) -> None:
         """Set up the log panel as a dock widget."""
@@ -270,14 +346,15 @@ class MainWindow(QMainWindow):
         self._log_dock.setAllowedAreas(Qt.DockWidgetArea.BottomDockWidgetArea)
 
         self._log_text = QPlainTextEdit()
+        self._log_text.setObjectName("logPanel")
         self._log_text.setReadOnly(True)
         self._log_text.setMaximumBlockCount(1000)
-        self._log_text.setStyleSheet("font-family: monospace; font-size: 11px;")
         self._log_text.setMinimumHeight(100)
         self._log_text.setMaximumHeight(250)
 
         self._log_dock.setWidget(self._log_text)
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self._log_dock)
+        self._log_dock.setVisible(self._console_visible_preference)
 
     def _setup_status_bar(self) -> None:
         """Set up the status bar."""
@@ -288,27 +365,85 @@ class MainWindow(QMainWindow):
     def _setup_menu_bar(self) -> None:
         """Set up the menu bar."""
         menubar = self.menuBar()
+        menubar.clear()
 
         # File menu
-        file_menu = menubar.addMenu(self.tr("&File"))
+        self._file_menu = menubar.addMenu(self.tr("&File"))
 
-        export_action = QAction(self.tr("&Export Results..."), self)
-        export_action.triggered.connect(self._on_export_results)
-        file_menu.addAction(export_action)
+        self._export_action = QAction(self.tr("&Export Results..."), self)
+        self._export_action.triggered.connect(self._on_export_results)
+        self._file_menu.addAction(self._export_action)
 
-        file_menu.addSeparator()
+        self._file_menu.addSeparator()
 
-        exit_action = QAction(self.tr("E&xit"), self)
-        exit_action.setShortcut("Ctrl+Q")
-        exit_action.triggered.connect(self.close)
-        file_menu.addAction(exit_action)
+        self._exit_action = QAction(self.tr("E&xit"), self)
+        self._exit_action.setShortcut("Ctrl+Q")
+        self._exit_action.triggered.connect(self.close)
+        self._file_menu.addAction(self._exit_action)
+
+        self._settings_menu = menubar.addMenu(self.tr("&Settings"))
+        self._open_settings_action = QAction(self.tr("Open Settings..."), self)
+        self._open_settings_action.triggered.connect(self._on_open_settings_action_triggered)
+        self._settings_menu.addAction(self._open_settings_action)
+        self._settings_menu.addSeparator()
+
+        self._developer_mode_action = QAction(self.tr("Developer Mode"), self)
+        self._developer_mode_action.setCheckable(True)
+        self._developer_mode_action.setChecked(self._dev_mode_enabled)
+        self._developer_mode_action.toggled.connect(self._on_developer_mode_action_toggled)
+        self._settings_menu.addAction(self._developer_mode_action)
+
+        self._console_visible_action = QAction(self.tr("Show Console"), self)
+        self._console_visible_action.setCheckable(True)
+        self._console_visible_action.setChecked(self._log_dock.isVisible())
+        self._console_visible_action.toggled.connect(self._on_console_visibility_toggled)
+        self._settings_menu.addAction(self._console_visible_action)
+        self._log_dock.visibilityChanged.connect(self._on_log_dock_visibility_changed)
+
+        self._rule_weight_max_action = QAction("", self)
+        self._rule_weight_max_action.triggered.connect(self._on_rule_weight_max_action_triggered)
+        self._settings_menu.addAction(self._rule_weight_max_action)
+        self._refresh_rule_weight_max_menu_label()
+
+        self._theme_menu = self._settings_menu.addMenu(self.tr("Theme"))
+        self._theme_action_group = QActionGroup(self)
+        self._theme_action_group.setExclusive(True)
+        self._theme_actions = {}
+        for theme_id in available_theme_ids():
+            action = QAction(self._theme_label(theme_id), self)
+            action.setCheckable(True)
+            action.setData(theme_id)
+            action.toggled.connect(self._on_theme_action_triggered)
+            self._theme_action_group.addAction(action)
+            self._theme_menu.addAction(action)
+            self._theme_actions[theme_id] = action
+
+        self._language_menu = menubar.addMenu(self.tr("&Language"))
+        self._language_action_group = QActionGroup(self)
+        self._language_action_group.setExclusive(True)
+        self._language_actions = {}
+        for option in LANGUAGE_OPTIONS:
+            action = QAction(self._language_label(option.code), self)
+            action.setCheckable(True)
+            action.setData(option.code)
+            action.triggered.connect(self._on_language_action_triggered)
+            self._language_action_group.addAction(action)
+            self._language_menu.addAction(action)
+            self._language_actions[option.code] = action
 
         # Help menu
-        help_menu = menubar.addMenu(self.tr("&Help"))
+        self._help_menu = menubar.addMenu(self.tr("&Help"))
 
-        about_action = QAction(self.tr("&About"), self)
-        about_action.triggered.connect(self._on_about)
-        help_menu.addAction(about_action)
+        self._about_action = QAction(self.tr("&About"), self)
+        self._about_action.triggered.connect(self._on_about)
+        self._help_menu.addAction(self._about_action)
+        self._refresh_language_menu_checks()
+        self._refresh_theme_menu_checks()
+
+    def _setup_tab_order(self) -> None:
+        self.setTabOrder(self._rule_panel, self._basic_mode_panel)
+        self.setTabOrder(self._basic_mode_panel, self._solve_mode_panel)
+        self.setTabOrder(self._solve_mode_panel, self._results_panel)
 
     def _setup_timers(self) -> None:
         """Set up timers for UI updates."""
@@ -344,8 +479,356 @@ class MainWindow(QMainWindow):
         if self._dev_mode_enabled:
             self._log(f"DEV: {message}")
 
-    def _set_global_stop_enabled(self, enabled: bool) -> None:
-        self._stop_button.setEnabled(bool(enabled) and self._dev_mode_enabled)
+    def _set_status_value(self, status: str) -> None:
+        self._status_value = str(status or "")
+        self._status_label.setText(
+            self.tr("Status: {status}").format(status=self._status_value)
+        )
+
+    def _set_elapsed_value(self, elapsed: str) -> None:
+        self._elapsed_value = str(elapsed or "--")
+        self._elapsed_label.setText(
+            self.tr("Elapsed: {elapsed}").format(elapsed=self._elapsed_value)
+        )
+
+    def _set_solutions_value(self, count: int) -> None:
+        self._solutions_value = int(count)
+        self._solutions_label.setText(
+            self.tr("Solutions: {count}").format(count=self._solutions_value)
+        )
+
+    def _set_unique_value(self, count: int) -> None:
+        self._unique_value = int(count)
+        self._unique_label.setText(
+            self.tr("Unique: {count}").format(count=self._unique_value)
+        )
+
+    @staticmethod
+    def _normalize_run_id(value: Any) -> Optional[int]:
+        try:
+            run_id = int(value)
+        except Exception:
+            return None
+        return run_id if run_id > 0 else None
+
+    def _format_all_runs_best_value(self) -> str:
+        if self._all_runs_best_score_value is None:
+            return "--"
+        score_text = str(self._all_runs_best_score_value)
+        if self._all_runs_best_run_id is None:
+            return score_text
+        return self.tr("{score} (run {run_id})").format(
+            score=score_text,
+            run_id=self._all_runs_best_run_id,
+        )
+
+    def _clear_best_scores(self, *, include_all_runs: bool) -> None:
+        self._best_score_value = None
+        if include_all_runs:
+            self._all_runs_best_score_value = None
+            self._all_runs_best_run_id = None
+        self._set_best_score_value(None)
+
+    def _update_all_runs_best_score(self, score: int, *, run_id: Optional[int]) -> None:
+        score_i = int(score)
+        if (
+            self._all_runs_best_score_value is None
+            or score_i < self._all_runs_best_score_value
+        ):
+            self._all_runs_best_score_value = score_i
+            self._all_runs_best_run_id = run_id
+
+    def _set_best_score_value(self, score: Optional[int]) -> None:
+        self._best_score_value = score if score is None else int(score)
+        value = "--" if self._best_score_value is None else str(self._best_score_value)
+        all_runs_value = self._format_all_runs_best_value()
+        self._best_score_label.setText(
+            self.tr("Best Score: {score} | All Runs: {all_runs}").format(
+                score=value,
+                all_runs=all_runs_value,
+            )
+        )
+
+    def _set_phase_value(self, phase: str) -> None:
+        self._phase_value = str(phase or "--")
+        self._phase_label.setText(
+            self.tr("Phase: {phase}").format(phase=self._phase_value)
+        )
+
+    def _on_header_start_clicked(self) -> None:
+        self._solve_mode_panel._start_button.click()
+
+    def _on_header_stop_clicked(self) -> None:
+        self._solve_mode_panel._stop_button.click()
+
+    def _on_header_next_clicked(self) -> None:
+        self._solve_mode_panel._next_button.click()
+
+    def _sync_header_solve_actions(self) -> None:
+        self._header_start_button.setText(self._solve_mode_panel.start_button_text())
+        self._header_start_button.setEnabled(self._solve_mode_panel._start_button.isEnabled())
+        self._header_stop_button.setEnabled(self._solve_mode_panel._stop_button.isEnabled())
+        self._header_next_button.setEnabled(self._solve_mode_panel._next_button.isEnabled())
+
+    def _theme_label(self, theme_id: str) -> str:
+        if theme_id == THEME_LIGHT:
+            return self.tr("Light")
+        if theme_id == THEME_GRAPHITE:
+            return self.tr("Graphite")
+        if theme_id == THEME_NIGHT:
+            return self.tr("Night")
+        if theme_id == THEME_OBSIDIAN:
+            return self.tr("Obsidian")
+        if theme_id == THEME_EMBER:
+            return self.tr("Ember")
+        return str(theme_id)
+
+    def _refresh_theme_menu_checks(self) -> None:
+        for theme_id, action in self._theme_actions.items():
+            action.blockSignals(True)
+            action.setText(self._theme_label(theme_id))
+            action.setChecked(theme_id == self._current_theme)
+            action.blockSignals(False)
+
+    def _refresh_rule_weight_max_menu_label(self) -> None:
+        if hasattr(self, "_rule_weight_max_action"):
+            self._rule_weight_max_action.setText(
+                self.tr("Rule Weight Max ({value})...").format(value=int(self._rule_weight_max))
+            )
+
+    def _apply_theme(self, theme_id: str, *, persist: bool) -> None:
+        normalized = normalize_theme_id(theme_id)
+        self._current_theme = normalized
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            app.setStyleSheet(build_stylesheet(normalized))
+        if persist:
+            self._settings.setValue("ui/theme", normalized)
+        self._refresh_theme_menu_checks()
+
+    def _on_theme_action_triggered(self, checked: bool) -> None:
+        if not checked:
+            return
+        sender = self.sender()
+        if not isinstance(sender, QAction):
+            return
+        theme_id = str(sender.data() or DEFAULT_THEME)
+        self._apply_theme(theme_id, persist=True)
+
+    def _language_options_for_settings_dialog(self) -> List[tuple[str, str]]:
+        options: List[tuple[str, str]] = []
+        for option in LANGUAGE_OPTIONS:
+            options.append((str(option.code), self._language_label(str(option.code))))
+        return options
+
+    def _create_settings_dialog(self) -> SettingsDialog:
+        current_language = (
+            self._translation_manager.current_language()
+            if self._translation_manager is not None
+            else LANGUAGE_SYSTEM
+        )
+        theme_options = [
+            (theme_id, self._theme_label(theme_id))
+            for theme_id in available_theme_ids()
+        ]
+        language_options = self._language_options_for_settings_dialog()
+        return SettingsDialog(
+            theme_options=theme_options,
+            language_options=language_options,
+            current_theme=self._current_theme,
+            current_language=str(current_language),
+            developer_mode=self._dev_mode_enabled,
+            console_visible=bool(self._log_dock.isVisible()),
+            rule_weight_max=int(self._rule_weight_max),
+            parent=self,
+        )
+
+    def _apply_settings_from_dialog(self, values: SettingsDialogValues) -> None:
+        self._developer_mode_action.setChecked(bool(values.developer_mode))
+        self._console_visible_action.setChecked(bool(values.console_visible))
+        self._set_rule_weight_max(int(values.rule_weight_max), persist=True)
+        self._apply_theme(str(values.theme_id), persist=True)
+        self._apply_language_selection(str(values.language_code), persist=True)
+
+    def _on_open_settings_action_triggered(self) -> None:
+        dialog = self._create_settings_dialog()
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._apply_settings_from_dialog(dialog.settings_values())
+
+    def _set_rule_weight_max(self, value: int, *, persist: bool) -> None:
+        normalized = normalize_rule_weight_max(value)
+        self._rule_weight_max = normalized
+        self._rule_panel.set_rule_weight_max(normalized, emit_changed=True)
+        if persist:
+            self._settings.setValue("ui/rule_weight_max", normalized)
+        self._refresh_rule_weight_max_menu_label()
+
+    def _on_rule_weight_max_action_triggered(self) -> None:
+        value, ok = QInputDialog.getInt(
+            self,
+            self.tr("Rule Weight Limit"),
+            self.tr("Maximum rule weight:"),
+            int(self._rule_weight_max),
+            1,
+            ABSOLUTE_RULE_WEIGHT_MAX,
+            1,
+        )
+        if not ok:
+            return
+        self._set_rule_weight_max(value, persist=True)
+
+    def _on_developer_mode_action_toggled(self, enabled: bool) -> None:
+        self._dev_mode_checkbox.setChecked(bool(enabled))
+
+    def _on_console_visibility_toggled(self, visible: bool) -> None:
+        self._log_dock.setVisible(bool(visible))
+
+    def _on_log_dock_visibility_changed(self, visible: bool) -> None:
+        self._console_visible_preference = bool(visible)
+        self._settings.setValue("ui/console_visible", self._console_visible_preference)
+        if hasattr(self, "_console_visible_action"):
+            self._console_visible_action.blockSignals(True)
+            self._console_visible_action.setChecked(bool(visible))
+            self._console_visible_action.blockSignals(False)
+
+    def _refresh_language_menu_checks(self) -> None:
+        current = (
+            self._translation_manager.current_language()
+            if self._translation_manager is not None
+            else LANGUAGE_SYSTEM
+        )
+        for code, action in self._language_actions.items():
+            action.blockSignals(True)
+            action.setText(self._language_label(code))
+            action.setChecked(code == current)
+            action.blockSignals(False)
+
+    def _language_label(self, code: str) -> str:
+        if code == LANGUAGE_SYSTEM:
+            return self.tr("System")
+        if code == LANGUAGE_EN_US:
+            return self.tr("English")
+        if code == LANGUAGE_TR_TR:
+            return self.tr("Turkce")
+        return str(code)
+
+    def _is_solve_running(self) -> bool:
+        if self._controller_mode_active and self._run_controller.is_running():
+            return True
+        if self._worker_process is None:
+            return False
+        return self._worker_process.state() == QProcess.ProcessState.Running
+
+    def _apply_language_selection(self, code: str, *, persist: bool) -> bool:
+        if self._translation_manager is None:
+            self._refresh_language_menu_checks()
+            return False
+        if self._is_solve_running():
+            QMessageBox.warning(
+                self,
+                self.tr("Language Change"),
+                self.tr("Stop the active solve before switching language."),
+            )
+            self._refresh_language_menu_checks()
+            return False
+        self._translation_manager.set_language(str(code or LANGUAGE_SYSTEM), persist=persist)
+        return True
+
+    def _on_language_action_triggered(self, checked: bool) -> None:
+        if not checked:
+            return
+        sender = self.sender()
+        if not isinstance(sender, QAction):
+            return
+        code = str(sender.data() or LANGUAGE_SYSTEM)
+        self._apply_language_selection(code, persist=True)
+
+    @Slot(str, str)
+    def _on_language_changed(self, _code: str, _effective_locale: str) -> None:
+        self._retranslate_ui()
+
+    def _retranslate_ui(self) -> None:
+        self.setWindowTitle(self.tr("SST Composite Optimizer - Turkish Aerospace Industries - TUSAŞ"))
+        self._title_label.setText(self.tr("SST Composite Optimizer"))
+        self._dev_mode_checkbox.setText(self.tr("Developer Mode"))
+        self._log_dock.setWindowTitle(self.tr("Log / Messages"))
+
+        self._file_menu.setTitle(self.tr("&File"))
+        self._export_action.setText(self.tr("&Export Results..."))
+        self._exit_action.setText(self.tr("E&xit"))
+        self._settings_menu.setTitle(self.tr("&Settings"))
+        self._header_settings_button.setText(self.tr("Settings"))
+        self._open_settings_action.setText(self.tr("Open Settings..."))
+        self._developer_mode_action.setText(self.tr("Developer Mode"))
+        self._console_visible_action.setText(self.tr("Show Console"))
+        self._refresh_rule_weight_max_menu_label()
+        self._theme_menu.setTitle(self.tr("Theme"))
+        self._language_menu.setTitle(self.tr("&Language"))
+        self._help_menu.setTitle(self.tr("&Help"))
+        self._about_action.setText(self.tr("&About"))
+
+        self._refresh_language_menu_checks()
+        self._refresh_theme_menu_checks()
+        self._set_status_value(self._status_value)
+        self._set_elapsed_value(self._elapsed_value)
+        self._set_solutions_value(self._solutions_value)
+        self._set_unique_value(self._unique_value)
+        self._set_best_score_value(self._best_score_value)
+        self._set_phase_value(self._phase_value)
+        self._statusbar.showMessage(self.tr("Ready"))
+
+        for panel in (self._rule_panel, self._basic_mode_panel, self._solve_mode_panel, self._results_panel):
+            retranslate = getattr(panel, "retranslate_ui", None)
+            if callable(retranslate):
+                retranslate()
+        self._sync_header_solve_actions()
+
+    def _set_compact_mode_for_panel(self, panel: QWidget, compact: bool) -> None:
+        setter = getattr(panel, "set_compact_mode", None)
+        if callable(setter):
+            setter(compact)
+
+    def _apply_adaptive_layout(self, *, force: bool = False) -> None:
+        metrics = measure_viewport(self)
+        self._adaptive_metrics = metrics
+        compact = metrics.compact_mode
+        viewport = metrics.viewport
+
+        if not force and viewport == self._last_viewport:
+            return
+
+        self.setProperty("compactMode", compact)
+        central = self.centralWidget()
+        if central is not None:
+            central.setProperty("compactMode", compact)
+
+        self._main_splitter.setOrientation(Qt.Orientation.Horizontal)
+        if viewport == ViewportClass.SMALL:
+            self._left_scroll.setMinimumWidth(180)
+            self._left_scroll.setMaximumWidth(16777215)
+            self._log_text.setMaximumHeight(140)
+        elif viewport == ViewportClass.MEDIUM:
+            self._left_scroll.setMinimumWidth(220)
+            self._left_scroll.setMaximumWidth(16777215)
+            self._log_text.setMaximumHeight(250)
+        else:
+            self._left_scroll.setMinimumWidth(240)
+            self._left_scroll.setMaximumWidth(16777215)
+            self._log_text.setMaximumHeight(250)
+        self._main_splitter.setSizes(horizontal_split_sizes(metrics))
+
+        for panel in (self._rule_panel, self._basic_mode_panel, self._solve_mode_panel, self._results_panel):
+            self._set_compact_mode_for_panel(panel, compact)
+            viewport_setter = getattr(panel, "set_viewport_class", None)
+            if callable(viewport_setter):
+                viewport_setter(viewport)
+
+        self._last_viewport = viewport
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._apply_adaptive_layout()
 
     def _on_run_event(self, event: Dict[str, Any]) -> None:
         ok, error = validate_run_event(event)
@@ -365,6 +848,7 @@ class MainWindow(QMainWindow):
             was_pending_restart = bool(self._controller_pending_restart)
             self._controller_mode_active = True
             self._controller_pending_restart = False
+            self._controller_current_run_id = self._normalize_run_id(payload.get("run_id"))
             if event_type == "TEST_RUN_STARTED":
                 self._controller_run_mode = RunMode.TEST
             else:
@@ -383,10 +867,12 @@ class MainWindow(QMainWindow):
             self._controller_solutions_total = 0
             self._last_controller_ui_refresh_s = 0.0
             self._solve_start_time = time.monotonic()
+            self._set_elapsed_value("00:00.00")
 
-            self._solutions_label.setText(self.tr("Solutions: 0"))
-            self._unique_label.setText(self.tr("Unique: 0"))
-            self._best_score_label.setText(self.tr("Best Score: --"))
+            self._set_solutions_value(0)
+            self._set_unique_value(0)
+            # Keep session-wide best across Live Next transitions, but reset for a new session.
+            self._clear_best_scores(include_all_runs=bool(event_type == "TEST_RUN_STARTED" or not was_pending_restart))
             note = payload.get("note")
             if isinstance(note, str) and note:
                 self._log(note)
@@ -413,34 +899,37 @@ class MainWindow(QMainWindow):
                     pass
 
             if self._controller_run_mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
-                self._phase_label.setText(self.tr("Phase: FINDING_FIRST"))
+                self._set_phase_value("FINDING_FIRST")
                 self._live_tick_timer.start()
-                self._status_label.setText(self.tr("Status: LIVE"))
+                self._set_status_value("LIVE")
             else:
-                self._phase_label.setText(self.tr("Phase: --"))
+                self._set_phase_value("--")
                 self._live_tick_timer.stop()
-                self._status_label.setText(self.tr("Status: TEST"))
+                self._set_status_value("TEST")
 
-            self._set_global_stop_enabled(True)
             self._solve_mode_panel.set_running(True)
+            self._sync_header_solve_actions()
             self._elapsed_timer.start()
             return
 
         if event_type == "LIVE_PHASE_CHANGED":
             phase = str(payload.get("phase", ""))
             if phase:
-                self._phase_label.setText(self.tr(f"Phase: {phase}"))
+                self._set_phase_value(phase)
             return
 
         if event_type == "LIVE_IDLE":
             status = payload.get("status")
-            msg = "Status: LIVE (Idle)" if not status else f"Status: LIVE (Idle: {status})"
-            self._status_label.setText(self.tr(msg))
+            msg = "LIVE (Idle)" if not status else f"LIVE (Idle: {status})"
+            self._set_status_value(msg)
             self._statusbar.showMessage(self.tr("Live: idle (waiting for Next/Stop)"))
             return
 
         if event_type in {"TEST_SOLUTION_FOUND", "LIVE_SOLUTION_FOUND"}:
             self._controller_solutions_total += 1
+            event_run_id = self._normalize_run_id(payload.get("run_id"))
+            if event_run_id is None:
+                event_run_id = self._controller_current_run_id
 
             signature = payload.get("signature")
             if isinstance(signature, str) and signature:
@@ -452,6 +941,7 @@ class MainWindow(QMainWindow):
                 penalty_i = int(penalty)
                 if self._controller_best_penalty is None or penalty_i < self._controller_best_penalty:
                     self._controller_best_penalty = penalty_i
+                    self._update_all_runs_best_score(penalty_i, run_id=event_run_id)
                     improved = True
 
             timestamp_ms = payload.get("timestamp_ms")
@@ -466,16 +956,10 @@ class MainWindow(QMainWindow):
             should_refresh = bool(leaderboard is not None) or improved or (now_s - self._last_controller_ui_refresh_s) >= 0.05
             if should_refresh:
                 self._last_controller_ui_refresh_s = now_s
-                self._solutions_label.setText(
-                    self.tr(f"Solutions: {self._controller_solutions_total}")
-                )
-                self._unique_label.setText(
-                    self.tr(f"Unique: {len(self._controller_seen_signatures)}")
-                )
+                self._set_solutions_value(self._controller_solutions_total)
+                self._set_unique_value(len(self._controller_seen_signatures))
                 if self._controller_best_penalty is not None:
-                    self._best_score_label.setText(
-                        self.tr(f"Best Score: {self._controller_best_penalty}")
-                    )
+                    self._set_best_score_value(self._controller_best_penalty)
             if leaderboard is not None:
                 try:
                     if self._controller_run_mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
@@ -564,6 +1048,8 @@ class MainWindow(QMainWindow):
         solve_cfg = request.get("solve", {}) if isinstance(request, dict) else {}
         mode = str((solve_cfg.get("mode") or "")).strip().lower()
         self._log(f"Starting solve with {len(request['panels'])} panels, {len(request['rules'])} rules")
+        self._controller_current_run_id = None
+        self._clear_best_scores(include_all_runs=True)
 
         # Save request to artifacts dir
         if self._artifacts_dir:
@@ -853,9 +1339,9 @@ class MainWindow(QMainWindow):
     @Slot()
     def _on_worker_started(self) -> None:
         """Handle worker started."""
-        self._status_label.setText(self.tr("Status: Solving..."))
-        self._set_global_stop_enabled(True)
+        self._set_status_value("Solving...")
         self._solve_mode_panel.set_running(True)
+        self._sync_header_solve_actions()
         self._elapsed_timer.start()
         self._log("Solve started")
 
@@ -894,9 +1380,10 @@ class MainWindow(QMainWindow):
             if score is not None:
                 if self._best_score is None or score < self._best_score:
                     self._best_score = score
-                    self._best_score_label.setText(self.tr(f"Best Score: {score}"))
+                    self._update_all_runs_best_score(int(score), run_id=1)
+                    self._set_best_score_value(int(score))
 
-            self._solutions_label.setText(self.tr(f"Solutions: {len(self._solutions)}"))
+            self._set_solutions_value(len(self._solutions))
             self._log(f"Solution #{len(self._solutions)} received (score: {score})")
 
     @Slot(dict)
@@ -910,10 +1397,11 @@ class MainWindow(QMainWindow):
     def _set_idle_state(self) -> None:
         """Set UI to idle state."""
         self._elapsed_timer.stop()
-        self._status_label.setText(self.tr("Status: Idle"))
-        self._set_global_stop_enabled(False)
+        self._set_status_value("Idle")
+        self._set_elapsed_value("--")
         self._solve_mode_panel.set_running(False)
-        self._phase_label.setText(self.tr("Phase: --"))
+        self._sync_header_solve_actions()
+        self._set_phase_value("--")
         self._statusbar.showMessage(self.tr("Ready"))
 
     @Slot()
@@ -923,14 +1411,14 @@ class MainWindow(QMainWindow):
             elapsed = time.monotonic() - self._solve_start_time
             minutes = int(elapsed // 60)
             seconds = elapsed % 60
-            self._elapsed_label.setText(self.tr(f"Elapsed: {minutes:02d}:{seconds:05.2f}"))
+            self._set_elapsed_value(f"{minutes:02d}:{seconds:05.2f}")
 
     @Slot()
     def _on_stop_clicked(self) -> None:
         """Handle stop button click."""
         if self._controller_mode_active and self._run_controller.is_running():
             self._log("Stop requested (controller)")
-            self._status_label.setText(self.tr("Status: Stopping..."))
+            self._set_status_value("Stopping...")
             self._controller_pending_restart = False
             self._run_controller.stop()
             return
@@ -938,7 +1426,7 @@ class MainWindow(QMainWindow):
             return
 
         self._log("Stop requested")
-        self._status_label.setText(self.tr("Status: Stopping..."))
+        self._set_status_value("Stopping...")
         self._request_stop(job_id=self._current_job_id)
 
     def _request_stop(self, *, job_id: str) -> None:
@@ -1058,15 +1546,12 @@ class MainWindow(QMainWindow):
     def _on_export_results(self) -> None:
         """Export results to file."""
         if self._artifacts_dir and self._artifacts_dir.exists():
-            import subprocess
-            import sys
-
-            if sys.platform == "darwin":
-                subprocess.run(["open", str(self._artifacts_dir)])
-            elif sys.platform == "win32":
-                os.startfile(str(self._artifacts_dir))
-            else:
-                subprocess.run(["xdg-open", str(self._artifacts_dir)])
+            if not open_path_in_file_manager(self._artifacts_dir):
+                QMessageBox.warning(
+                    self,
+                    self.tr("Export Failed"),
+                    self.tr("Unable to open artifacts folder."),
+                )
 
     @Slot()
     def _on_about(self) -> None:

@@ -1,0 +1,286 @@
+from __future__ import annotations
+
+import os
+
+import pytest
+
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+
+class _FakeWorkerClient:
+    def start(self, *, job_id: str, request):
+        return None
+
+    def stop(self, *, job_id: str):
+        return None
+
+
+@pytest.fixture(scope="session")
+def qapp():
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is None:
+        app = QApplication([])
+    return app
+
+
+@pytest.mark.smoke
+def test_settings_menu_toggles_developer_mode_and_console(qapp):
+    from PySide6.QtCore import QSettings
+    from PySide6.QtTest import QTest
+
+    from sst.ui.main_window import MainWindow
+
+    settings = QSettings()
+    old_dev = settings.value("ui/developer_mode", None)
+    old_console = settings.value("ui/console_visible", None)
+    try:
+        settings.setValue("ui/developer_mode", False)
+        settings.setValue("ui/console_visible", True)
+
+        window = MainWindow(worker_client=_FakeWorkerClient())
+        window.show()
+        QTest.qWait(20)
+
+        assert not window._dev_mode_enabled
+        window._developer_mode_action.setChecked(True)
+        QTest.qWait(20)
+        assert window._dev_mode_enabled
+        assert not hasattr(window, "_stop_button")
+
+        window._developer_mode_action.setChecked(False)
+        QTest.qWait(20)
+        assert not window._dev_mode_enabled
+        assert not hasattr(window, "_stop_button")
+
+        assert window._log_dock.isVisible()
+        window._console_visible_action.setChecked(False)
+        QTest.qWait(20)
+        assert not window._log_dock.isVisible()
+
+        window._console_visible_action.setChecked(True)
+        QTest.qWait(20)
+        assert window._log_dock.isVisible()
+
+        window.close()
+    finally:
+        if old_dev is None:
+            settings.remove("ui/developer_mode")
+        else:
+            settings.setValue("ui/developer_mode", old_dev)
+        if old_console is None:
+            settings.remove("ui/console_visible")
+        else:
+            settings.setValue("ui/console_visible", old_console)
+
+
+@pytest.mark.smoke
+def test_settings_menu_rule_weight_max_defaults_to_1000_and_is_adjustable(qapp, monkeypatch):
+    from PySide6.QtCore import QSettings
+    from PySide6.QtTest import QTest
+
+    from sst.ui.main_window import MainWindow
+    from sst.ui.panels.rule_panel import DEFAULT_RULE_WEIGHT_MAX
+
+    settings = QSettings()
+    old_rule_weight_max = settings.value("ui/rule_weight_max", None)
+    try:
+        settings.remove("ui/rule_weight_max")
+
+        window = MainWindow(worker_client=_FakeWorkerClient())
+        window.show()
+        QTest.qWait(20)
+
+        assert window._rule_weight_max == DEFAULT_RULE_WEIGHT_MAX
+        assert window._rule_panel.rule_weight_max() == DEFAULT_RULE_WEIGHT_MAX
+        assert str(DEFAULT_RULE_WEIGHT_MAX) in window._rule_weight_max_action.text()
+
+        monkeypatch.setattr(
+            "sst.ui.main_window.QInputDialog.getInt",
+            lambda *args, **kwargs: (4321, True),
+        )
+        window._rule_weight_max_action.trigger()
+        QTest.qWait(20)
+
+        assert window._rule_weight_max == 4321
+        assert window._rule_panel.rule_weight_max() == 4321
+        assert settings.value("ui/rule_weight_max", type=int) == 4321
+        assert "4321" in window._rule_weight_max_action.text()
+
+        window.close()
+    finally:
+        if old_rule_weight_max is None:
+            settings.remove("ui/rule_weight_max")
+        else:
+            settings.setValue("ui/rule_weight_max", old_rule_weight_max)
+
+
+@pytest.mark.smoke
+def test_settings_menu_open_dialog_action_applies_preferences(qapp, monkeypatch):
+    from PySide6.QtCore import QSettings
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QDialog
+
+    from sst.ui.dialogs.settings_dialog import SettingsDialogValues
+    from sst.ui.i18n import LANGUAGE_EN_US, LANGUAGE_TR_TR, get_translation_manager
+    from sst.ui.main_window import MainWindow
+    from sst.ui.theme import THEME_LIGHT, THEME_OBSIDIAN
+
+    settings = QSettings()
+    old_dev = settings.value("ui/developer_mode", None)
+    old_console = settings.value("ui/console_visible", None)
+    old_theme = settings.value("ui/theme", None)
+    old_rule_weight_max = settings.value("ui/rule_weight_max", None)
+    old_language = settings.value("ui/language", None)
+    try:
+        settings.setValue("ui/developer_mode", False)
+        settings.setValue("ui/console_visible", True)
+        settings.setValue("ui/theme", THEME_LIGHT)
+        settings.setValue("ui/rule_weight_max", 1000)
+        settings.setValue("ui/language", LANGUAGE_EN_US)
+
+        manager = get_translation_manager(qapp)
+        manager.set_language(LANGUAGE_EN_US, persist=False)
+
+        window = MainWindow(worker_client=_FakeWorkerClient(), translation_manager=manager)
+        window.show()
+        QTest.qWait(20)
+        assert window._header.layout().itemAt(0).widget() is window._header_settings_button
+
+        class _FakeDialog:
+            def exec(self):
+                return QDialog.DialogCode.Accepted
+
+            def settings_values(self):
+                return SettingsDialogValues(
+                    developer_mode=True,
+                    console_visible=False,
+                    theme_id=THEME_OBSIDIAN,
+                    language_code=LANGUAGE_TR_TR,
+                    rule_weight_max=4321,
+                )
+
+        monkeypatch.setattr(window, "_create_settings_dialog", lambda: _FakeDialog())
+        window._header_settings_button.click()
+        QTest.qWait(20)
+
+        assert window._dev_mode_enabled
+        assert not window._log_dock.isVisible()
+        assert window._current_theme == THEME_OBSIDIAN
+        assert window._rule_weight_max == 4321
+        assert window._rule_panel.rule_weight_max() == 4321
+        assert manager.current_language() == LANGUAGE_TR_TR
+
+        assert settings.value("ui/developer_mode", type=bool) is True
+        assert settings.value("ui/console_visible", type=bool) is False
+        assert settings.value("ui/theme") == THEME_OBSIDIAN
+        assert settings.value("ui/rule_weight_max", type=int) == 4321
+        assert settings.value("ui/language") == LANGUAGE_TR_TR
+
+        window.close()
+    finally:
+        if old_dev is None:
+            settings.remove("ui/developer_mode")
+        else:
+            settings.setValue("ui/developer_mode", old_dev)
+        if old_console is None:
+            settings.remove("ui/console_visible")
+        else:
+            settings.setValue("ui/console_visible", old_console)
+        if old_theme is None:
+            settings.remove("ui/theme")
+        else:
+            settings.setValue("ui/theme", old_theme)
+        if old_rule_weight_max is None:
+            settings.remove("ui/rule_weight_max")
+        else:
+            settings.setValue("ui/rule_weight_max", old_rule_weight_max)
+        if old_language is None:
+            settings.remove("ui/language")
+        else:
+            settings.setValue("ui/language", old_language)
+        manager = get_translation_manager(qapp)
+        manager.set_language(LANGUAGE_EN_US, persist=False)
+
+
+@pytest.mark.smoke
+def test_settings_menu_theme_selection_applies_runtime_stylesheet(qapp):
+    from PySide6.QtCore import QSettings
+    from PySide6.QtTest import QTest
+
+    from sst.ui.main_window import MainWindow
+    from sst.ui.theme import (
+        THEME_EMBER,
+        THEME_LIGHT,
+        THEME_NIGHT,
+        THEME_OBSIDIAN,
+        available_theme_ids,
+    )
+
+    settings = QSettings()
+    old_theme = settings.value("ui/theme", None)
+    try:
+        settings.setValue("ui/theme", THEME_LIGHT)
+
+        window = MainWindow(worker_client=_FakeWorkerClient())
+        window.show()
+        QTest.qWait(20)
+
+        assert window._current_theme == THEME_LIGHT
+        assert set(window._theme_actions.keys()) == set(available_theme_ids())
+
+        window._theme_actions[THEME_OBSIDIAN].setChecked(True)
+        QTest.qWait(20)
+        assert window._current_theme == THEME_OBSIDIAN
+        assert "#0b1220" in qapp.styleSheet()
+
+        window._theme_actions[THEME_EMBER].setChecked(True)
+        QTest.qWait(20)
+        assert window._current_theme == THEME_EMBER
+        assert "#1b1511" in qapp.styleSheet()
+
+        window._theme_actions[THEME_NIGHT].setChecked(True)
+        QTest.qWait(20)
+        assert window._current_theme == THEME_NIGHT
+        assert "#111827" in qapp.styleSheet()
+
+        window._theme_actions[THEME_LIGHT].setChecked(True)
+        QTest.qWait(20)
+        assert window._current_theme == THEME_LIGHT
+        assert "#f3f5f9" in qapp.styleSheet()
+
+        window.close()
+    finally:
+        if old_theme is None:
+            settings.remove("ui/theme")
+        else:
+            settings.setValue("ui/theme", old_theme)
+
+
+@pytest.mark.smoke
+def test_night_theme_styles_explicit_input_surfaces_and_borders():
+    from sst.ui.theme import THEME_NIGHT, build_stylesheet, tokens_for_theme
+
+    stylesheet = build_stylesheet(THEME_NIGHT)
+    tokens = tokens_for_theme(THEME_NIGHT)
+
+    assert "QAbstractSpinBox, QComboBox, QLineEdit, QTextEdit, QPlainTextEdit" in stylesheet
+    assert "QTableWidget, QListWidget" in stylesheet
+    assert "QWidget {\n    color:" in stylesheet
+    assert "QWidget#centralRoot" in stylesheet
+    assert "QGroupBox::indicator" in stylesheet
+    assert "QGroupBox::indicator:checked" in stylesheet
+    assert "QComboBox::drop-down" in stylesheet
+    assert "QAbstractSpinBox::up-button, QAbstractSpinBox::down-button" in stylesheet
+    assert "QComboBox QAbstractItemView" in stylesheet
+    assert "QCheckBox::indicator, QRadioButton::indicator" in stylesheet
+    assert "QCheckBox::indicator:checked, QCheckBox::indicator:indeterminate, QRadioButton::indicator:checked" in stylesheet
+    assert "QScrollBar:vertical" in stylesheet
+    assert "QScrollBar:horizontal" in stylesheet
+    assert "QScrollBar::handle:vertical:pressed" in stylesheet
+    assert "image: none;" in stylesheet
+    assert "background-color: transparent;" in stylesheet
+    assert f"border: 1px solid {tokens.colors.border_strong};" in stylesheet
+    assert f"border: 1px solid {tokens.colors.accent};" in stylesheet

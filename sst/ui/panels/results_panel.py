@@ -5,10 +5,9 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
-import sys
 import tempfile
 import time
+from datetime import datetime
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -17,8 +16,9 @@ from PySide6.QtCore import Signal, Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
+    QDialog,
+    QDialogButtonBox,
     QFileDialog,
-    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -27,16 +27,19 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
-    QSizePolicy,
     QSlider,
-    QSplitter,
     QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QTextEdit,
+    QToolButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
+
+from sst.ui.adaptive import ViewportClass
+from sst.ui.platform import open_path_in_file_manager
 
 
 @dataclass
@@ -75,15 +78,25 @@ class ResultsPanel(QWidget):
         self._selected_run_id: Optional[int] = None
         self._live_session_active: bool = False
         self._selected_signature_by_run: Dict[Optional[int], Optional[str]] = {}
+        self._topn_available: bool = False
+        self._topn_expanded: bool = True
+        self._compact_mode = False
+        self._viewport_class = ViewportClass.MEDIUM
         self._setup_ui()
 
     def _setup_ui(self) -> None:
         """Set up the UI."""
-        layout = QVBoxLayout(self)
+        layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
 
         # Live Top-N leaderboard (shared for TEST/LIVE)
-        self._leaderboard_group = QGroupBox(self.tr("Top-N Live Leaderboard"))
+        self._leaderboard_group = QGroupBox("")
+        self._leaderboard_group.setObjectName("topNFooter")
+        self._leaderboard_group.setSizePolicy(
+            QSizePolicy.Policy.Preferred,
+            QSizePolicy.Policy.Maximum,
+        )
         leaderboard_layout = QVBoxLayout(self._leaderboard_group)
 
         run_row = QHBoxLayout()
@@ -99,11 +112,11 @@ class ResultsPanel(QWidget):
         self._history_indicator_label = QLabel(
             self.tr("Viewing history — live updates continue in background")
         )
-        self._history_indicator_label.setStyleSheet("color: #666; font-size: 11px;")
+        self._history_indicator_label.setProperty("variant", "muted")
         leaderboard_layout.addWidget(self._history_indicator_label)
 
         self._session_stats_label = QLabel("")
-        self._session_stats_label.setStyleSheet("color: #333; font-size: 11px;")
+        self._session_stats_label.setProperty("variant", "muted")
         leaderboard_layout.addWidget(self._session_stats_label)
 
         self._run_selector_label.setVisible(False)
@@ -135,24 +148,41 @@ class ResultsPanel(QWidget):
         self._leaderboard_table.verticalHeader().setVisible(False)
         self._leaderboard_table.horizontalHeader().setStretchLastSection(True)
         self._leaderboard_table.itemSelectionChanged.connect(self._on_leaderboard_selection_changed)
+        self._leaderboard_table.cellDoubleClicked.connect(self._on_leaderboard_cell_double_clicked)
         leaderboard_layout.addWidget(self._leaderboard_table)
         self._leaderboard_group.setVisible(False)
+        self._topn_toggle_button = QToolButton()
+        self._topn_toggle_button.setCheckable(True)
+        self._topn_toggle_button.setChecked(True)
+        self._topn_toggle_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self._topn_toggle_button.setArrowType(Qt.ArrowType.DownArrow)
+        self._topn_toggle_button.setText(self.tr("Top-N Live Leaderboard"))
+        self._topn_toggle_button.toggled.connect(self._on_topn_toggle_changed)
+        self._topn_toggle_button.setAutoRaise(True)
 
-        layout.addWidget(self._leaderboard_group)
+        self._topn_footer_widget = QWidget()
+        topn_layout = QVBoxLayout(self._topn_footer_widget)
+        topn_layout.setContentsMargins(0, 0, 0, 0)
+        topn_layout.setSpacing(4)
+        topn_layout.addWidget(self._topn_toggle_button)
+        topn_layout.addWidget(self._leaderboard_group)
+        self._topn_footer_widget.setVisible(False)
 
-        # Main splitter (preview top, thumbnails bottom)
-        self._main_splitter = QSplitter(Qt.Orientation.Vertical)
-
-        # Preview area
-        preview_widget = QWidget()
-        preview_layout = QVBoxLayout(preview_widget)
+        # Preview area spans the whole right workspace.
+        self._preview_widget = QWidget()
+        self._preview_widget.setSizePolicy(
+            QSizePolicy.Policy.Ignored,
+            QSizePolicy.Policy.Expanding,
+        )
+        preview_layout = QVBoxLayout(self._preview_widget)
         preview_layout.setContentsMargins(8, 8, 8, 8)
+        preview_layout.setSpacing(8)
 
-        # Preview header with zoom
+        # Preview header with zoom and actions.
         preview_header = QHBoxLayout()
-        preview_label = QLabel(self.tr("Preview"))
-        preview_label.setStyleSheet("font-weight: bold;")
-        preview_header.addWidget(preview_label)
+        self._preview_title_label = QLabel(self.tr("Preview"))
+        self._preview_title_label.setProperty("variant", "value")
+        preview_header.addWidget(self._preview_title_label)
 
         preview_header.addStretch()
 
@@ -160,7 +190,7 @@ class ResultsPanel(QWidget):
         preview_header.addWidget(zoom_label)
 
         self._zoom_slider = QSlider(Qt.Orientation.Horizontal)
-        self._zoom_slider.setRange(25, 200)
+        self._zoom_slider.setRange(1, 200)
         self._zoom_slider.setValue(100)
         self._zoom_slider.setFixedWidth(100)
         self._zoom_slider.valueChanged.connect(self._on_zoom_changed)
@@ -177,18 +207,48 @@ class ResultsPanel(QWidget):
 
         preview_layout.addLayout(preview_header)
 
+        actions_row = QHBoxLayout()
+        actions_row.addStretch()
+
+        self._export_json_button = QPushButton(self.tr("Export JSON"))
+        self._export_json_button.clicked.connect(self._on_export_json)
+        self._export_json_button.setEnabled(False)
+        actions_row.addWidget(self._export_json_button)
+
+        self._export_png_button = QPushButton(self.tr("Export PNG"))
+        self._export_png_button.clicked.connect(self._on_export_png)
+        self._export_png_button.setEnabled(False)
+        actions_row.addWidget(self._export_png_button)
+
+        self._open_folder_button = QPushButton(self.tr("Open Folder"))
+        self._open_folder_button.clicked.connect(self._on_open_folder)
+        self._open_folder_button.setEnabled(False)
+        actions_row.addWidget(self._open_folder_button)
+
+        self._save_run_button = QPushButton(self.tr("Save Run…"))
+        self._save_run_button.setEnabled(False)
+        self._save_run_button.clicked.connect(self._on_save_run)
+        actions_row.addWidget(self._save_run_button)
+
+        self._save_session_button = QPushButton(self.tr("Save Session…"))
+        self._save_session_button.setEnabled(False)
+        self._save_session_button.clicked.connect(self._on_save_session)
+        actions_row.addWidget(self._save_session_button)
+
+        preview_layout.addLayout(actions_row)
+
         # Preview image
         self._preview_scroll = QScrollArea()
+        self._preview_scroll.setObjectName("previewScroll")
         self._preview_scroll.setWidgetResizable(True)
         self._preview_scroll.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._preview_scroll.setStyleSheet("QScrollArea { background-color: #f5f5f5; border: 1px solid #ddd; }")
 
         self._preview_stack = QStackedWidget()
 
         self._preview_label = QLabel()
         self._preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._preview_label.setText(self.tr("No solution to display"))
-        self._preview_label.setStyleSheet("color: #666;")
+        self._preview_label.setProperty("variant", "muted")
         self._preview_stack.addWidget(self._preview_label)
 
         self._grid_table = QTableWidget(0, 0)
@@ -196,86 +256,25 @@ class ResultsPanel(QWidget):
         self._grid_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         self._grid_table.verticalHeader().setVisible(False)
         self._grid_table.horizontalHeader().setVisible(False)
-        self._grid_table.setStyleSheet("QTableWidget { background-color: white; }")
         self._preview_stack.addWidget(self._grid_table)
 
         self._preview_scroll.setWidget(self._preview_stack)
-
         preview_layout.addWidget(self._preview_scroll, 1)
+        preview_layout.addWidget(self._topn_footer_widget)
 
-        self._main_splitter.addWidget(preview_widget)
-
-        # Bottom area with details and thumbnails
-        bottom_widget = QWidget()
-        bottom_layout = QHBoxLayout(bottom_widget)
-        bottom_layout.setContentsMargins(8, 8, 8, 8)
-
-        # Details panel
-        details_group = QGroupBox(self.tr("Solution Details"))
-        details_layout = QVBoxLayout(details_group)
-
-        self._details_text = QTextEdit()
+        # Keep details in-memory for existing workflows/tests without occupying UI space.
+        self._details_text = QTextEdit(self)
+        self._details_text.setObjectName("detailsText")
         self._details_text.setReadOnly(True)
-        self._details_text.setMaximumHeight(150)
-        self._details_text.setStyleSheet("font-family: monospace; font-size: 11px;")
-        details_layout.addWidget(self._details_text)
+        self._details_text.hide()
 
-        # Export buttons
-        export_layout = QHBoxLayout()
-
-        self._export_json_button = QPushButton(self.tr("Export JSON"))
-        self._export_json_button.clicked.connect(self._on_export_json)
-        self._export_json_button.setEnabled(False)
-        export_layout.addWidget(self._export_json_button)
-
-        self._export_png_button = QPushButton(self.tr("Export PNG"))
-        self._export_png_button.clicked.connect(self._on_export_png)
-        self._export_png_button.setEnabled(False)
-        export_layout.addWidget(self._export_png_button)
-
-        self._open_folder_button = QPushButton(self.tr("Open Folder"))
-        self._open_folder_button.clicked.connect(self._on_open_folder)
-        self._open_folder_button.setEnabled(False)
-        export_layout.addWidget(self._open_folder_button)
-
-        details_layout.addLayout(export_layout)
-
-        save_layout = QHBoxLayout()
-        self._save_run_button = QPushButton(self.tr("Save Run…"))
-        self._save_run_button.setEnabled(False)
-        self._save_run_button.clicked.connect(self._on_save_run)
-        save_layout.addWidget(self._save_run_button)
-
-        self._save_session_button = QPushButton(self.tr("Save Session…"))
-        self._save_session_button.setEnabled(False)
-        self._save_session_button.clicked.connect(self._on_save_session)
-        save_layout.addWidget(self._save_session_button)
-
-        save_layout.addStretch()
-        details_layout.addLayout(save_layout)
-
-        bottom_layout.addWidget(details_group, 2)
-
-        # Thumbnails list
-        thumbnails_group = QGroupBox(self.tr("Solutions"))
-        thumbnails_layout = QVBoxLayout(thumbnails_group)
-
-        self._thumbnails_list = QListWidget()
-        self._thumbnails_list.setViewMode(QListWidget.ViewMode.IconMode)
-        self._thumbnails_list.setIconSize(self._thumbnails_list.iconSize().scaled(120, 80, Qt.AspectRatioMode.KeepAspectRatio))
-        self._thumbnails_list.setResizeMode(QListWidget.ResizeMode.Adjust)
-        self._thumbnails_list.setMaximumHeight(150)
+        # Keep thumbnail list off-layout as a compatibility cache.
+        self._thumbnails_list = QListWidget(self)
+        self._thumbnails_list.hide()
         self._thumbnails_list.currentRowChanged.connect(self._on_thumbnail_selected)
-        thumbnails_layout.addWidget(self._thumbnails_list)
 
-        bottom_layout.addWidget(thumbnails_group, 1)
-
-        self._main_splitter.addWidget(bottom_widget)
-
-        # Set splitter sizes
-        self._main_splitter.setSizes([500, 200])
-
-        layout.addWidget(self._main_splitter)
+        layout.addWidget(self._preview_widget, 1)
+        self._update_sidebar_visibility()
 
         # Connect after all controls are created; otherwise early signals can fire before attributes exist.
         self._run_selector_combo.currentIndexChanged.connect(self._on_run_selector_changed)
@@ -324,7 +323,8 @@ class ResultsPanel(QWidget):
         seed_i = int(seed)
 
         self._live_session_active = True
-        self._leaderboard_group.setVisible(True)
+        self._topn_available = True
+        self._update_sidebar_visibility()
         self._run_selector_label.setVisible(True)
         self._run_selector_combo.setVisible(True)
         self._go_live_button.setVisible(True)
@@ -392,7 +392,7 @@ class ResultsPanel(QWidget):
 
         if self._index_for_run_id(run_id_i) < 0:
             self._run_selector_combo.addItem(
-                self.tr(f"Seed {seed_i} (Run {run_id_i})"),
+                self.tr("Seed {seed} (Run {run_id})").format(seed=seed_i, run_id=run_id_i),
                 run_id_i,
             )
 
@@ -467,6 +467,36 @@ class ResultsPanel(QWidget):
     def _go_to_live_run(self) -> None:
         self._run_selector_combo.setCurrentIndex(0)
 
+    def _on_topn_toggle_changed(self, expanded: bool) -> None:
+        self._topn_expanded = bool(expanded)
+        self._topn_toggle_button.setArrowType(
+            Qt.ArrowType.DownArrow if self._topn_expanded else Qt.ArrowType.RightArrow
+        )
+        self._update_sidebar_visibility()
+
+    def _update_sidebar_visibility(self) -> None:
+        # Keep Top-N as a compact footer under preview on the right side.
+        self._topn_footer_widget.setVisible(self._topn_available)
+        if not self._topn_available:
+            return
+        self._leaderboard_group.setVisible(self._topn_expanded)
+        self._topn_toggle_button.setArrowType(
+            Qt.ArrowType.DownArrow if self._topn_expanded else Qt.ArrowType.RightArrow
+        )
+        if self._topn_expanded:
+            self._leaderboard_group.setMaximumHeight(self._leaderboard_footer_max_height())
+
+    def _leaderboard_footer_max_height(self) -> int:
+        if self._viewport_class == ViewportClass.SMALL:
+            base = 376
+        elif self._viewport_class == ViewportClass.LARGE:
+            base = 540
+        else:
+            base = 460
+        if self._compact_mode:
+            base = max(220, base - 72)
+        return base
+
     def _update_history_indicator(self) -> None:
         viewing_history = self._selected_run_id is not None
         self._history_indicator_label.setVisible(bool(viewing_history))
@@ -494,7 +524,9 @@ class ResultsPanel(QWidget):
             parts.append(f"auto_next_time={int(snap.effective_auto_next_time_sec)}s")
         if snap.effective_auto_next_penalty is not None:
             parts.append(f"auto_next_penalty≤{int(snap.effective_auto_next_penalty)}")
-        self._session_stats_label.setText("Diversified: " + ", ".join(parts))
+        self._session_stats_label.setText(
+            self.tr("Diversified: {stats}").format(stats=", ".join(parts))
+        )
         self._session_stats_label.setVisible(True)
 
     def update_live_diversified_effective_thresholds(
@@ -547,7 +579,8 @@ class ResultsPanel(QWidget):
         self._selected_leaderboard_entry = None
         self._streaming_preview_pixmap = None
         self._leaderboard_table.setRowCount(0)
-        self._leaderboard_group.setVisible(not hide_group)
+        self._topn_available = not hide_group
+        self._update_sidebar_visibility()
         # Clear preview/details for new runs.
         self._preview_label.setText(self.tr("No solution to display"))
         self._preview_label.setPixmap(QPixmap())
@@ -597,12 +630,16 @@ class ResultsPanel(QWidget):
             found_item = QTableWidgetItem(found_text)
             sol_id_item = QTableWidgetItem(str(entry.get("solution_id", "")))
             sig_item = QTableWidgetItem(str(entry.get("signature", ""))[:16])
+            hover_summary = self._build_soft_rule_hover_summary(entry)
+            for item in (rank_item, penalty_item, found_item, sol_id_item, sig_item):
+                item.setToolTip(hover_summary)
             self._leaderboard_table.setItem(row, 0, rank_item)
             self._leaderboard_table.setItem(row, 1, penalty_item)
             self._leaderboard_table.setItem(row, 2, found_item)
             self._leaderboard_table.setItem(row, 3, sol_id_item)
             self._leaderboard_table.setItem(row, 4, sig_item)
-        self._leaderboard_group.setVisible(True)
+        self._topn_available = True
+        self._update_sidebar_visibility()
 
         # Keep row selection stable while streaming updates arrive.
         if self._leaderboard_selected_signature:
@@ -612,6 +649,56 @@ class ResultsPanel(QWidget):
                     self._leaderboard_table.setCurrentCell(row, 0)
                     self._leaderboard_table.blockSignals(False)
                     break
+
+    def _extract_soft_rule_penalties(self, entry: Dict[str, Any]) -> List[tuple[str, int]]:
+        penalties: Dict[str, int] = {}
+
+        breakdown = entry.get("soft_breakdown")
+        if isinstance(breakdown, dict):
+            for rule_name, penalty in breakdown.items():
+                if not isinstance(rule_name, str):
+                    continue
+                try:
+                    penalties[str(rule_name)] = int(penalty or 0)
+                except Exception:
+                    continue
+
+        payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+        rule_report = payload.get("rule_report")
+        if isinstance(rule_report, dict):
+            for rule_name, report in rule_report.items():
+                if not isinstance(rule_name, str) or rule_name in penalties:
+                    continue
+                penalty_value = report
+                if isinstance(report, dict):
+                    penalty_value = report.get("penalty", 0)
+                try:
+                    penalties[str(rule_name)] = int(penalty_value or 0)
+                except Exception:
+                    continue
+
+        return sorted(penalties.items(), key=lambda item: (-item[1], item[0].lower()))
+
+    def _build_soft_rule_hover_summary(self, entry: Dict[str, Any]) -> str:
+        try:
+            total = int(entry.get("soft_penalty_total", 0) or 0)
+        except Exception:
+            total = 0
+
+        penalties = self._extract_soft_rule_penalties(entry)
+        non_zero = [(rule_name, penalty) for rule_name, penalty in penalties if penalty > 0]
+        shown = non_zero if non_zero else penalties
+        if not shown:
+            return self.tr("Soft penalties: none")
+
+        lines = [self.tr("Soft penalties (total {total}):").format(total=total)]
+        max_lines = 8
+        for rule_name, penalty in shown[:max_lines]:
+            lines.append(f"{rule_name}: {penalty}")
+        remaining = len(shown) - max_lines
+        if remaining > 0:
+            lines.append(self.tr("... and {count} more").format(count=remaining))
+        return "\n".join(lines)
 
     def _on_leaderboard_selection_changed(self) -> None:
         selected_rows = self._leaderboard_table.selectionModel().selectedRows()
@@ -632,6 +719,127 @@ class ResultsPanel(QWidget):
         self._export_json_button.setEnabled(True)
         self._export_png_button.setEnabled(True)
         self._open_folder_button.setEnabled(True)
+
+    def _on_leaderboard_cell_double_clicked(self, row: int, _column: int) -> None:
+        if row < 0 or row >= len(self._leaderboard_entries):
+            return
+        self._show_entry_report_dialog(entry=self._leaderboard_entries[row], rank=row + 1)
+
+    def _show_entry_report_dialog(self, *, entry: Dict[str, Any], rank: int) -> None:
+        dialog = QDialog(self)
+        dialog.setObjectName("solutionReportDialog")
+        dialog.setWindowTitle(self.tr("Solution Report - Rank {rank}").format(rank=rank))
+        dialog.resize(980, 720)
+
+        layout = QVBoxLayout(dialog)
+        report_text = QTextEdit(dialog)
+        report_text.setObjectName("solutionReportText")
+        report_text.setReadOnly(True)
+        report_text.setLineWrapMode(QTextEdit.LineWrapMode.NoWrap)
+        report_text.setPlainText(self._build_entry_report_text(entry=entry, rank=rank))
+        layout.addWidget(report_text, 1)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=dialog)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+
+        dialog.exec()
+
+    def _build_entry_report_text(self, *, entry: Dict[str, Any], rank: int) -> str:
+        payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+        lines: List[str] = [self.tr("Solution Report"), "=" * 84]
+
+        run_id = payload.get("run_id", entry.get("run_id", "N/A"))
+        solution_id = entry.get("solution_id", payload.get("solution_id", "N/A"))
+        soft_penalty = entry.get("soft_penalty_total", "N/A")
+        lines.append(self.tr("Rank: {rank}").format(rank=rank))
+        lines.append(self.tr("Run ID: {run_id}").format(run_id=run_id))
+        lines.append(self.tr("Solution ID: {solution_id}").format(solution_id=solution_id))
+        lines.append(self.tr("Soft penalty: {penalty}").format(penalty=soft_penalty))
+
+        raw_found = entry.get("found_elapsed_ms", payload.get("found_elapsed_ms"))
+        if raw_found is not None:
+            try:
+                found_seconds = int(raw_found) / 1000.0
+                lines.append(self.tr("Found elapsed: {seconds:.3f}s").format(seconds=found_seconds))
+            except Exception:
+                pass
+
+        raw_timestamp = entry.get("timestamp_ms")
+        if raw_timestamp is not None:
+            try:
+                found_at = datetime.fromtimestamp(int(raw_timestamp) / 1000.0)
+                lines.append(
+                    self.tr("Found at: {value}").format(
+                        value=found_at.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+                    )
+                )
+            except Exception:
+                pass
+
+        status = entry.get("status")
+        if not status and isinstance(payload.get("summary"), dict):
+            status = payload.get("summary", {}).get("status")
+        if status:
+            lines.append(self.tr("Status: {status}").format(status=status))
+
+        signature = entry.get("signature")
+        if signature:
+            lines.append(self.tr("Signature: {signature}").format(signature=str(signature)))
+
+        lines.append("")
+        lines.append(self.tr("Soft Rule Penalties:"))
+        penalties = self._extract_soft_rule_penalties(entry)
+        if penalties:
+            for rule_name, penalty in penalties:
+                lines.append(f"  {rule_name}: {penalty}")
+        else:
+            lines.append(self.tr("  none"))
+
+        rule_report = payload.get("rule_report")
+        if isinstance(rule_report, dict) and rule_report:
+            lines.append("")
+            lines.append(self.tr("Rule Report Details:"))
+            for rule_name in sorted(rule_report.keys(), key=lambda name: str(name).lower()):
+                report = rule_report.get(rule_name)
+                rendered = json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True)
+                rendered_lines = rendered.splitlines() or [rendered]
+                lines.append(f"  {rule_name}: {rendered_lines[0]}")
+                for extra_line in rendered_lines[1:]:
+                    lines.append(f"    {extra_line}")
+
+        summary = payload.get("summary")
+        if isinstance(summary, dict) and summary:
+            lines.append("")
+            lines.append(self.tr("Summary:"))
+            for key in sorted(summary.keys()):
+                lines.append(f"  {key}: {summary.get(key)}")
+
+        metrics = payload.get("metrics")
+        if isinstance(metrics, dict) and metrics:
+            lines.append("")
+            lines.append(self.tr("Metrics:"))
+            for key in sorted(metrics.keys()):
+                lines.append(f"  {key}: {metrics.get(key)}")
+
+        grid = payload.get("grid")
+        if isinstance(grid, list) and grid and all(isinstance(row, list) for row in grid):
+            grid_norm = [[str(cell) for cell in row] for row in grid]
+            row_count = len(grid_norm)
+            col_count = max((len(row) for row in grid_norm), default=0)
+            lines.append("")
+            lines.append(self.tr("Grid ({rows}x{cols}):").format(rows=row_count, cols=col_count))
+            for idx, row_values in enumerate(grid_norm):
+                lines.append(f"  {idx + 1:03d}: {' | '.join(row_values)}")
+
+        lines.append("")
+        lines.append(self.tr("Raw Entry JSON:"))
+        lines.append(json.dumps(entry, indent=2, ensure_ascii=False, sort_keys=True))
+        lines.append("")
+        lines.append(self.tr("Raw Payload JSON:"))
+        lines.append(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True))
+        return "\n".join(lines)
 
     def _render_streaming_solution(self, entry: Dict[str, Any], *, rank: int) -> None:
         payload = entry.get("payload") or {}
@@ -656,24 +864,34 @@ class ResultsPanel(QWidget):
             self._preview_label.setText(self.tr("No grid payload available for this solution."))
 
         lines: List[str] = []
-        lines.append(f"Rank: {rank}")
-        lines.append(f"Solution ID: {entry.get('solution_id', 'N/A')}")
-        lines.append(f"Soft penalty: {entry.get('soft_penalty_total', 'N/A')}")
+        lines.append(self.tr("Rank: {rank}").format(rank=rank))
+        lines.append(
+            self.tr("Solution ID: {solution_id}").format(
+                solution_id=entry.get("solution_id", "N/A")
+            )
+        )
+        lines.append(
+            self.tr("Soft penalty: {penalty}").format(
+                penalty=entry.get("soft_penalty_total", "N/A")
+            )
+        )
 
         status = entry.get("status")
         if not status and isinstance(payload.get("summary"), dict):
             status = payload.get("summary", {}).get("status")
         if status:
-            lines.append(f"Status: {status}")
+            lines.append(self.tr("Status: {status}").format(status=status))
 
         signature = entry.get("signature")
         if signature:
-            lines.append(f"Signature: {str(signature)[:16]}…")
+            lines.append(
+                self.tr("Signature: {signature}…").format(signature=str(signature)[:16])
+            )
 
         breakdown = entry.get("soft_breakdown")
         if isinstance(breakdown, dict) and breakdown:
             lines.append("")
-            lines.append("Rule Penalties:")
+            lines.append(self.tr("Rule Penalties:"))
             for rule_name, penalty in sorted(breakdown.items()):
                 penalty_i = int(penalty or 0)
                 if penalty_i > 0:
@@ -811,8 +1029,8 @@ class ResultsPanel(QWidget):
 
         # Scale the pixmap
         if self._zoom_factor != 1.0:
-            new_width = int(pixmap.width() * self._zoom_factor)
-            new_height = int(pixmap.height() * self._zoom_factor)
+            new_width = max(1, int(pixmap.width() * self._zoom_factor))
+            new_height = max(1, int(pixmap.height() * self._zoom_factor))
             pixmap = pixmap.scaled(
                 new_width,
                 new_height,
@@ -837,56 +1055,80 @@ class ResultsPanel(QWidget):
 
         sol = solutions[self._current_index]
         lines = []
-        lines.append(f"Solution #{self._current_index + 1}")
-        lines.append(f"Status: {sol.get('status', 'N/A')}")
-        lines.append(f"Objective: {sol.get('objective_value', 'N/A')}")
-        lines.append(f"Time: {sol.get('time_s', 0):.2f}s")
-        lines.append(f"Seed: {sol.get('seed', 'N/A')}")
+        lines.append(self.tr("Solution #{index}").format(index=self._current_index + 1))
+        lines.append(self.tr("Status: {status}").format(status=sol.get("status", "N/A")))
+        lines.append(
+            self.tr("Objective: {objective}").format(objective=sol.get("objective_value", "N/A"))
+        )
+        lines.append(self.tr("Time: {seconds:.2f}s").format(seconds=float(sol.get("time_s", 0))))
+        lines.append(self.tr("Seed: {seed}").format(seed=sol.get("seed", "N/A")))
 
         # Metrics
         metrics = sol.get("metrics", {})
         if metrics:
             lines.append("")
-            lines.append("Metrics:")
-            lines.append(f"  Symmetric: {metrics.get('symmetric', 'N/A')}")
-            lines.append(f"  Balanced: {metrics.get('balanced', 'N/A')}")
-            lines.append(f"  Max Contiguity: {metrics.get('max_contiguity', 'N/A')}")
-            lines.append(f"  Drop Monotonic: {metrics.get('drop_monotonic', 'N/A')}")
+            lines.append(self.tr("Metrics:"))
+            lines.append(self.tr("  Symmetric: {value}").format(value=metrics.get("symmetric", "N/A")))
+            lines.append(self.tr("  Balanced: {value}").format(value=metrics.get("balanced", "N/A")))
+            lines.append(
+                self.tr("  Max Contiguity: {value}").format(value=metrics.get("max_contiguity", "N/A"))
+            )
+            lines.append(
+                self.tr("  Drop Monotonic: {value}").format(value=metrics.get("drop_monotonic", "N/A"))
+            )
             drop_quality = metrics.get("drop_quality", {})
             if drop_quality:
                 raw = drop_quality.get("strategy_id_raw")
                 norm = drop_quality.get("strategy_id", "N/A")
                 if raw:
-                    lines.append(f"  Drop Strategy: {raw} -> {norm}")
+                    lines.append(self.tr("  Drop Strategy: {raw} -> {norm}").format(raw=raw, norm=norm))
                 else:
-                    lines.append(f"  Drop Strategy: {norm}")
-                lines.append(f"  Drop Adjacent Pairs: {metrics.get('drop_adjacent_pairs', 'N/A')}")
-                lines.append(f"  Drop Max Consecutive: {metrics.get('drop_max_consecutive', 'N/A')}")
-                lines.append(f"  Drop Surface Count: {metrics.get('drop_surface_count', 'N/A')}")
+                    lines.append(self.tr("  Drop Strategy: {norm}").format(norm=norm))
+                lines.append(
+                    self.tr("  Drop Adjacent Pairs: {value}").format(
+                        value=metrics.get("drop_adjacent_pairs", "N/A")
+                    )
+                )
+                lines.append(
+                    self.tr("  Drop Max Consecutive: {value}").format(
+                        value=metrics.get("drop_max_consecutive", "N/A")
+                    )
+                )
+                lines.append(
+                    self.tr("  Drop Surface Count: {value}").format(
+                        value=metrics.get("drop_surface_count", "N/A")
+                    )
+                )
                 totals = drop_quality.get("totals", {})
                 if totals:
                     if str(norm).upper() in {"SAWTOOTH", "SAWTOOTH_ANGLE"}:
                         lines.append(
-                            f"  Valleys: {totals.get('valley_count', 'N/A')}"
+                            self.tr("  Valleys: {value}").format(value=totals.get("valley_count", "N/A"))
                         )
                         lines.append(
-                            f"  Valley depth total: {totals.get('valley_depth_total', 'N/A')}"
+                            self.tr("  Valley depth total: {value}").format(
+                                value=totals.get("valley_depth_total", "N/A")
+                            )
                         )
                     if str(norm).upper() == "SAWTOOTH_ANGLE":
                         angle_totals = totals.get("angle_valleys", {}).get("totals", {})
                         if angle_totals:
                             lines.append(
-                                f"  Angle valleys: {angle_totals.get('valley_count', 'N/A')}"
+                                self.tr("  Angle valleys: {value}").format(
+                                    value=angle_totals.get("valley_count", "N/A")
+                                )
                             )
                             lines.append(
-                                f"  Angle valley depth total: {angle_totals.get('valley_depth_total', 'N/A')}"
+                                self.tr("  Angle valley depth total: {value}").format(
+                                    value=angle_totals.get("valley_depth_total", "N/A")
+                                )
                             )
 
         # Rule report
         rule_report = sol.get("rule_report", {})
         if rule_report:
             lines.append("")
-            lines.append("Rule Penalties:")
+            lines.append(self.tr("Rule Penalties:"))
             for rule_name, report in rule_report.items():
                 penalty = report.get("penalty", 0)
                 if penalty > 0:
@@ -895,14 +1137,14 @@ class ResultsPanel(QWidget):
         notes = sol.get("notes", {})
         if notes:
             lines.append("")
-            lines.append("Notes:")
+            lines.append(self.tr("Notes:"))
             for key, value in notes.items():
                 lines.append(f"  {key}: {value}")
 
         warnings = self._results.get("warnings", [])
         if warnings:
             lines.append("")
-            lines.append("Warnings:")
+            lines.append(self.tr("Warnings:"))
             for warn in warnings:
                 code = warn.get("code", "WARN")
                 message = warn.get("message", "")
@@ -975,13 +1217,13 @@ class ResultsPanel(QWidget):
                 QMessageBox.information(
                     self,
                     self.tr("Export Successful"),
-                    self.tr(f"Solution exported to {file_path}"),
+                    self.tr("Solution exported to {path}").format(path=file_path),
                 )
             except Exception as e:
                 QMessageBox.warning(
                     self,
                     self.tr("Export Failed"),
-                    self.tr(f"Failed to export: {e}"),
+                    self.tr("Failed to export: {error}").format(error=e),
                 )
             return
 
@@ -1002,13 +1244,13 @@ class ResultsPanel(QWidget):
                 QMessageBox.information(
                     self,
                     self.tr("Export Successful"),
-                    self.tr(f"Results exported to {file_path}"),
+                    self.tr("Results exported to {path}").format(path=file_path),
                 )
             except Exception as e:
                 QMessageBox.warning(
                     self,
                     self.tr("Export Failed"),
-                    self.tr(f"Failed to export: {e}"),
+                    self.tr("Failed to export: {error}").format(error=e),
                 )
 
     def _selected_run_snapshot(self) -> Optional[RunSnapshot]:
@@ -1110,7 +1352,7 @@ class ResultsPanel(QWidget):
         QMessageBox.information(
             self,
             self.tr("Export Successful"),
-            self.tr(f"Run exported to {out_path}"),
+            self.tr("Run exported to {path}").format(path=out_path),
         )
 
     def _on_save_session(self) -> None:
@@ -1225,7 +1467,7 @@ class ResultsPanel(QWidget):
         QMessageBox.information(
             self,
             self.tr("Export Successful"),
-            self.tr(f"Session exported to {root}"),
+            self.tr("Session exported to {path}").format(path=root),
         )
 
     def _on_export_png(self) -> None:
@@ -1268,13 +1510,13 @@ class ResultsPanel(QWidget):
                 QMessageBox.information(
                     self,
                     self.tr("Export Successful"),
-                    self.tr(f"Image exported to {file_path}"),
+                    self.tr("Image exported to {path}").format(path=file_path),
                 )
             except Exception as e:
                 QMessageBox.warning(
                     self,
                     self.tr("Export Failed"),
-                    self.tr(f"Failed to export: {e}"),
+                    self.tr("Failed to export: {error}").format(error=e),
                 )
             return
 
@@ -1299,13 +1541,13 @@ class ResultsPanel(QWidget):
                 QMessageBox.information(
                     self,
                     self.tr("Export Successful"),
-                    self.tr(f"Image exported to {file_path}"),
+                    self.tr("Image exported to {path}").format(path=file_path),
                 )
             except Exception as e:
                 QMessageBox.warning(
                     self,
                     self.tr("Export Failed"),
-                    self.tr(f"Failed to export: {e}"),
+                    self.tr("Failed to export: {error}").format(error=e),
                 )
 
     def _on_open_folder(self) -> None:
@@ -1334,19 +1576,74 @@ class ResultsPanel(QWidget):
         if not open_path.exists():
             return
 
-        try:
-            if sys.platform == "darwin":
-                subprocess.run(["open", str(open_path)])
-            elif sys.platform == "win32":
-                os.startfile(str(open_path))
-            else:
-                subprocess.run(["xdg-open", str(open_path)])
-        except Exception as e:
+        if not open_path_in_file_manager(open_path):
             QMessageBox.warning(
                 self,
                 self.tr("Error"),
-                self.tr(f"Failed to open folder: {e}"),
+                self.tr("Failed to open folder: {error}").format(error="open command failed"),
             )
+
+    def set_compact_mode(self, compact: bool) -> None:
+        self._compact_mode = bool(compact)
+        self.setProperty("compactMode", self._compact_mode)
+        self._zoom_slider.setFixedWidth(80 if self._compact_mode else 100)
+        self._update_sidebar_visibility()
+
+    def set_viewport_class(self, viewport: ViewportClass) -> None:
+        self._viewport_class = viewport
+        if viewport == ViewportClass.SMALL:
+            self._zoom_slider.setFixedWidth(70)
+        elif viewport == ViewportClass.LARGE:
+            self._zoom_slider.setFixedWidth(120)
+        else:
+            self._zoom_slider.setFixedWidth(100)
+        self._update_sidebar_visibility()
+
+    def retranslate_ui(self) -> None:
+        self._leaderboard_group.setTitle("")
+        self._topn_toggle_button.setText(self.tr("Top-N Live Leaderboard"))
+        self._run_selector_label.setText(self.tr("Run:"))
+        self._go_live_button.setText(self.tr("Go to Live"))
+        self._history_indicator_label.setText(
+            self.tr("Viewing history — live updates continue in background")
+        )
+        self._run_selector_combo.setItemText(0, self.tr("Live (current run)"))
+        for idx in range(1, self._run_selector_combo.count()):
+            data = self._run_selector_combo.itemData(idx)
+            try:
+                run_id = int(data)
+            except Exception:
+                continue
+            snap = self._runs.get(run_id)
+            if snap is None:
+                continue
+            self._run_selector_combo.setItemText(
+                idx,
+                self.tr("Seed {seed} (Run {run_id})").format(seed=int(snap.seed), run_id=run_id),
+            )
+
+        self._leaderboard_table.setHorizontalHeaderLabels(
+            [
+                self.tr("Rank"),
+                self.tr("Penalty"),
+                self.tr("Found (s)"),
+                self.tr("Solution ID"),
+                self.tr("Signature"),
+            ]
+        )
+        self._preview_title_label.setText(self.tr("Preview"))
+        self._zoom_label.setText(f"{int(self._zoom_factor * 100)}%")
+        self._fit_button.setText(self.tr("Fit"))
+        if self._preview_stack.currentWidget() == self._preview_label and self._preview_label.pixmap() is None:
+            self._preview_label.setText(self.tr("No solution to display"))
+
+        self._export_json_button.setText(self.tr("Export JSON"))
+        self._export_png_button.setText(self.tr("Export PNG"))
+        self._open_folder_button.setText(self.tr("Open Folder"))
+        self._save_run_button.setText(self.tr("Save Run…"))
+        self._save_session_button.setText(self.tr("Save Session…"))
+
+        self._update_session_stats()
 
     def clear(self) -> None:
         """Clear all results."""

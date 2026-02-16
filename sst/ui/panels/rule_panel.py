@@ -14,12 +14,24 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
-    QScrollArea,
     QSlider,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
+
+from sst.ui.adaptive import ViewportClass
+
+DEFAULT_RULE_WEIGHT_MAX = 1_000
+ABSOLUTE_RULE_WEIGHT_MAX = 99_999
+
+
+def normalize_rule_weight_max(value: object) -> int:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        parsed = DEFAULT_RULE_WEIGHT_MAX
+    return max(1, min(ABSOLUTE_RULE_WEIGHT_MAX, parsed))
 
 
 class AngleSetWidget(QWidget):
@@ -418,12 +430,16 @@ class RuleWidget(QFrame):
         self._rule_def = rule_def
         self._param_widgets: Dict[str, QWidget] = {}
         self._param_rows: Dict[str, Dict[str, QWidget]] = {}
+        self._weight_max = DEFAULT_RULE_WEIGHT_MAX
+        self._compact_mode = False
+        self._mode_label: Optional[QLabel] = None
+        self._weight_label: Optional[QLabel] = None
         self._setup_ui()
 
     def _setup_ui(self) -> None:
         """Set up the UI."""
         self.setFrameShape(QFrame.Shape.StyledPanel)
-        self.setStyleSheet("QFrame { border: 1px solid #ddd; border-radius: 4px; padding: 4px; }")
+        self.setProperty("role", "rule-card")
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 6, 8, 6)
@@ -444,8 +460,8 @@ class RuleWidget(QFrame):
         # Mode selector
         if self._rule_def["supports_hard"] and self._rule_def["supports_soft"]:
             self._mode_combo = QComboBox()
-            self._mode_combo.addItem("Hard", "HARD")
-            self._mode_combo.addItem("Soft", "SOFT")
+            self._mode_combo.addItem(self.tr("Hard"), "HARD")
+            self._mode_combo.addItem(self.tr("Soft"), "SOFT")
             if self._rule_def["default_mode"] == "SOFT":
                 self._mode_combo.setCurrentIndex(1)
             self._mode_combo.setFixedWidth(70)
@@ -453,14 +469,14 @@ class RuleWidget(QFrame):
             header_layout.addWidget(self._mode_combo)
         elif self._rule_def["supports_hard"]:
             self._mode_combo = None
-            mode_label = QLabel("Hard")
-            mode_label.setStyleSheet("color: #666; font-size: 11px;")
-            header_layout.addWidget(mode_label)
+            self._mode_label = QLabel(self.tr("Hard"))
+            self._mode_label.setProperty("variant", "muted")
+            header_layout.addWidget(self._mode_label)
         else:
             self._mode_combo = None
-            mode_label = QLabel("Soft")
-            mode_label.setStyleSheet("color: #666; font-size: 11px;")
-            header_layout.addWidget(mode_label)
+            self._mode_label = QLabel(self.tr("Soft"))
+            self._mode_label.setProperty("variant", "muted")
+            header_layout.addWidget(self._mode_label)
 
         layout.addLayout(header_layout)
 
@@ -469,21 +485,21 @@ class RuleWidget(QFrame):
             weight_layout = QHBoxLayout()
             weight_layout.setContentsMargins(20, 0, 0, 0)
 
-            weight_label = QLabel(self.tr("Weight:"))
-            weight_label.setStyleSheet("font-size: 11px; color: #666;")
-            weight_layout.addWidget(weight_label)
+            self._weight_label = QLabel(self.tr("Weight:"))
+            self._weight_label.setProperty("variant", "muted")
+            weight_layout.addWidget(self._weight_label)
 
             self._weight_slider = QSlider(Qt.Orientation.Horizontal)
-            self._weight_slider.setRange(1, 500)
+            self._weight_slider.setRange(1, self._weight_max)
             self._weight_slider.setValue(self._rule_def["default_weight"])
             self._weight_slider.setFixedWidth(100)
             self._weight_slider.valueChanged.connect(self._on_weight_changed)
             weight_layout.addWidget(self._weight_slider)
 
             self._weight_spin = QSpinBox()
-            self._weight_spin.setRange(1, 500)
+            self._weight_spin.setRange(1, self._weight_max)
             self._weight_spin.setValue(self._rule_def["default_weight"])
-            self._weight_spin.setFixedWidth(60)
+            self._weight_spin.setFixedWidth(84)
             self._weight_spin.valueChanged.connect(self._on_weight_spin_changed)
             weight_layout.addWidget(self._weight_spin)
 
@@ -520,7 +536,7 @@ class RuleWidget(QFrame):
                         }
                     else:
                         label = QLabel(param["label"] + ":")
-                        label.setStyleSheet("font-size: 11px; color: #666;")
+                        label.setProperty("variant", "muted")
                         params_layout.addRow(label, widget)
                         self._param_rows[param["name"]] = {
                             "label": label,
@@ -571,7 +587,7 @@ class RuleWidget(QFrame):
             checkbox_label = param.get("checkbox_label")
             if checkbox_label:
                 widget.setText(checkbox_label)
-                widget.setStyleSheet("font-size: 11px; color: #444;")
+                widget.setProperty("variant", "muted")
             widget.setChecked(param.get("default", False))
             tooltip = param.get("tooltip")
             if tooltip:
@@ -761,6 +777,54 @@ class RuleWidget(QFrame):
         self._update_enabled_state()
         self._update_weight_visibility()
 
+    def set_weight_max(self, maximum: int) -> bool:
+        normalized = normalize_rule_weight_max(maximum)
+        self._weight_max = normalized
+        if self._weight_slider is None or self._weight_spin is None:
+            return False
+        current = int(self._weight_spin.value())
+        clamped = max(1, min(normalized, current))
+
+        self._weight_slider.blockSignals(True)
+        self._weight_spin.blockSignals(True)
+        self._weight_slider.setRange(1, normalized)
+        self._weight_spin.setRange(1, normalized)
+        self._weight_slider.setValue(clamped)
+        self._weight_spin.setValue(clamped)
+        self._weight_spin.blockSignals(False)
+        self._weight_slider.blockSignals(False)
+        return clamped != current
+
+    def set_compact_mode(self, compact: bool) -> None:
+        self._compact_mode = bool(compact)
+        self.setProperty("compactMode", self._compact_mode)
+        layout = self.layout()
+        if isinstance(layout, QVBoxLayout):
+            layout.setSpacing(2 if self._compact_mode else 4)
+
+    def retranslate_ui(self) -> None:
+        self._enabled_checkbox.setToolTip(self.tr(self._rule_def["description"]))
+        if self._mode_combo is not None:
+            self._mode_combo.setItemText(0, self.tr("Hard"))
+            self._mode_combo.setItemText(1, self.tr("Soft"))
+        elif self._mode_label is not None:
+            mode_text = self.tr("Hard") if self._rule_def["supports_hard"] else self.tr("Soft")
+            self._mode_label.setText(mode_text)
+
+        if self._weight_label is not None:
+            self._weight_label.setText(self.tr("Weight:"))
+
+        for param in self._rule_def["params"]:
+            row = self._param_rows.get(param["name"], {})
+            label_widget = row.get("label")
+            if isinstance(label_widget, QLabel):
+                label_widget.setText(self.tr(param["label"] + ":"))
+            widget = row.get("widget")
+            if isinstance(widget, QCheckBox):
+                checkbox_label = param.get("checkbox_label")
+                if checkbox_label:
+                    widget.setText(self.tr(str(checkbox_label)))
+
 
 class RuleSetPanel(QGroupBox):
     """Panel for configuring the rule set."""
@@ -770,6 +834,9 @@ class RuleSetPanel(QGroupBox):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._rule_widgets: Dict[str, RuleWidget] = {}
+        self._rule_weight_max = DEFAULT_RULE_WEIGHT_MAX
+        self._compact_mode = False
+        self._viewport_class = ViewportClass.MEDIUM
         self._drop_enabled_checkbox: Optional[QCheckBox] = None
         self._drop_strategy_combo: Optional[QComboBox] = None
         self._drop_weight_slider: Optional[QSlider] = None
@@ -778,6 +845,8 @@ class RuleSetPanel(QGroupBox):
         self._drop_valley_count_spin: Optional[QSpinBox] = None
         self._drop_valley_depth_label: Optional[QLabel] = None
         self._drop_valley_depth_spin: Optional[QSpinBox] = None
+        self._preset_label: Optional[QLabel] = None
+        self._drop_group: Optional[QGroupBox] = None
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -789,8 +858,8 @@ class RuleSetPanel(QGroupBox):
 
         # Preset selector
         preset_layout = QHBoxLayout()
-        preset_label = QLabel(self.tr("Preset:"))
-        preset_layout.addWidget(preset_label)
+        self._preset_label = QLabel(self.tr("Preset:"))
+        preset_layout.addWidget(self._preset_label)
 
         self._preset_combo = QComboBox()
         for preset_name in PRESETS.keys():
@@ -802,14 +871,14 @@ class RuleSetPanel(QGroupBox):
         layout.addLayout(preset_layout)
 
         # Drop-Off Strategy controls
-        drop_group = QGroupBox(self.tr("Drop-Off Strategy"))
-        drop_layout = QFormLayout(drop_group)
-        drop_layout.setContentsMargins(8, 6, 8, 6)
+        self._drop_group = QGroupBox(self.tr("Drop-Off Strategy"))
+        self._drop_layout = QFormLayout(self._drop_group)
+        self._drop_layout.setContentsMargins(8, 6, 8, 6)
 
         self._drop_enabled_checkbox = QCheckBox(self.tr("Enabled"))
         self._drop_enabled_checkbox.setChecked(True)
         self._drop_enabled_checkbox.stateChanged.connect(self._on_drop_setting_changed)
-        drop_layout.addRow(self.tr("Enable:"), self._drop_enabled_checkbox)
+        self._drop_layout.addRow(self.tr("Enable:"), self._drop_enabled_checkbox)
 
         self._drop_strategy_combo = QComboBox()
         drop_options = [
@@ -834,7 +903,7 @@ class RuleSetPanel(QGroupBox):
             self._drop_strategy_combo.addItem(self.tr(label), value)
             self._drop_strategy_combo.setItemData(idx, self.tr(tooltip), Qt.ItemDataRole.ToolTipRole)
         self._drop_strategy_combo.currentIndexChanged.connect(self._on_drop_setting_changed)
-        drop_layout.addRow(self.tr("Drop-Off Strategy:"), self._drop_strategy_combo)
+        self._drop_layout.addRow(self.tr("Drop-Off Strategy:"), self._drop_strategy_combo)
 
         weight_widget = QWidget()
         weight_layout = QHBoxLayout(weight_widget)
@@ -842,21 +911,21 @@ class RuleSetPanel(QGroupBox):
         weight_layout.setSpacing(6)
 
         self._drop_weight_slider = QSlider(Qt.Orientation.Horizontal)
-        self._drop_weight_slider.setRange(0, 500)
+        self._drop_weight_slider.setRange(0, self._rule_weight_max)
         self._drop_weight_slider.setValue(10)
         self._drop_weight_slider.setFixedWidth(100)
         self._drop_weight_slider.valueChanged.connect(self._on_drop_weight_changed)
         weight_layout.addWidget(self._drop_weight_slider)
 
         self._drop_weight_spin = QSpinBox()
-        self._drop_weight_spin.setRange(0, 500)
+        self._drop_weight_spin.setRange(0, self._rule_weight_max)
         self._drop_weight_spin.setValue(10)
-        self._drop_weight_spin.setFixedWidth(60)
+        self._drop_weight_spin.setFixedWidth(84)
         self._drop_weight_spin.valueChanged.connect(self._on_drop_weight_spin_changed)
         weight_layout.addWidget(self._drop_weight_spin)
 
         weight_layout.addStretch()
-        drop_layout.addRow(self.tr("Weight:"), weight_widget)
+        self._drop_layout.addRow(self.tr("Weight:"), weight_widget)
 
         # SAWTOOTH-only weights (keep the Drop-Off UI simple: no advanced panel).
         self._drop_valley_count_label = QLabel(self.tr("Valley Count Weight:"))
@@ -865,7 +934,7 @@ class RuleSetPanel(QGroupBox):
         self._drop_valley_count_spin.setValue(1)
         self._drop_valley_count_spin.setFixedWidth(80)
         self._drop_valley_count_spin.valueChanged.connect(self._on_drop_setting_changed)
-        drop_layout.addRow(self._drop_valley_count_label, self._drop_valley_count_spin)
+        self._drop_layout.addRow(self._drop_valley_count_label, self._drop_valley_count_spin)
 
         self._drop_valley_depth_label = QLabel(self.tr("Valley Depth Weight:"))
         self._drop_valley_depth_spin = QSpinBox()
@@ -873,33 +942,28 @@ class RuleSetPanel(QGroupBox):
         self._drop_valley_depth_spin.setValue(1)
         self._drop_valley_depth_spin.setFixedWidth(80)
         self._drop_valley_depth_spin.valueChanged.connect(self._on_drop_setting_changed)
-        drop_layout.addRow(self._drop_valley_depth_label, self._drop_valley_depth_spin)
+        self._drop_layout.addRow(self._drop_valley_depth_label, self._drop_valley_depth_spin)
 
-        layout.addWidget(drop_group)
+        layout.addWidget(self._drop_group)
 
-        # Rules scroll area
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setMaximumHeight(400)
-
-        rules_widget = QWidget()
-        rules_layout = QVBoxLayout(rules_widget)
-        rules_layout.setContentsMargins(0, 0, 0, 0)
-        rules_layout.setSpacing(4)
+        # Keep rules in the parent panel so the left-side container remains the only scroller.
+        self._rules_container = QWidget()
+        self._rules_layout = QVBoxLayout(self._rules_container)
+        self._rules_layout.setContentsMargins(0, 0, 0, 0)
+        self._rules_layout.setSpacing(4)
 
         for rule_def in RULE_DEFINITIONS:
             widget = RuleWidget(rule_def)
             widget.changed.connect(self._on_rule_changed)
-            rules_layout.addWidget(widget)
+            self._rules_layout.addWidget(widget)
             self._rule_widgets[rule_def["name"]] = widget
 
-        rules_layout.addStretch()
-        scroll.setWidget(rules_widget)
-        layout.addWidget(scroll)
+        self._rules_layout.addStretch()
+        layout.addWidget(self._rules_container)
 
         # Apply default preset
         self._apply_preset("Default (TUSAŞ)")
+        self.set_rule_weight_max(self._rule_weight_max, emit_changed=False)
         self._update_drop_enabled_state()
 
     def _on_preset_changed(self, index: int) -> None:
@@ -946,6 +1010,37 @@ class RuleSetPanel(QGroupBox):
         self._drop_weight_slider.setValue(value)
         self._drop_weight_slider.blockSignals(False)
         self.changed.emit()
+
+    def rule_weight_max(self) -> int:
+        return int(self._rule_weight_max)
+
+    def set_rule_weight_max(self, maximum: int, *, emit_changed: bool = True) -> None:
+        normalized = normalize_rule_weight_max(maximum)
+        self._rule_weight_max = normalized
+        clamped_any = False
+
+        for widget in self._rule_widgets.values():
+            if widget.set_weight_max(normalized):
+                clamped_any = True
+
+        if self._drop_weight_slider is not None and self._drop_weight_spin is not None:
+            current_drop = int(self._drop_weight_spin.value())
+            clamped_drop = max(0, min(normalized, current_drop))
+
+            self._drop_weight_slider.blockSignals(True)
+            self._drop_weight_spin.blockSignals(True)
+            self._drop_weight_slider.setRange(0, normalized)
+            self._drop_weight_spin.setRange(0, normalized)
+            self._drop_weight_slider.setValue(clamped_drop)
+            self._drop_weight_spin.setValue(clamped_drop)
+            self._drop_weight_spin.blockSignals(False)
+            self._drop_weight_slider.blockSignals(False)
+
+            if clamped_drop != current_drop:
+                clamped_any = True
+
+        if emit_changed and clamped_any:
+            self.changed.emit()
 
     def get_rules_config(self) -> List[Dict[str, Any]]:
         """Get the rules configuration."""
@@ -1015,3 +1110,67 @@ class RuleSetPanel(QGroupBox):
         if self._drop_valley_depth_spin is not None:
             self._drop_valley_depth_spin.setEnabled(enabled)
         self._update_drop_strategy_visibility()
+
+    def set_compact_mode(self, compact: bool) -> None:
+        self._compact_mode = bool(compact)
+        self.setProperty("compactMode", self._compact_mode)
+        if hasattr(self, "_rules_layout"):
+            self._rules_layout.setSpacing(2 if self._compact_mode else 4)
+        for widget in self._rule_widgets.values():
+            widget.set_compact_mode(self._compact_mode)
+
+    def set_viewport_class(self, viewport: ViewportClass) -> None:
+        self._viewport_class = viewport
+
+    def _drop_strategy_labels(self) -> Dict[str, tuple[str, str]]:
+        return {
+            "FAST": (
+                self.tr("FAST: Prevent packaging (lightweight)"),
+                self.tr("Discourage adjacent drops; optional surface guard."),
+            ),
+            "SAWTOOTH": (
+                self.tr("SAWTOOTH: Jagged drop distribution (anti-staircase)"),
+                self.tr("Discourage staircase patterns across boundaries; includes anti-packaging and surface guard."),
+            ),
+            "SAWTOOTH_ANGLE": (
+                self.tr("SAWTOOTH_ANGLE: Jagged drops per angle (best)"),
+                self.tr("SAWTOOTH + prefers jagged drop-front valleys within each angle (0/90/+45/-45)."),
+            ),
+        }
+
+    def retranslate_ui(self) -> None:
+        self.setTitle(self.tr("Rule Set"))
+        if self._preset_label is not None:
+            self._preset_label.setText(self.tr("Preset:"))
+        if self._drop_group is not None:
+            self._drop_group.setTitle(self.tr("Drop-Off Strategy"))
+        if self._drop_enabled_checkbox is not None:
+            self._drop_enabled_checkbox.setText(self.tr("Enabled"))
+        if hasattr(self, "_drop_layout"):
+            label = self._drop_layout.labelForField(self._drop_enabled_checkbox)
+            if isinstance(label, QLabel):
+                label.setText(self.tr("Enable:"))
+            label = self._drop_layout.labelForField(self._drop_strategy_combo)
+            if isinstance(label, QLabel):
+                label.setText(self.tr("Drop-Off Strategy:"))
+            if self._drop_weight_spin is not None and self._drop_weight_spin.parentWidget() is not None:
+                label = self._drop_layout.labelForField(self._drop_weight_spin.parentWidget())
+                if isinstance(label, QLabel):
+                    label.setText(self.tr("Weight:"))
+
+        options = self._drop_strategy_labels()
+        if self._drop_strategy_combo is not None:
+            for idx in range(self._drop_strategy_combo.count()):
+                value = str(self._drop_strategy_combo.itemData(idx) or "")
+                if value in options:
+                    label_text, tooltip_text = options[value]
+                    self._drop_strategy_combo.setItemText(idx, label_text)
+                    self._drop_strategy_combo.setItemData(idx, tooltip_text, Qt.ItemDataRole.ToolTipRole)
+
+        if self._drop_valley_count_label is not None:
+            self._drop_valley_count_label.setText(self.tr("Valley Count Weight:"))
+        if self._drop_valley_depth_label is not None:
+            self._drop_valley_depth_label.setText(self.tr("Valley Depth Weight:"))
+
+        for widget in self._rule_widgets.values():
+            widget.retranslate_ui()

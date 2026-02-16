@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sst.ui.adaptive import ViewportClass
 from sst.validation.orientation_percentage import (
     evaluate_orientation_percentage_panels,
     format_orientation_percentage_message,
@@ -36,6 +37,7 @@ class ConfigurePanelsDialog(QDialog):
     def __init__(self, panels: List[Dict[str, Any]], parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._panels = [dict(p) for p in panels]  # Deep copy
+        self._compact_mode = False
         self._setup_ui()
         self._load_panels()
 
@@ -47,13 +49,13 @@ class ConfigurePanelsDialog(QDialog):
         layout = QVBoxLayout(self)
 
         # Instructions
-        instructions = QLabel(self.tr(
+        self._instructions_label = QLabel(self.tr(
             "Configure the ply counts for each panel. The sum of all counts determines "
             "the panel thickness. Panels must be ordered from thickest to thinnest."
         ))
-        instructions.setWordWrap(True)
-        instructions.setStyleSheet("color: #666; margin-bottom: 8px;")
-        layout.addWidget(instructions)
+        self._instructions_label.setWordWrap(True)
+        self._instructions_label.setProperty("variant", "muted")
+        layout.addWidget(self._instructions_label)
 
         # Table
         self._table = QTableWidget()
@@ -77,7 +79,7 @@ class ConfigurePanelsDialog(QDialog):
         # Validation summary
         self._validation_label = QLabel()
         self._validation_label.setWordWrap(True)
-        self._validation_label.setStyleSheet("color: #666; font-size: 11px;")
+        self._validation_label.setProperty("variant", "muted")
         layout.addWidget(self._validation_label)
 
         # Buttons
@@ -203,14 +205,14 @@ class ConfigurePanelsDialog(QDialog):
                 lines.append(self.tr("\u26a0 Warnings:"))
                 lines.extend(f"- {msg}" for msg in warnings)
             self._validation_label.setText("\n".join(lines))
-            self._validation_label.setStyleSheet("color: #dc3545; font-size: 11px;")
+            self._validation_label.setProperty("validationState", "error")
         elif warnings:
             lines = [self.tr("\u26a0 Warnings:")] + [f"- {msg}" for msg in warnings]
             self._validation_label.setText("\n".join(lines))
-            self._validation_label.setStyleSheet("color: #fd7e14; font-size: 11px;")
+            self._validation_label.setProperty("validationState", "warning")
         else:
-            self._validation_label.setText("\u2713 Panel configuration is valid")
-            self._validation_label.setStyleSheet("color: #28a745; font-size: 11px;")
+            self._validation_label.setText(self.tr("\u2713 Panel configuration is valid"))
+            self._validation_label.setProperty("validationState", "ok")
 
         return {"errors": errors, "warnings": warnings}
 
@@ -234,6 +236,31 @@ class ConfigurePanelsDialog(QDialog):
         """Get the configured panels."""
         return self._panels
 
+    def set_compact_mode(self, compact: bool) -> None:
+        self._compact_mode = bool(compact)
+        self.setProperty("compactMode", self._compact_mode)
+        self._table.verticalHeader().setDefaultSectionSize(22 if self._compact_mode else 28)
+
+    def retranslate_ui(self) -> None:
+        self.setWindowTitle(self.tr("Configure Panels"))
+        self._instructions_label.setText(
+            self.tr(
+                "Configure the ply counts for each panel. The sum of all counts determines "
+                "the panel thickness. Panels must be ordered from thickest to thinnest."
+            )
+        )
+        self._table.setHorizontalHeaderLabels(
+            [
+                self.tr("Panel"),
+                self.tr("0\u00b0"),
+                self.tr("90\u00b0"),
+                self.tr("+45\u00b0"),
+                self.tr("-45\u00b0"),
+                self.tr("Total"),
+            ]
+        )
+        self._validate()
+
 
 class BasicModePanel(QGroupBox):
     """Panel for Basic Mode configuration."""
@@ -244,6 +271,8 @@ class BasicModePanel(QGroupBox):
         super().__init__(parent)
         self._panels: List[Dict[str, Any]] = []
         self._rules_config: List[Dict[str, Any]] = []
+        self._compact_mode = False
+        self._viewport_class = ViewportClass.MEDIUM
         self._setup_ui()
         self._set_default_panels(8)
 
@@ -253,11 +282,12 @@ class BasicModePanel(QGroupBox):
 
         layout = QVBoxLayout(self)
         layout.setSpacing(8)
+        self._main_layout = layout
 
         # Panel count
         count_layout = QHBoxLayout()
-        count_label = QLabel(self.tr("Number of Panels:"))
-        count_layout.addWidget(count_label)
+        self._count_label = QLabel(self.tr("Number of Panels:"))
+        count_layout.addWidget(self._count_label)
 
         self._panel_count_spin = QSpinBox()
         self._panel_count_spin.setRange(1, 20)
@@ -276,26 +306,26 @@ class BasicModePanel(QGroupBox):
         # Summary label
         self._summary_label = QLabel()
         self._summary_label.setWordWrap(True)
-        self._summary_label.setStyleSheet("font-size: 11px; color: #666; background-color: #f8f9fa; padding: 8px; border-radius: 4px;")
+        self._summary_label.setProperty("variant", "muted")
         layout.addWidget(self._summary_label)
 
         # Validation indicators
         self._validation_frame = QGroupBox(self.tr("Validation"))
-        validation_layout = QFormLayout(self._validation_frame)
-        validation_layout.setContentsMargins(8, 8, 8, 8)
+        self._validation_layout = QFormLayout(self._validation_frame)
+        self._validation_layout.setContentsMargins(8, 8, 8, 8)
 
         self._order_indicator = QLabel()
-        validation_layout.addRow(self.tr("Panel Order:"), self._order_indicator)
+        self._validation_layout.addRow(self.tr("Panel Order:"), self._order_indicator)
 
         self._symmetry_indicator = QLabel()
-        validation_layout.addRow(self.tr("Symmetry Parity:"), self._symmetry_indicator)
+        self._validation_layout.addRow(self.tr("Symmetry Parity:"), self._symmetry_indicator)
 
         self._balance_indicator = QLabel()
-        validation_layout.addRow(self.tr("Balance:"), self._balance_indicator)
+        self._validation_layout.addRow(self.tr("Balance:"), self._balance_indicator)
 
         self._orientation_indicator = QLabel()
         self._orientation_indicator.setWordWrap(True)
-        validation_layout.addRow(self.tr("Orientation %:"), self._orientation_indicator)
+        self._validation_layout.addRow(self.tr("Orientation %:"), self._orientation_indicator)
 
         layout.addWidget(self._validation_frame)
 
@@ -388,6 +418,7 @@ class BasicModePanel(QGroupBox):
     def _on_configure_clicked(self) -> None:
         """Handle configure button click."""
         dialog = ConfigurePanelsDialog(self._panels, self)
+        dialog.set_compact_mode(self._compact_mode)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self._panels = dialog.get_panels()
             self._panel_count_spin.blockSignals(True)
@@ -412,9 +443,16 @@ class BasicModePanel(QGroupBox):
                 panel.get("countm45", 0),
             ])
             lines.append(
-                f"{panel['name']}: T={total} "
-                f"(0:{panel.get('count0', 0)} 90:{panel.get('count90', 0)} "
-                f"+45:{panel.get('count45', 0)} -45:{panel.get('countm45', 0)})"
+                self.tr(
+                    "{name}: T={total} (0:{count0} 90:{count90} +45:{count45} -45:{countm45})"
+                ).format(
+                    name=panel["name"],
+                    total=total,
+                    count0=panel.get("count0", 0),
+                    count90=panel.get("count90", 0),
+                    count45=panel.get("count45", 0),
+                    countm45=panel.get("countm45", 0),
+                )
             )
 
         self._summary_label.setText("\n".join(lines))
@@ -492,27 +530,27 @@ class BasicModePanel(QGroupBox):
         """Set an indicator label."""
         if ok:
             label.setText("\u2713 OK")
-            label.setStyleSheet("color: #28a745; font-weight: bold;")
+            label.setProperty("validationState", "ok")
         else:
             label.setText("\u2717 Error")
-            label.setStyleSheet("color: #dc3545; font-weight: bold;")
+            label.setProperty("validationState", "error")
 
     def _set_indicator_status(self, label: QLabel, status: str, message: Optional[str] = None) -> None:
         """Set an indicator label with status."""
         if status == "OK":
             label.setText("\u2713 OK")
-            label.setStyleSheet("color: #28a745; font-weight: bold;")
+            label.setProperty("validationState", "ok")
         elif status == "WARN":
-            text = f"\u26a0 {message}" if message else "\u26a0 Warning"
+            text = f"\u26a0 {message}" if message else self.tr("\u26a0 Warning")
             label.setText(text)
-            label.setStyleSheet("color: #fd7e14; font-weight: bold;")
+            label.setProperty("validationState", "warning")
         elif status == "ERROR":
-            text = f"\u2717 {message}" if message else "\u2717 Error"
+            text = f"\u2717 {message}" if message else self.tr("\u2717 Error")
             label.setText(text)
-            label.setStyleSheet("color: #dc3545; font-weight: bold;")
+            label.setProperty("validationState", "error")
         else:
-            label.setText("N/A")
-            label.setStyleSheet("color: #666; font-weight: bold;")
+            label.setText(self.tr("N/A"))
+            label.setProperty("validationState", "neutral")
 
     def _update_orientation_validation(self) -> None:
         bounds, results = evaluate_orientation_percentage_panels(self._panels, None)
@@ -526,7 +564,7 @@ class BasicModePanel(QGroupBox):
             extra = ", ".join(
                 f"P{res.panel_index + 1}" for res in violations[1:4]
             )
-            suffix = f"\nAdditional panels: {extra}"
+            suffix = self.tr("\nAdditional panels: {panels}").format(panels=extra)
             if len(violations) > 4:
                 suffix += ", ..."
             message += suffix
@@ -546,7 +584,7 @@ class BasicModePanel(QGroupBox):
         errors = []
 
         if not self._panels:
-            errors.append("No panels configured")
+            errors.append(self.tr("No panels configured"))
 
         # Check for zero thickness
         for i, panel in enumerate(self._panels):
@@ -557,7 +595,9 @@ class BasicModePanel(QGroupBox):
                 panel.get("countm45", 0),
             ])
             if total == 0:
-                errors.append(f"Panel {i + 1} has zero thickness")
+                errors.append(
+                    self.tr("Panel {index} has zero thickness").format(index=i + 1)
+                )
 
         # Check panel order
         for i in range(len(self._panels) - 1):
@@ -575,7 +615,44 @@ class BasicModePanel(QGroupBox):
             ])
             if t_left < t_right:
                 errors.append(
-                    f"Panel order invalid: P{i + 1} (T={t_left}) is thinner than P{i + 2} (T={t_right})"
+                    self.tr(
+                        "Panel order invalid: P{left} (T={left_t}) is thinner than P{right} (T={right_t})"
+                    ).format(left=i + 1, left_t=t_left, right=i + 2, right_t=t_right)
                 )
 
         return {"valid": len(errors) == 0, "errors": errors}
+
+    def set_compact_mode(self, compact: bool) -> None:
+        self._compact_mode = bool(compact)
+        self.setProperty("compactMode", self._compact_mode)
+        self._main_layout.setSpacing(6 if self._compact_mode else 8)
+        self._summary_label.setVisible(True)
+        self._summary_label.setMaximumHeight(120 if self._compact_mode else 220)
+
+    def set_viewport_class(self, viewport: ViewportClass) -> None:
+        self._viewport_class = viewport
+
+    def retranslate_ui(self) -> None:
+        self.setTitle(self.tr("Basic Mode Inputs"))
+        self._count_label.setText(self.tr("Number of Panels:"))
+        self._configure_button.setText(self.tr("Configure Panels..."))
+        self._validation_frame.setTitle(self.tr("Validation"))
+
+        order_label = self._validation_layout.labelForField(self._order_indicator)
+        if isinstance(order_label, QLabel):
+            order_label.setText(self.tr("Panel Order:"))
+
+        symmetry_label = self._validation_layout.labelForField(self._symmetry_indicator)
+        if isinstance(symmetry_label, QLabel):
+            symmetry_label.setText(self.tr("Symmetry Parity:"))
+
+        balance_label = self._validation_layout.labelForField(self._balance_indicator)
+        if isinstance(balance_label, QLabel):
+            balance_label.setText(self.tr("Balance:"))
+
+        orientation_label = self._validation_layout.labelForField(self._orientation_indicator)
+        if isinstance(orientation_label, QLabel):
+            orientation_label.setText(self.tr("Orientation %:"))
+
+        self._update_summary()
+        self._update_validation()
