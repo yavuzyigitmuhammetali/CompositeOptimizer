@@ -937,6 +937,18 @@ Yine de kaydetmek istiyor musunuz?</translation>
         <source>Raw Payload JSON:</source>
         <translation>Ham Yuk JSON:</translation>
     </message>
+    <message>
+        <source>{rule}: {penalty} points, {count} violations</source>
+        <translation>{rule}: {penalty} puan, {count} ihlal</translation>
+    </message>
+    <message>
+        <source>{rule}: {penalty} points</source>
+        <translation>{rule}: {penalty} puan</translation>
+    </message>
+    <message>
+        <source>{rule}: {count} violations</source>
+        <translation>{rule}: {count} ihlal</translation>
+    </message>
 </context>
 <context>
     <name>RuleSetPanel</name>

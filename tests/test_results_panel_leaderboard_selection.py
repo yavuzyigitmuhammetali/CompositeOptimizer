@@ -132,6 +132,40 @@ def test_results_panel_leaderboard_double_click_opens_report(qapp):
 
 
 @pytest.mark.smoke
+def test_results_panel_report_text_is_human_readable_and_non_json(qapp):
+    from sst.ui.panels.results_panel import ResultsPanel
+
+    panel = ResultsPanel()
+    report_text = panel._build_entry_report_text(
+        entry={
+            "signature": "sig1",
+            "soft_penalty_total": 10,
+            "solution_id": 42,
+            "found_elapsed_ms": 530,
+            "payload": {
+                "run_id": 7,
+                "solution_id": 42,
+                "summary": {"objective_value": 10, "status": "FEASIBLE"},
+                "metrics": {"symmetric": True},
+                "rule_report": {"RuleA": {"penalty": 10, "count": 2}},
+                "grid": [["0", "90", "DROP"]],
+            },
+            "soft_breakdown": {"RuleA": 10},
+        },
+        rank=1,
+    )
+
+    assert "Summary:" in report_text
+    assert "Soft Rule Penalties:" in report_text
+    assert "Rule Penalties:" in report_text
+    assert "Metrics:" in report_text
+    assert "RuleA: 10 points, 2 violations" in report_text
+    assert "Raw Entry JSON:" not in report_text
+    assert "Raw Payload JSON:" not in report_text
+    assert "{\n" not in report_text
+
+
+@pytest.mark.smoke
 def test_results_panel_topn_footer_toggle_collapses_and_expands(qapp):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest

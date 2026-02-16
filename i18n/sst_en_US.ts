@@ -937,6 +937,18 @@ Do you want to save anyway?</translation>
         <source>Raw Payload JSON:</source>
         <translation>Raw Payload JSON:</translation>
     </message>
+    <message>
+        <source>{rule}: {penalty} points, {count} violations</source>
+        <translation>{rule}: {penalty} points, {count} violations</translation>
+    </message>
+    <message>
+        <source>{rule}: {penalty} points</source>
+        <translation>{rule}: {penalty} points</translation>
+    </message>
+    <message>
+        <source>{rule}: {count} violations</source>
+        <translation>{rule}: {count} violations</translation>
+    </message>
 </context>
 <context>
     <name>RuleSetPanel</name>

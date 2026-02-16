@@ -746,23 +746,69 @@ class ResultsPanel(QWidget):
 
         dialog.exec()
 
+    @staticmethod
+    def _is_report_scalar(value: Any) -> bool:
+        return isinstance(value, (str, int, float, bool)) or value is None
+
+    @staticmethod
+    def _humanize_report_key(key: Any) -> str:
+        text = str(key or "").replace("_", " ").strip()
+        if not text:
+            return str(key)
+        words = [w for w in text.split(" ") if w]
+        return " ".join(word[:1].upper() + word[1:] for word in words)
+
+    def _append_report_mapping_lines(self, lines: List[str], data: Dict[str, Any]) -> bool:
+        added = False
+        for key in sorted(data.keys(), key=lambda item: str(item).lower()):
+            value = data.get(key)
+            label = self._humanize_report_key(key)
+            if self._is_report_scalar(value):
+                lines.append(f"  {label}: {value}")
+                added = True
+                continue
+            if isinstance(value, list):
+                scalar_values = [str(v) for v in value if self._is_report_scalar(v)]
+                if scalar_values:
+                    lines.append(f"  {label}: {', '.join(scalar_values)}")
+                    added = True
+                continue
+            if isinstance(value, dict):
+                nested_added = False
+                for sub_key in sorted(value.keys(), key=lambda item: str(item).lower()):
+                    sub_value = value.get(sub_key)
+                    if not self._is_report_scalar(sub_value):
+                        continue
+                    sub_label = self._humanize_report_key(sub_key)
+                    lines.append(f"  {label} - {sub_label}: {sub_value}")
+                    added = True
+                    nested_added = True
+                if nested_added:
+                    continue
+        return added
+
     def _build_entry_report_text(self, *, entry: Dict[str, Any], rank: int) -> str:
         payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
-        lines: List[str] = [self.tr("Solution Report"), "=" * 84]
+        lines: List[str] = [self.tr("Solution Report"), "=" * 84, ""]
 
         run_id = payload.get("run_id", entry.get("run_id", "N/A"))
         solution_id = entry.get("solution_id", payload.get("solution_id", "N/A"))
         soft_penalty = entry.get("soft_penalty_total", "N/A")
-        lines.append(self.tr("Rank: {rank}").format(rank=rank))
-        lines.append(self.tr("Run ID: {run_id}").format(run_id=run_id))
-        lines.append(self.tr("Solution ID: {solution_id}").format(solution_id=solution_id))
-        lines.append(self.tr("Soft penalty: {penalty}").format(penalty=soft_penalty))
+        lines.append(self.tr("Summary:"))
+        lines.append(f"  {self.tr('Rank: {rank}').format(rank=rank)}")
+        lines.append(f"  {self.tr('Run ID: {run_id}').format(run_id=run_id)}")
+        lines.append(
+            f"  {self.tr('Solution ID: {solution_id}').format(solution_id=solution_id)}"
+        )
+        lines.append(f"  {self.tr('Soft penalty: {penalty}').format(penalty=soft_penalty)}")
 
         raw_found = entry.get("found_elapsed_ms", payload.get("found_elapsed_ms"))
         if raw_found is not None:
             try:
                 found_seconds = int(raw_found) / 1000.0
-                lines.append(self.tr("Found elapsed: {seconds:.3f}s").format(seconds=found_seconds))
+                lines.append(
+                    f"  {self.tr('Found elapsed: {seconds:.3f}s').format(seconds=found_seconds)}"
+                )
             except Exception:
                 pass
 
@@ -771,9 +817,7 @@ class ResultsPanel(QWidget):
             try:
                 found_at = datetime.fromtimestamp(int(raw_timestamp) / 1000.0)
                 lines.append(
-                    self.tr("Found at: {value}").format(
-                        value=found_at.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
-                    )
+                    f"  {self.tr('Found at: {value}').format(value=found_at.strftime('%Y-%m-%d %H:%M:%S.%f')[:-3])}"
                 )
             except Exception:
                 pass
@@ -782,63 +826,102 @@ class ResultsPanel(QWidget):
         if not status and isinstance(payload.get("summary"), dict):
             status = payload.get("summary", {}).get("status")
         if status:
-            lines.append(self.tr("Status: {status}").format(status=status))
+            lines.append(f"  {self.tr('Status: {status}').format(status=status)}")
 
         signature = entry.get("signature")
         if signature:
-            lines.append(self.tr("Signature: {signature}").format(signature=str(signature)))
+            lines.append(f"  {self.tr('Signature: {signature}').format(signature=str(signature))}")
 
         lines.append("")
         lines.append(self.tr("Soft Rule Penalties:"))
         penalties = self._extract_soft_rule_penalties(entry)
+        non_zero_penalties = [(rule_name, penalty) for rule_name, penalty in penalties if penalty > 0]
+        shown_penalties = non_zero_penalties if non_zero_penalties else penalties
         if penalties:
-            for rule_name, penalty in penalties:
+            for rule_name, penalty in shown_penalties:
                 lines.append(f"  {rule_name}: {penalty}")
         else:
             lines.append(self.tr("  none"))
 
         rule_report = payload.get("rule_report")
-        if isinstance(rule_report, dict) and rule_report:
-            lines.append("")
-            lines.append(self.tr("Rule Report Details:"))
+        lines.append("")
+        lines.append(self.tr("Rule Penalties:"))
+        added_rule_details = False
+        if isinstance(rule_report, dict):
             for rule_name in sorted(rule_report.keys(), key=lambda name: str(name).lower()):
                 report = rule_report.get(rule_name)
-                rendered = json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True)
-                rendered_lines = rendered.splitlines() or [rendered]
-                lines.append(f"  {rule_name}: {rendered_lines[0]}")
-                for extra_line in rendered_lines[1:]:
-                    lines.append(f"    {extra_line}")
+                penalty_i = 0
+                count_i = 0
+                if isinstance(report, dict):
+                    try:
+                        penalty_i = int(report.get("penalty", 0) or 0)
+                    except Exception:
+                        penalty_i = 0
+                    try:
+                        count_i = int(report.get("count", 0) or 0)
+                    except Exception:
+                        count_i = 0
+                elif self._is_report_scalar(report):
+                    try:
+                        penalty_i = int(report or 0)
+                    except Exception:
+                        penalty_i = 0
+
+                if penalty_i <= 0 and count_i <= 0:
+                    continue
+                if penalty_i > 0 and count_i > 0:
+                    lines.append(
+                        "  "
+                        + self.tr("{rule}: {penalty} points, {count} violations").format(
+                            rule=rule_name,
+                            penalty=penalty_i,
+                            count=count_i,
+                        )
+                    )
+                elif penalty_i > 0:
+                    lines.append(
+                        "  "
+                        + self.tr("{rule}: {penalty} points").format(
+                            rule=rule_name,
+                            penalty=penalty_i,
+                        )
+                    )
+                else:
+                    lines.append(
+                        "  "
+                        + self.tr("{rule}: {count} violations").format(
+                            rule=rule_name,
+                            count=count_i,
+                        )
+                    )
+                added_rule_details = True
+        if not added_rule_details:
+            lines.append(self.tr("  none"))
 
         summary = payload.get("summary")
-        if isinstance(summary, dict) and summary:
-            lines.append("")
-            lines.append(self.tr("Summary:"))
-            for key in sorted(summary.keys()):
-                lines.append(f"  {key}: {summary.get(key)}")
-
         metrics = payload.get("metrics")
-        if isinstance(metrics, dict) and metrics:
+        added_metrics = False
+        if isinstance(summary, dict) or isinstance(metrics, dict):
             lines.append("")
             lines.append(self.tr("Metrics:"))
-            for key in sorted(metrics.keys()):
-                lines.append(f"  {key}: {metrics.get(key)}")
+            if isinstance(summary, dict):
+                added_metrics = self._append_report_mapping_lines(lines, summary) or added_metrics
+            if isinstance(metrics, dict):
+                added_metrics = self._append_report_mapping_lines(lines, metrics) or added_metrics
+            if not added_metrics:
+                lines.append(self.tr("  none"))
 
         grid = payload.get("grid")
+        lines.append("")
         if isinstance(grid, list) and grid and all(isinstance(row, list) for row in grid):
             grid_norm = [[str(cell) for cell in row] for row in grid]
             row_count = len(grid_norm)
             col_count = max((len(row) for row in grid_norm), default=0)
-            lines.append("")
             lines.append(self.tr("Grid ({rows}x{cols}):").format(rows=row_count, cols=col_count))
             for idx, row_values in enumerate(grid_norm):
                 lines.append(f"  {idx + 1:03d}: {' | '.join(row_values)}")
-
-        lines.append("")
-        lines.append(self.tr("Raw Entry JSON:"))
-        lines.append(json.dumps(entry, indent=2, ensure_ascii=False, sort_keys=True))
-        lines.append("")
-        lines.append(self.tr("Raw Payload JSON:"))
-        lines.append(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True))
+        else:
+            lines.append(self.tr("No grid payload available for this solution."))
         return "\n".join(lines)
 
     def _render_streaming_solution(self, entry: Dict[str, Any], *, rank: int) -> None:
