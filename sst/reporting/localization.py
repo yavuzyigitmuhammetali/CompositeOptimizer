@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import re
+from typing import Dict, Iterable, Tuple
+
+from .report_translations import EXACT_TRANSLATIONS, REGEX_TRANSLATIONS, UI_TRANSLATIONS
+from .types import DetailedEvaluationReport
+
+
+def normalize_report_language(language: str | None) -> str:
+    text = str(language or "").strip().lower()
+    if text.startswith("tr"):
+        return "tr"
+    if text.startswith("en"):
+        return "en"
+    return "tr"
+
+
+def report_ui_text(key: str, *, language: str, **kwargs: object) -> str:
+    lang = normalize_report_language(language)
+    table = UI_TRANSLATIONS.get(lang, {})
+    fallback = UI_TRANSLATIONS.get("tr", {})
+    template = table.get(key) or fallback.get(key) or key
+    try:
+        return str(template).format(**kwargs)
+    except Exception:
+        return str(template)
+
+
+def _regex_translations(language: str) -> Iterable[Tuple[re.Pattern[str], str]]:
+    lang = normalize_report_language(language)
+    entries = REGEX_TRANSLATIONS.get(lang, [])
+    out = []
+    for pattern, replacement in entries:
+        try:
+            out.append((re.compile(str(pattern)), str(replacement)))
+        except Exception:
+            continue
+    return out
+
+
+def localize_text(value: str, *, language: str) -> str:
+    lang = normalize_report_language(language)
+    text = str(value)
+    if lang == "tr":
+        return text
+
+    exact = EXACT_TRANSLATIONS.get(lang, {})
+    mapped = exact.get(text)
+    if mapped is not None:
+        return str(mapped)
+
+    for pattern, replacement in _regex_translations(lang):
+        match = pattern.match(text)
+        if match is None:
+            continue
+        try:
+            return replacement.format(**match.groupdict())
+        except Exception:
+            return replacement
+    return text
+
+
+def localize_report(report: DetailedEvaluationReport, *, language: str) -> DetailedEvaluationReport:
+    lang = normalize_report_language(language)
+    report.metadata["language"] = lang
+
+    report.notes = [localize_text(note, language=lang) for note in report.notes]
+
+    for evaluation in report.rule_evaluations:
+        evaluation.display_name = localize_text(evaluation.display_name, language=lang)
+        evaluation.explanation = localize_text(evaluation.explanation, language=lang)
+        for finding in evaluation.findings:
+            finding.title = localize_text(finding.title, language=lang)
+            finding.message = localize_text(finding.message, language=lang)
+
+    for finding in report.validations:
+        finding.title = localize_text(finding.title, language=lang)
+        finding.message = localize_text(finding.message, language=lang)
+
+    return report
+
+
+__all__ = [
+    "localize_report",
+    "localize_text",
+    "normalize_report_language",
+    "report_ui_text",
+]

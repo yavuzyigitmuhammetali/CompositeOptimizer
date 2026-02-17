@@ -10,9 +10,9 @@ import time
 from datetime import datetime
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-from PySide6.QtCore import Signal, Qt
+from PySide6.QtCore import QObject, QLocale, QSettings, QThread, Signal, Slot, Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
@@ -56,6 +56,56 @@ class RunSnapshot:
     bans_applied: Optional[int] = None
 
 
+class _DetailedPdfExportWorker(QObject):
+    completed = Signal(str)
+    failed = Signal(str)
+    finished = Signal()
+
+    def __init__(
+        self,
+        *,
+        grid: List[List[str]],
+        panel_names: List[str],
+        solver_rule_report: Dict[str, Any],
+        output_pdf_path: str,
+        artifacts_dir: str,
+        symmetry_line: bool,
+        report_language: str,
+    ) -> None:
+        super().__init__()
+        self.grid = grid
+        self.panel_names = panel_names
+        self.solver_rule_report = solver_rule_report
+        self.output_pdf_path = output_pdf_path
+        self.artifacts_dir = artifacts_dir
+        self.symmetry_line = symmetry_line
+        self.report_language = str(report_language)
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            from sst.reporting import build_detailed_pdf_report, evaluate_sst_detailed
+
+            report = evaluate_sst_detailed(
+                grid=self.grid,
+                panel_names=self.panel_names,
+                solver_rule_report=self.solver_rule_report,
+                output_dir=self.artifacts_dir,
+                symmetry_line=self.symmetry_line,
+                language=self.report_language,
+            )
+            build_detailed_pdf_report(
+                report=report,
+                output_path=self.output_pdf_path,
+                language=self.report_language,
+            )
+            self.completed.emit(self.output_pdf_path)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+        finally:
+            self.finished.emit()
+
+
 class ResultsPanel(QWidget):
     """Panel for displaying solve results."""
 
@@ -82,6 +132,9 @@ class ResultsPanel(QWidget):
         self._topn_expanded: bool = True
         self._compact_mode = False
         self._viewport_class = ViewportClass.MEDIUM
+        self._detailed_pdf_thread: Optional[QThread] = None
+        self._detailed_pdf_worker: Optional[_DetailedPdfExportWorker] = None
+        self._detailed_export_available: bool = False
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -219,6 +272,11 @@ class ResultsPanel(QWidget):
         self._export_png_button.clicked.connect(self._on_export_png)
         self._export_png_button.setEnabled(False)
         actions_row.addWidget(self._export_png_button)
+
+        self._export_detailed_pdf_button = QPushButton(self.tr("Export Detailed PDF"))
+        self._export_detailed_pdf_button.clicked.connect(self._on_export_detailed_pdf)
+        self._export_detailed_pdf_button.setEnabled(False)
+        actions_row.addWidget(self._export_detailed_pdf_button)
 
         self._open_folder_button = QPushButton(self.tr("Open Folder"))
         self._open_folder_button.clicked.connect(self._on_open_folder)
@@ -376,6 +434,7 @@ class ResultsPanel(QWidget):
         self._export_json_button.setEnabled(False)
         self._export_png_button.setEnabled(False)
         self._open_folder_button.setEnabled(False)
+        self._set_detailed_export_available(False)
 
         self._save_run_button.setEnabled(True)
         self._save_session_button.setEnabled(True)
@@ -443,6 +502,7 @@ class ResultsPanel(QWidget):
             self._export_json_button.setEnabled(False)
             self._export_png_button.setEnabled(False)
             self._open_folder_button.setEnabled(False)
+            self._set_detailed_export_available(False)
             self.update_leaderboard(entries)
             self._update_history_indicator()
             self._update_session_stats()
@@ -460,6 +520,7 @@ class ResultsPanel(QWidget):
         self._export_json_button.setEnabled(False)
         self._export_png_button.setEnabled(False)
         self._open_folder_button.setEnabled(False)
+        self._set_detailed_export_available(False)
         self.update_leaderboard(entries)
         self._update_history_indicator()
         self._update_session_stats()
@@ -589,6 +650,7 @@ class ResultsPanel(QWidget):
         self._export_json_button.setEnabled(False)
         self._export_png_button.setEnabled(False)
         self._open_folder_button.setEnabled(False)
+        self._set_detailed_export_available(False)
 
     def update_leaderboard(self, entries: List[Dict[str, Any]]) -> None:
         if not isinstance(entries, list):
@@ -719,6 +781,7 @@ class ResultsPanel(QWidget):
         self._export_json_button.setEnabled(True)
         self._export_png_button.setEnabled(True)
         self._open_folder_button.setEnabled(True)
+        self._set_detailed_export_available(True)
 
     def _on_leaderboard_cell_double_clicked(self, row: int, _column: int) -> None:
         if row < 0 or row >= len(self._leaderboard_entries):
@@ -1241,6 +1304,7 @@ class ResultsPanel(QWidget):
         self._artifacts_dir = artifacts_dir
         self._export_json_button.setEnabled(True)
         self._open_folder_button.setEnabled(True)
+        self._set_detailed_export_available(False)
 
     def load_images(self, image_files: List[Path]) -> None:
         """Load solution images for display."""
@@ -1268,6 +1332,7 @@ class ResultsPanel(QWidget):
             self._current_index = 0
             self._thumbnails_list.setCurrentRow(0)
             self._export_png_button.setEnabled(True)
+            self._set_detailed_export_available(False)
             self._update_preview()
             self._update_details()
 
@@ -1343,6 +1408,150 @@ class ResultsPanel(QWidget):
         if run_id is None:
             return None
         return self._runs.get(int(run_id))
+
+    def _set_detailed_export_available(self, available: bool) -> None:
+        self._detailed_export_available = bool(available)
+        thread = self._detailed_pdf_thread
+        if thread is not None and thread.isRunning():
+            self._export_detailed_pdf_button.setEnabled(False)
+            return
+        self._export_detailed_pdf_button.setEnabled(self._detailed_export_available)
+
+    def _resolve_report_language(self) -> str:
+        code = str(QSettings().value("ui/language", "system") or "system").strip().lower()
+        if code.startswith("tr"):
+            return "tr"
+        if code.startswith("en"):
+            return "en"
+        locale_name = str(QLocale.system().name() or "").strip().lower()
+        if locale_name.startswith("tr"):
+            return "tr"
+        return "en"
+
+    def _extract_entry_for_detailed_report(
+        self, entry: Dict[str, Any]
+    ) -> Tuple[List[List[str]], List[str], Dict[str, Any], bool]:
+        payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+        raw_grid = payload.get("grid")
+        if not isinstance(raw_grid, list) or not raw_grid or not all(isinstance(row, list) for row in raw_grid):
+            raise ValueError("No grid data for selected solution.")
+        grid = [[str(cell) for cell in row] for row in raw_grid]
+        width = len(grid[0])
+        if width <= 0:
+            raise ValueError("Grid has zero width.")
+        for row_idx, row in enumerate(grid):
+            if len(row) != width:
+                raise ValueError(f"Inconsistent grid width at row {row_idx + 1}.")
+
+        panel_names: List[str] = []
+        raw_panels = payload.get("panel_names")
+        if isinstance(raw_panels, list) and len(raw_panels) == width:
+            panel_names = [str(name) for name in raw_panels]
+        if not panel_names:
+            panel_names = [f"P{i + 1}" for i in range(width)]
+
+        solver_rule_report: Dict[str, Any] = {}
+        if isinstance(payload.get("rule_report"), dict):
+            solver_rule_report = dict(payload.get("rule_report") or {})
+        elif isinstance(entry.get("rule_report"), dict):
+            solver_rule_report = dict(entry.get("rule_report") or {})
+
+        symmetry_line = bool(payload.get("symmetry_line", True))
+        return grid, panel_names, solver_rule_report, symmetry_line
+
+    def _on_export_detailed_pdf(self) -> None:
+        thread = self._detailed_pdf_thread
+        if thread is not None and thread.isRunning():
+            return
+        entry = self._selected_leaderboard_entry
+        if entry is None:
+            QMessageBox.warning(
+                self,
+                self.tr("Export Failed"),
+                self.tr("Select a leaderboard solution first."),
+            )
+            return
+
+        try:
+            grid, panel_names, solver_rule_report, symmetry_line = self._extract_entry_for_detailed_report(entry)
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                self.tr("Export Failed"),
+                self.tr("Failed to prepare detailed report input: {error}").format(error=exc),
+            )
+            return
+
+        payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+        default_name = (
+            f"detailed_report_run{payload.get('run_id', '')}_id{payload.get('solution_id', '')}.pdf"
+        )
+        file_path, _ = QFileDialog.getSaveFileName(
+            self,
+            self.tr("Export Detailed PDF"),
+            default_name,
+            self.tr("PDF Files (*.pdf)"),
+        )
+        if not file_path:
+            return
+
+        output_pdf = Path(file_path)
+        artifacts_dir = output_pdf.parent / f"{output_pdf.stem}_assets"
+        report_language = self._resolve_report_language()
+
+        worker = _DetailedPdfExportWorker(
+            grid=grid,
+            panel_names=panel_names,
+            solver_rule_report=solver_rule_report,
+            output_pdf_path=str(output_pdf),
+            artifacts_dir=str(artifacts_dir),
+            symmetry_line=symmetry_line,
+            report_language=report_language,
+        )
+        thread = QThread(self)
+        worker.moveToThread(thread)
+
+        thread.started.connect(worker.run)
+        worker.completed.connect(self._on_detailed_pdf_export_completed)
+        worker.failed.connect(self._on_detailed_pdf_export_failed)
+        worker.finished.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._on_detailed_pdf_worker_finished)
+
+        self._detailed_pdf_worker = worker
+        self._detailed_pdf_thread = thread
+        self._export_detailed_pdf_button.setEnabled(False)
+        thread.start()
+
+    @Slot(str)
+    def _on_detailed_pdf_export_completed(self, output_path: str) -> None:
+        QMessageBox.information(
+            self,
+            self.tr("Export Successful"),
+            self.tr("Detailed PDF exported to {path}").format(path=output_path),
+        )
+
+    @Slot(str)
+    def _on_detailed_pdf_export_failed(self, error: str) -> None:
+        message = str(error)
+        lowered = message.lower()
+        if "reportlab" in lowered:
+            message = (
+                "Missing dependency: reportlab. "
+                "Install with 'python3 -m pip install reportlab pypdf'."
+            )
+        QMessageBox.warning(
+            self,
+            self.tr("Export Failed"),
+            self.tr("Failed to export detailed PDF: {error}").format(error=message),
+        )
+
+    @Slot()
+    def _on_detailed_pdf_worker_finished(self) -> None:
+        self._detailed_pdf_worker = None
+        self._detailed_pdf_thread = None
+        self._set_detailed_export_available(self._selected_leaderboard_entry is not None)
 
     def _render_entry_png(self, *, entry: Dict[str, Any], output_path: Path) -> None:
         payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
@@ -1722,6 +1931,7 @@ class ResultsPanel(QWidget):
 
         self._export_json_button.setText(self.tr("Export JSON"))
         self._export_png_button.setText(self.tr("Export PNG"))
+        self._export_detailed_pdf_button.setText(self.tr("Export Detailed PDF"))
         self._open_folder_button.setText(self.tr("Open Folder"))
         self._save_run_button.setText(self.tr("Save Run…"))
         self._save_session_button.setText(self.tr("Save Session…"))
@@ -1742,3 +1952,4 @@ class ResultsPanel(QWidget):
         self._export_json_button.setEnabled(False)
         self._export_png_button.setEnabled(False)
         self._open_folder_button.setEnabled(False)
+        self._set_detailed_export_available(False)
