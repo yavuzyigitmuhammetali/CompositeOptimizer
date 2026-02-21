@@ -33,8 +33,10 @@ boeing_optimizer/
 
 # Distribution / Packaging
 build/
+build-*/
 develop-eggs/
 dist/
+dist-*/
 downloads/
 eggs/
 .eggs/
@@ -47,6 +49,7 @@ wheels/
 *.egg-info/
 .installed.cfg
 *.egg
+*.spec
 
 # Unit test / coverage
 .pytest_cache/

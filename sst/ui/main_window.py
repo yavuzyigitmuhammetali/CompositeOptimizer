@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import QProcess, QSettings, QTimer, Signal, Slot, Qt
+from PySide6.QtCore import QStandardPaths
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import (
     QApplication,
@@ -1607,8 +1608,9 @@ class MainWindow(QMainWindow):
         # Create artifacts config
         job_id = str(uuid.uuid4())[:8]
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        self._artifacts_dir = Path("artifacts") / "ui_runs" / f"{timestamp}_{job_id}"
+        self._artifacts_dir = self._artifacts_base_dir() / f"{timestamp}_{job_id}"
         self._artifacts_dir.mkdir(parents=True, exist_ok=True)
+        output_dir = str(self._artifacts_dir.resolve())
 
         return {
             "panels": panels,
@@ -1617,13 +1619,24 @@ class MainWindow(QMainWindow):
             "solve": solve,
             "artifacts": {
                 "render": True,
-                "output_dir": str(self._artifacts_dir),
+                "output_dir": output_dir,
                 "base_name": "solution",
                 "include_all_solutions": True,
                 "include_json": True,
                 "symmetry_line": True,
             },
         }
+
+    @staticmethod
+    def _artifacts_base_dir() -> Path:
+        import sys
+
+        if bool(getattr(sys, "frozen", False)):
+            app_data = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
+            if app_data:
+                return Path(app_data) / "ui_runs"
+            return Path.home() / "Library" / "Application Support" / "SST Composite Optimizer" / "ui_runs"
+        return Path("artifacts") / "ui_runs"
 
     @Slot()
     def _on_start_solve(self) -> None:
@@ -1638,8 +1651,16 @@ class MainWindow(QMainWindow):
             )
             return
 
-        # Build request
-        request = self._build_request()
+        try:
+            request = self._build_request()
+        except Exception as exc:
+            self._log(f"Failed to prepare solve request: {exc}")
+            QMessageBox.critical(
+                self,
+                self.tr("Error"),
+                self.tr("Failed to prepare solve request.\n\n{message}").format(message=str(exc)),
+            )
+            return
         solve_cfg = request.get("solve", {}) if isinstance(request, dict) else {}
         mode = str((solve_cfg.get("mode") or "")).strip().lower()
         self._log(f"Starting solve with {len(request['panels'])} panels, {len(request['rules'])} rules")
@@ -1648,10 +1669,13 @@ class MainWindow(QMainWindow):
 
         # Save request to artifacts dir
         if self._artifacts_dir:
-            request_path = self._artifacts_dir / "request.json"
-            with open(request_path, "w", encoding="utf-8") as f:
-                json.dump(request, f, indent=2)
-            self._log(f"Request saved to {request_path}")
+            try:
+                request_path = self._artifacts_dir / "request.json"
+                with open(request_path, "w", encoding="utf-8") as f:
+                    json.dump(request, f, indent=2)
+                self._log(f"Request saved to {request_path}")
+            except Exception as exc:
+                self._log(f"Failed to save request artifact: {exc}")
 
         # Start worker process
         if mode == "test":
@@ -1711,9 +1735,16 @@ class MainWindow(QMainWindow):
         job_id = str(uuid.uuid4())[:8]
         self._start_worker_process(job_id=job_id, request=request, controller_mode=False)
 
-    def _ensure_worker_process_running(self) -> bool:
+    @staticmethod
+    def _worker_launch_command() -> tuple[str, List[str]]:
         import sys
 
+        # In a frozen app, re-launch the same executable in explicit worker mode.
+        if bool(getattr(sys, "frozen", False)):
+            return str(sys.executable), ["--sst-worker"]
+        return str(sys.executable), ["-m", "sst.worker_main"]
+
+    def _ensure_worker_process_running(self) -> bool:
         if self._worker_process is not None and self._worker_process.state() == QProcess.ProcessState.Running:
             self._debug_log(f"Worker already running pid={int(self._worker_process.processId())}")
             return True
@@ -1727,7 +1758,9 @@ class MainWindow(QMainWindow):
         self._worker_process.readyReadStandardOutput.connect(self._on_worker_stdout)
         self._worker_process.readyReadStandardError.connect(self._on_worker_stderr)
         self._worker_process.finished.connect(self._on_worker_process_finished)
-        self._worker_process.start(sys.executable, ["-m", "sst.worker_main"])
+        program, args = self._worker_launch_command()
+        self._debug_log(f"Launching worker command: {program} {' '.join(args)}")
+        self._worker_process.start(program, args)
 
         if not self._worker_process.waitForStarted(5000):
             self._log("Failed to start worker process")
@@ -1778,8 +1811,6 @@ class MainWindow(QMainWindow):
 
     def _start_worker_process(self, *, job_id: str, request: Dict[str, Any], controller_mode: bool) -> None:
         """Start the worker process with an explicit job id."""
-        import sys
-
         if self._worker_process is not None and self._worker_process.state() == QProcess.ProcessState.Running:
             self._debug_log(
                 f"Shutting down existing worker pid={int(self._worker_process.processId())} before new process"
@@ -1803,7 +1834,9 @@ class MainWindow(QMainWindow):
 
         # Start the worker
         self._debug_log("Starting worker process (legacy)")
-        self._worker_process.start(sys.executable, ["-m", "sst.worker_main"])
+        program, args = self._worker_launch_command()
+        self._debug_log(f"Launching worker command: {program} {' '.join(args)}")
+        self._worker_process.start(program, args)
 
         if not self._worker_process.waitForStarted(5000):
             self._log("Failed to start worker process")
