@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QSplitter,
     QSpinBox,
     QStackedWidget,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -1221,6 +1222,7 @@ class RuleSetPanel(QGroupBox):
     """Panel for configuring the rule set."""
 
     changed = Signal()
+    test_lab_requested = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -1254,6 +1256,7 @@ class RuleSetPanel(QGroupBox):
         self._rule_detail_group: Optional[QGroupBox] = None
         self._rule_detail_title: Optional[QLabel] = None
         self._rule_detail_stack: Optional[QStackedWidget] = None
+        self._test_lab_button: Optional[QPushButton] = None
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -1435,6 +1438,16 @@ class RuleSetPanel(QGroupBox):
         self._rules_splitter.setStretchFactor(1, 0)
         self._rules_splitter.setSizes([760, 420])
         layout.addWidget(self._rules_splitter, 1)
+
+        actions_row = QHBoxLayout()
+        actions_row.setContentsMargins(0, 2, 0, 0)
+        actions_row.setSpacing(8)
+        actions_row.addStretch()
+        self._test_lab_button = QPushButton(self.tr("TEST LAB"))
+        self._test_lab_button.setProperty("role", "info")
+        self._test_lab_button.clicked.connect(self._on_test_lab_clicked)
+        actions_row.addWidget(self._test_lab_button)
+        layout.addLayout(actions_row)
 
         # Apply default preset
         self._apply_preset("Default (TUSAŞ)")
@@ -1630,6 +1643,9 @@ class RuleSetPanel(QGroupBox):
         self._sync_card_from_rule(DROP_OFF_CARD_KEY)
         if self._selected_rule_name == DROP_OFF_CARD_KEY:
             self._update_rule_detail_title(DROP_OFF_CARD_KEY)
+
+    def _on_test_lab_clicked(self) -> None:
+        self.test_lab_requested.emit()
 
     def _on_drop_setting_changed(self) -> None:
         self._update_drop_enabled_state()
@@ -1965,6 +1981,8 @@ class RuleSetPanel(QGroupBox):
 
     def retranslate_ui(self) -> None:
         self.setTitle(self.tr("Rule Set"))
+        if self._test_lab_button is not None:
+            self._test_lab_button.setText(self.tr("TEST LAB"))
         if self._drop_group is not None:
             self._drop_group.setTitle(self.tr("Drop-Off Strategy"))
         if self._rule_detail_group is not None:

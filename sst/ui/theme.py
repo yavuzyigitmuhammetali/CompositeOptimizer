@@ -43,7 +43,7 @@ class SpacingTokens:
 
 @dataclass(frozen=True)
 class TypographyTokens:
-    ui_family: str = '"Helvetica Neue", "Noto Sans", Arial, Sans-Serif'
+    ui_family: str = '"Helvetica Neue", "Segoe UI", Arial, Sans-Serif'
     mono_family: str = '"JetBrains Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace'
     body_px: int = 12
     small_px: int = 11

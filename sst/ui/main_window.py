@@ -48,6 +48,7 @@ from sst.ui.panels.basic_mode_panel import BasicModePanel
 from sst.ui.panels.solve_mode_panel import SolveModePanel
 from sst.ui.panels.results_panel import ResultsPanel
 from sst.ui.dialogs.settings_dialog import SettingsDialog, SettingsDialogValues
+from sst.ui.dialogs.test_pipeline_dialog import TestPipelineDialog
 from sst.ui.adaptive import (
     AdaptiveMetrics,
     ViewportClass,
@@ -192,6 +193,7 @@ class MainWindow(QMainWindow):
         self._rule_weight_max = normalize_rule_weight_max(rule_weight_max_value)
         self._workflow_stepper: Optional[WorkflowStepper] = None
         self._workflow_stack: Optional[QStackedWidget] = None
+        self._test_lab_dialog: Optional[TestPipelineDialog] = None
 
         app = QApplication.instance()
         self._translation_manager: Optional[TranslationManager] = translation_manager
@@ -506,6 +508,7 @@ class MainWindow(QMainWindow):
         self._solve_mode_panel.autonext_set_requested.connect(self._on_autonext_set_requested)
         self._solve_mode_panel.config_changed.connect(self._sync_header_solve_actions)
         self._solve_mode_panel.set_action_controls_visible(False)
+        self._rule_panel.test_lab_requested.connect(self._on_open_test_lab)
 
         left_layout.addStretch()
         self._left_scroll.setWidget(left_widget)
@@ -1360,6 +1363,107 @@ class MainWindow(QMainWindow):
     def _on_header_next_clicked(self) -> None:
         self._solve_mode_panel._next_button.click()
 
+    def _dispose_test_lab_dialog(self) -> None:
+        dialog = self._test_lab_dialog
+        self._test_lab_dialog = None
+        if dialog is None:
+            return
+        try:
+            dialog.shutdown()
+        except Exception:
+            pass
+        try:
+            dialog.close()
+        except Exception:
+            pass
+        try:
+            dialog.deleteLater()
+        except Exception:
+            pass
+
+    def _on_open_test_lab(self) -> None:
+        # Always open a fresh Test Lab session.
+        self._dispose_test_lab_dialog()
+        self._test_lab_dialog = TestPipelineDialog(
+            request_builder=self._build_test_lab_request,
+            apply_recommendations_handler=self._apply_test_lab_recommendations,
+            parent=self,
+        )
+        try:
+            self._test_lab_dialog.set_request(self._build_test_lab_request())
+        except Exception as exc:
+            self._log(f"Failed to prepare Test Lab request: {exc}")
+        self._test_lab_dialog.show()
+        self._test_lab_dialog.raise_()
+        self._test_lab_dialog.activateWindow()
+
+    def _apply_test_lab_recommendations(self, recommendations: List[Dict[str, Any]]) -> bool:
+        if not isinstance(recommendations, list) or not recommendations:
+            return False
+
+        suggested_by_name: Dict[str, int] = {}
+        for item in recommendations:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("rule_name", "")).strip()
+            if not name:
+                continue
+            try:
+                suggested = int(item.get("suggested_weight", 0) or 0)
+            except Exception:
+                continue
+            if suggested <= 0:
+                continue
+            suggested_by_name[name] = suggested
+        if not suggested_by_name:
+            return False
+
+        weight_max = int(self._rule_panel.rule_weight_max())
+        rules = self._rule_panel.get_rules_config()
+        drop_off = self._rule_panel.get_drop_off_config()
+
+        changed_count = 0
+        updated_rules: List[Dict[str, Any]] = []
+        for config in rules:
+            if not isinstance(config, dict):
+                continue
+            item = dict(config)
+            name = str(item.get("name", "")).strip()
+            mode = str(item.get("mode", "SOFT")).upper()
+            enabled = bool(item.get("enabled", True))
+            if enabled and mode == "SOFT" and name in suggested_by_name:
+                previous = int(item.get("weight", 1) or 1)
+                new_weight = max(1, min(weight_max, int(suggested_by_name[name])))
+                if new_weight != previous:
+                    item["weight"] = int(new_weight)
+                    changed_count += 1
+            updated_rules.append(item)
+
+        updated_drop_off = dict(drop_off) if isinstance(drop_off, dict) else {}
+        if updated_drop_off and bool(updated_drop_off.get("enabled", True)) and "DropOffStrategy" in suggested_by_name:
+            try:
+                prev_drop_weight = int(updated_drop_off.get("weight", 10) or 0)
+            except Exception:
+                prev_drop_weight = 10
+            new_drop_weight = max(0, min(weight_max, int(suggested_by_name["DropOffStrategy"])))
+            if new_drop_weight != prev_drop_weight:
+                updated_drop_off["weight"] = int(new_drop_weight)
+                changed_count += 1
+
+        if changed_count <= 0:
+            return False
+
+        applied = self._rule_panel.set_profile_config(
+            rules=updated_rules,
+            drop_off=updated_drop_off,
+            emit_changed=True,
+        )
+        if not applied:
+            return False
+
+        self._log(f"Test Lab applied {changed_count} recommended soft weight updates.")
+        return True
+
     def _sync_header_solve_actions(self) -> None:
         self._header_start_button.setText(self._solve_mode_panel.start_button_text())
         self._header_start_button.setEnabled(self._solve_mode_panel._start_button.isEnabled())
@@ -1591,6 +1695,8 @@ class MainWindow(QMainWindow):
         if self._workflow_stepper is not None:
             self._workflow_stepper.retranslate_ui()
             self._workflow_stepper.set_current_step(self._current_step)
+        if self._test_lab_dialog is not None:
+            self._test_lab_dialog.retranslate_ui()
         self._set_workflow_read_only_for_run(self._is_config_locked_for_run)
         self._sync_header_solve_actions()
 
@@ -1816,36 +1922,51 @@ class MainWindow(QMainWindow):
             self._controller_mode_active = False
             return
 
-    def _build_request(self) -> Dict[str, Any]:
-        """Build the solve request from UI state."""
+    def _build_request_payload(self, *, include_artifacts: bool) -> Dict[str, Any]:
+        """Build a solve payload from current UI state."""
         panels = self._basic_mode_panel.get_panels()
         locks = self._basic_mode_panel.get_derived_locks()
         rules = self._rule_panel.get_rules_config()
         drop_off = self._rule_panel.get_drop_off_config()
         solve = self._solve_mode_panel.get_solve_config()
 
-        # Create artifacts config
-        job_id = str(uuid.uuid4())[:8]
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        self._artifacts_dir = self._artifacts_base_dir() / f"{timestamp}_{job_id}"
-        self._artifacts_dir.mkdir(parents=True, exist_ok=True)
-        output_dir = str(self._artifacts_dir.resolve())
-
-        return {
+        payload: Dict[str, Any] = {
             "panels": panels,
             "locks": locks,
             "rules": rules,
             "drop_off": drop_off,
             "solve": solve,
-            "artifacts": {
+        }
+        if include_artifacts:
+            job_id = str(uuid.uuid4())[:8]
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            self._artifacts_dir = self._artifacts_base_dir() / f"{timestamp}_{job_id}"
+            self._artifacts_dir.mkdir(parents=True, exist_ok=True)
+            output_dir = str(self._artifacts_dir.resolve())
+            payload["artifacts"] = {
                 "render": True,
                 "output_dir": output_dir,
                 "base_name": "solution",
                 "include_all_solutions": True,
                 "include_json": True,
                 "symmetry_line": True,
-            },
-        }
+            }
+        else:
+            payload["artifacts"] = {
+                "render": False,
+                "include_all_solutions": False,
+                "include_json": False,
+                "symmetry_line": False,
+            }
+        return payload
+
+    def _build_request(self) -> Dict[str, Any]:
+        """Build the solve request from UI state."""
+        return self._build_request_payload(include_artifacts=True)
+
+    def _build_test_lab_request(self) -> Dict[str, Any]:
+        """Build a lightweight request snapshot for Test Lab."""
+        return self._build_request_payload(include_artifacts=False)
 
     @staticmethod
     def _artifacts_base_dir() -> Path:
@@ -2439,4 +2560,5 @@ class MainWindow(QMainWindow):
             self._force_stop_target = (self._current_job_id or "", int(self._worker_process.processId()))
             self._on_force_stop_timeout()
 
+        self._dispose_test_lab_dialog()
         event.accept()
