@@ -58,6 +58,7 @@ class SolveModePanel(QGroupBox):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._is_running = False
+        self._config_editable = True
         self._compact_mode = False
         self._viewport_class = ViewportClass.MEDIUM
         self._setup_ui()
@@ -659,6 +660,28 @@ class SolveModePanel(QGroupBox):
 
     def set_action_controls_visible(self, visible: bool) -> None:
         self._action_controls_widget.setVisible(bool(visible))
+
+    def set_config_editable(self, editable: bool) -> None:
+        self._config_editable = bool(editable)
+        self._mode_group_box.setEnabled(self._config_editable)
+        self._engine_group.setEnabled(self._config_editable)
+        for topn in (self._test_topn, self._live_topn, self._div_topn):
+            topn.setEnabled(self._config_editable)
+        runtime_editable = self._config_editable or self._is_running
+        for runtime_spin in (
+            self._live_auto_next_time,
+            self._live_auto_next_penalty,
+            self._div_auto_next_time_base,
+            self._div_auto_next_penalty_base,
+            self._div_auto_next_time_step,
+            self._div_auto_next_time_max,
+            self._div_auto_next_penalty_step,
+            self._div_auto_next_penalty_max,
+        ):
+            runtime_spin.setEnabled(runtime_editable)
+        mode_id = self._mode_group.checkedId()
+        self._live_autonext_set_button.setEnabled(self._is_running and mode_id == 4)
+        self._div_autonext_set_button.setEnabled(self._is_running and mode_id == 5)
 
     def start_button_text(self) -> str:
         return str(self._start_button.text())

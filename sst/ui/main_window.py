@@ -4,9 +4,11 @@ Main window for the SST Composite Optimizer UI.
 from __future__ import annotations
 
 import json
+import os
 import time
 import uuid
 from datetime import datetime
+from enum import IntEnum
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -30,6 +32,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSplitter,
+    QStackedWidget,
     QStatusBar,
     QVBoxLayout,
     QWidget,
@@ -79,9 +82,21 @@ from sst.ui.theme import (
     build_stylesheet,
     normalize_theme_id,
 )
+from sst.ui.widgets import WorkflowStepper
 from sst.ipc_validation import validate_run_event, validate_worker_message
 from sst.run_controller import RunController
 from sst.run_modes import RunMode
+
+
+WORKFLOW_VARIANT_STAGED = "staged"
+WORKFLOW_VARIANT_CLASSIC = "classic"
+
+
+class WorkflowStep(IntEnum):
+    INPUTS = 1
+    RULES = 2
+    SOLVE = 3
+    RESULTS = 4
 
 
 class _QtWorkerClient:
@@ -163,15 +178,20 @@ class MainWindow(QMainWindow):
         self._basic_profile_dirty: bool = False
         self._rule_profile_applying: bool = False
         self._basic_profile_applying: bool = False
+        self._current_step: int = int(WorkflowStep.INPUTS)
+        self._is_config_locked_for_run: bool = False
         self._settings = QSettings()
         dev_mode_value = str(self._settings.value("ui/developer_mode", "false")).strip().lower()
         self._dev_mode_enabled = dev_mode_value in {"1", "true", "yes", "on"}
         console_value = str(self._settings.value("ui/console_visible", "true")).strip().lower()
         self._console_visible_preference = console_value in {"1", "true", "yes", "on"}
+        self._workflow_variant = self._detect_workflow_variant()
         theme_value = self._settings.value("ui/theme", DEFAULT_THEME)
         self._current_theme = normalize_theme_id(str(theme_value or DEFAULT_THEME))
         rule_weight_max_value = self._settings.value("ui/rule_weight_max", DEFAULT_RULE_WEIGHT_MAX)
         self._rule_weight_max = normalize_rule_weight_max(rule_weight_max_value)
+        self._workflow_stepper: Optional[WorkflowStepper] = None
+        self._workflow_stack: Optional[QStackedWidget] = None
 
         app = QApplication.instance()
         self._translation_manager: Optional[TranslationManager] = translation_manager
@@ -189,6 +209,170 @@ class MainWindow(QMainWindow):
         self._connect_signals()
         self._load_ui_profiles()
         self._apply_adaptive_layout(force=True)
+
+    def _detect_workflow_variant(self) -> str:
+        env_value = str(os.getenv("SST_UI_WORKFLOW_VARIANT", "") or "").strip().lower()
+        if env_value in {WORKFLOW_VARIANT_STAGED, WORKFLOW_VARIANT_CLASSIC}:
+            return env_value
+        settings_value = str(
+            self._settings.value("ui/workflow_variant", WORKFLOW_VARIANT_STAGED)
+            or WORKFLOW_VARIANT_STAGED
+        ).strip().lower()
+        if settings_value in {WORKFLOW_VARIANT_STAGED, WORKFLOW_VARIANT_CLASSIC}:
+            return settings_value
+        return WORKFLOW_VARIANT_STAGED
+
+    def _is_staged_workflow(self) -> bool:
+        return self._workflow_variant == WORKFLOW_VARIANT_STAGED
+
+    @staticmethod
+    def _normalize_workflow_step(step: int) -> WorkflowStep:
+        try:
+            value = int(step)
+        except Exception:
+            value = int(WorkflowStep.INPUTS)
+        value = max(int(WorkflowStep.INPUTS), min(int(WorkflowStep.RESULTS), value))
+        return WorkflowStep(value)
+
+    @Slot(int)
+    def _on_workflow_step_requested(self, step: int) -> None:
+        self._go_to_step(step, source="stepper")
+
+    def _go_to_step(self, step: int, *, source: str) -> None:
+        del source  # Reserved for future telemetry.
+        if not self._is_staged_workflow():
+            self._current_step = int(self._normalize_workflow_step(step))
+            return
+        normalized = self._normalize_workflow_step(step)
+        self._current_step = int(normalized)
+        if self._workflow_stepper is not None:
+            self._workflow_stepper.set_current_step(int(normalized))
+        if self._workflow_stack is not None and normalized in (
+            WorkflowStep.INPUTS,
+            WorkflowStep.RULES,
+            WorkflowStep.SOLVE,
+        ):
+            self._workflow_stack.setCurrentIndex(int(normalized) - 1)
+        if normalized == WorkflowStep.RULES and hasattr(self, "_rule_panel"):
+            refresh = getattr(self._rule_panel, "refresh_cards_layout", None)
+            if callable(refresh):
+                QTimer.singleShot(0, refresh)
+                QTimer.singleShot(50, refresh)
+        self._apply_step_layout()
+
+    def _apply_step_layout(self) -> None:
+        if not self._is_staged_workflow():
+            return
+        if self._main_splitter is None:
+            return
+        results_step = self._current_step == int(WorkflowStep.RESULTS)
+        self._left_scroll.setVisible(not results_step)
+        self._results_panel.setVisible(results_step)
+        if self._current_step == int(WorkflowStep.RESULTS):
+            self._left_scroll.setMinimumWidth(0)
+        else:
+            viewport = self._adaptive_metrics.viewport if self._adaptive_metrics is not None else None
+            if viewport == ViewportClass.SMALL:
+                self._left_scroll.setMinimumWidth(180)
+            elif viewport == ViewportClass.MEDIUM:
+                self._left_scroll.setMinimumWidth(220)
+            else:
+                self._left_scroll.setMinimumWidth(240)
+        self._left_scroll.setMaximumWidth(16777215)
+        total = max(2, int(self._main_splitter.width()) or int(self.width()) or 2)
+        if results_step:
+            left = 0
+            right = max(1, total - left)
+        else:
+            right = 0
+            left = max(1, total - right)
+        self._main_splitter.setSizes([left, right])
+
+    def _set_workflow_read_only_for_run(self, locked: bool) -> None:
+        self._is_config_locked_for_run = bool(locked)
+        if not self._is_staged_workflow():
+            return
+        if self._workflow_stepper is not None:
+            self._workflow_stepper.set_step_read_only(
+                int(WorkflowStep.INPUTS), self._is_config_locked_for_run
+            )
+            self._workflow_stepper.set_step_read_only(
+                int(WorkflowStep.RULES), self._is_config_locked_for_run
+            )
+            self._workflow_stepper.set_step_read_only(
+                int(WorkflowStep.SOLVE), self._is_config_locked_for_run
+            )
+            self._workflow_stepper.set_step_read_only(int(WorkflowStep.RESULTS), False)
+        editable = not self._is_config_locked_for_run
+        if hasattr(self, "_basic_profiles_frame"):
+            self._basic_profiles_frame.setEnabled(editable)
+        if hasattr(self, "_basic_mode_panel"):
+            self._basic_mode_panel.setEnabled(editable)
+        if hasattr(self, "_rule_profiles_frame"):
+            self._rule_profiles_frame.setEnabled(editable)
+        if hasattr(self, "_rule_panel"):
+            self._rule_panel.setEnabled(editable)
+        if hasattr(self, "_solve_mode_panel"):
+            self._solve_mode_panel.set_config_editable(editable)
+
+    def _configure_staged_workflow(
+        self, *, main_layout: QVBoxLayout, left_layout: QVBoxLayout
+    ) -> None:
+        self._workflow_stepper = WorkflowStepper()
+        self._workflow_stepper.step_requested.connect(self._on_workflow_step_requested)
+        main_layout.insertWidget(1, self._workflow_stepper)
+        self._left_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        while left_layout.count():
+            item = left_layout.takeAt(0)
+            if item is None:
+                continue
+            widget = item.widget()
+            if widget is not None:
+                widget.setParent(None)
+
+        self._workflow_stack = QStackedWidget()
+        self._workflow_stack.setObjectName("workflowStack")
+
+        inputs_content = QWidget()
+        inputs_layout = QVBoxLayout(inputs_content)
+        inputs_layout.setContentsMargins(0, 0, 0, 0)
+        inputs_layout.setSpacing(10)
+        inputs_layout.addWidget(self._basic_profiles_frame)
+        inputs_layout.addWidget(self._basic_mode_panel)
+        inputs_layout.addStretch()
+        inputs_page = QScrollArea()
+        inputs_page.setWidgetResizable(True)
+        inputs_page.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        inputs_page.setFrameShape(QFrame.Shape.NoFrame)
+        inputs_page.setWidget(inputs_content)
+
+        rules_content = QWidget()
+        rules_layout = QVBoxLayout(rules_content)
+        rules_layout.setContentsMargins(0, 0, 0, 0)
+        rules_layout.setSpacing(10)
+        rules_layout.addWidget(self._rule_profiles_frame)
+        self._rule_panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        rules_layout.addWidget(self._rule_panel, 1)
+        rules_content.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+        solve_content = QWidget()
+        solve_layout = QVBoxLayout(solve_content)
+        solve_layout.setContentsMargins(0, 0, 0, 0)
+        solve_layout.setSpacing(10)
+        solve_layout.addWidget(self._solve_mode_panel)
+        solve_layout.addStretch()
+        solve_page = QScrollArea()
+        solve_page.setWidgetResizable(True)
+        solve_page.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        solve_page.setFrameShape(QFrame.Shape.NoFrame)
+        solve_page.setWidget(solve_content)
+
+        self._workflow_stack.addWidget(inputs_page)
+        self._workflow_stack.addWidget(rules_content)
+        self._workflow_stack.addWidget(solve_page)
+        left_layout.addWidget(self._workflow_stack)
+        self._go_to_step(int(WorkflowStep.INPUTS), source="init")
 
     def _setup_ui(self) -> None:
         """Set up the user interface."""
@@ -215,6 +399,7 @@ class MainWindow(QMainWindow):
         self._left_scroll = QScrollArea()
         self._left_scroll.setWidgetResizable(True)
         self._left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._left_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self._left_scroll.setMinimumWidth(280)
         self._left_scroll.setMaximumWidth(16777215)
 
@@ -341,9 +526,12 @@ class MainWindow(QMainWindow):
 
         # Menu bar
         self._setup_menu_bar()
+        if self._is_staged_workflow():
+            self._configure_staged_workflow(main_layout=main_layout, left_layout=left_layout)
         self._setup_tab_order()
         self._apply_theme(self._current_theme, persist=False)
         self._sync_header_solve_actions()
+        self._set_workflow_read_only_for_run(False)
 
     def _create_header(self) -> QFrame:
         """Create the header bar with status indicators."""
@@ -538,6 +726,9 @@ class MainWindow(QMainWindow):
         self._refresh_theme_menu_checks()
 
     def _setup_tab_order(self) -> None:
+        if self._is_staged_workflow() and self._workflow_stepper is not None:
+            self.setTabOrder(self._header_settings_button, self._workflow_stepper)
+            self.setTabOrder(self._workflow_stepper, self._basic_profiles_combo)
         self.setTabOrder(self._rule_profiles_combo, self._rule_profiles_new_button)
         self.setTabOrder(self._rule_profiles_new_button, self._rule_profiles_save_button)
         self.setTabOrder(self._rule_profiles_save_button, self._rule_panel)
@@ -1397,6 +1588,10 @@ class MainWindow(QMainWindow):
             retranslate = getattr(panel, "retranslate_ui", None)
             if callable(retranslate):
                 retranslate()
+        if self._workflow_stepper is not None:
+            self._workflow_stepper.retranslate_ui()
+            self._workflow_stepper.set_current_step(self._current_step)
+        self._set_workflow_read_only_for_run(self._is_config_locked_for_run)
         self._sync_header_solve_actions()
 
     def _set_compact_mode_for_panel(self, panel: QWidget, compact: bool) -> None:
@@ -1410,7 +1605,7 @@ class MainWindow(QMainWindow):
         compact = metrics.compact_mode
         viewport = metrics.viewport
 
-        if not force and viewport == self._last_viewport:
+        if not force and viewport == self._last_viewport and not self._is_staged_workflow():
             return
 
         self.setProperty("compactMode", compact)
@@ -1431,7 +1626,10 @@ class MainWindow(QMainWindow):
             self._left_scroll.setMinimumWidth(240)
             self._left_scroll.setMaximumWidth(16777215)
             self._log_text.setMaximumHeight(250)
-        self._main_splitter.setSizes(horizontal_split_sizes(metrics))
+        if self._is_staged_workflow():
+            self._apply_step_layout()
+        else:
+            self._main_splitter.setSizes(horizontal_split_sizes(metrics))
 
         for panel in (self._rule_panel, self._basic_mode_panel, self._solve_mode_panel, self._results_panel):
             self._set_compact_mode_for_panel(panel, compact)
@@ -1523,6 +1721,7 @@ class MainWindow(QMainWindow):
                 self._set_status_value("TEST")
 
             self._solve_mode_panel.set_running(True)
+            self._set_workflow_read_only_for_run(True)
             self._sync_header_solve_actions()
             self._elapsed_timer.start()
             return
@@ -1665,6 +1864,7 @@ class MainWindow(QMainWindow):
         # Validate input
         validation = self._basic_mode_panel.validate()
         if not validation["valid"]:
+            self._go_to_step(int(WorkflowStep.INPUTS), source="validation_error")
             QMessageBox.warning(
                 self,
                 self.tr("Validation Error"),
@@ -1687,6 +1887,7 @@ class MainWindow(QMainWindow):
         self._log(f"Starting solve with {len(request['panels'])} panels, {len(request['rules'])} rules")
         self._controller_current_run_id = None
         self._clear_best_scores(include_all_runs=True)
+        self._go_to_step(int(WorkflowStep.RESULTS), source="start")
 
         # Save request to artifacts dir
         if self._artifacts_dir:
@@ -1990,6 +2191,7 @@ class MainWindow(QMainWindow):
         """Handle worker started."""
         self._set_status_value("Solving...")
         self._solve_mode_panel.set_running(True)
+        self._set_workflow_read_only_for_run(True)
         self._sync_header_solve_actions()
         self._elapsed_timer.start()
         self._log("Solve started")
@@ -2048,6 +2250,7 @@ class MainWindow(QMainWindow):
         self._elapsed_timer.stop()
         self._set_status_value("Idle")
         self._set_elapsed_value("--")
+        self._set_workflow_read_only_for_run(False)
         self._solve_mode_panel.set_running(False)
         self._sync_header_solve_actions()
         self._set_phase_value("--")

@@ -910,6 +910,14 @@ Yine de kaydetmek istiyor musunuz?</translation>
         <translation>Vadi Derinligi Agirligi:</translation>
     </message>
     <message>
+        <source>Angle Valley Count Weight:</source>
+        <translation>Aci Vadi Sayisi Agirligi:</translation>
+    </message>
+    <message>
+        <source>Angle Valley Depth Weight:</source>
+        <translation>Aci Vadi Derinligi Agirligi:</translation>
+    </message>
+    <message>
         <source>FAST: Prevent packaging (lightweight)</source>
         <translation>FAST: Paketlenmeyi onle (hafif)</translation>
     </message>

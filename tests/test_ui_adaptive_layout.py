@@ -72,6 +72,7 @@ def test_main_window_allows_narrow_preview_width(qapp):
 
 @pytest.mark.smoke
 def test_rule_panel_does_not_embed_nested_scroll_area(qapp):
+    from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QScrollArea
 
@@ -82,7 +83,10 @@ def test_rule_panel_does_not_embed_nested_scroll_area(qapp):
     QTest.qWait(20)
 
     nested_scrolls = window._rule_panel.findChildren(QScrollArea)
-    assert nested_scrolls == []
+    assert len(nested_scrolls) == 1
+    cards_scroll = nested_scrolls[0]
+    assert cards_scroll.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    assert cards_scroll.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
 
     window.close()
 
@@ -124,3 +128,194 @@ def test_rule_panel_weight_controls_default_to_1000_and_allow_adjustment(qapp):
     assert panel.get_drop_off_config()["weight"] == ABSOLUTE_RULE_WEIGHT_MAX
 
     panel.close()
+
+
+@pytest.mark.smoke
+def test_rule_panel_sawtooth_angle_shows_angle_valley_weight_controls(qapp):
+    from PySide6.QtTest import QTest
+
+    from sst.ui.panels.rule_panel import RuleSetPanel
+
+    panel = RuleSetPanel()
+    panel.show()
+    QTest.qWait(20)
+
+    assert panel._drop_strategy_combo is not None
+    assert panel._drop_angle_valley_count_spin is not None
+    assert panel._drop_angle_valley_depth_spin is not None
+
+    saw_idx = panel._drop_strategy_combo.findData("SAWTOOTH")
+    assert saw_idx >= 0
+    panel._drop_strategy_combo.setCurrentIndex(saw_idx)
+    QTest.qWait(20)
+    assert not panel._drop_angle_valley_count_spin.isVisible()
+    assert not panel._drop_angle_valley_depth_spin.isVisible()
+
+    angle_idx = panel._drop_strategy_combo.findData("SAWTOOTH_ANGLE")
+    assert angle_idx >= 0
+    panel._drop_strategy_combo.setCurrentIndex(angle_idx)
+    QTest.qWait(20)
+    assert panel._drop_angle_valley_count_spin.isVisible()
+    assert panel._drop_angle_valley_depth_spin.isVisible()
+
+    panel._drop_angle_valley_count_spin.setValue(7)
+    panel._drop_angle_valley_depth_spin.setValue(9)
+    cfg = panel.get_drop_off_config()
+    params = cfg.get("params") or {}
+    assert cfg.get("strategy_id") == "SAWTOOTH_ANGLE"
+    assert int(params.get("angle_valley_count_weight")) == 7
+    assert int(params.get("angle_valley_depth_weight")) == 9
+
+    assert panel.set_profile_config(
+        rules=[],
+        drop_off={
+            "enabled": True,
+            "strategy_id": "SAWTOOTH_ANGLE",
+            "weight": 10,
+            "params": {
+                "valley_count_weight": 2,
+                "valley_depth_weight": 3,
+                "angle_valley_count_weight": 11,
+                "angle_valley_depth_weight": 13,
+            },
+        },
+        emit_changed=False,
+    )
+    cfg = panel.get_drop_off_config()
+    params = cfg.get("params") or {}
+    assert int(params.get("valley_count_weight")) == 2
+    assert int(params.get("valley_depth_weight")) == 3
+    assert int(params.get("angle_valley_count_weight")) == 11
+    assert int(params.get("angle_valley_depth_weight")) == 13
+
+    panel.close()
+
+
+@pytest.mark.smoke
+def test_rule_panel_cards_drive_detail_editor_and_selection(qapp):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from sst.ui.panels.rule_panel import DROP_OFF_CARD_KEY, FlowLayout, RuleSetPanel
+
+    panel = RuleSetPanel()
+    panel.show()
+    QTest.qWait(20)
+
+    assert panel._rule_cards
+    assert panel._rule_detail_stack is not None
+    assert panel._rules_splitter is not None
+    assert panel._rules_layout is not None
+    assert isinstance(panel._rules_layout, FlowLayout)
+    assert panel._rule_detail_group is not None
+    assert panel._rule_detail_group.maximumWidth() <= 520
+
+    assert DROP_OFF_CARD_KEY in panel._rule_cards
+    card_size_constraints = {
+        (
+            card.minimumWidth(),
+            card.maximumWidth(),
+            card.minimumHeight(),
+            card.maximumHeight(),
+        )
+        for card in panel._rule_cards.values()
+    }
+    assert len(card_size_constraints) == 1
+    drop_card = panel._rule_cards[DROP_OFF_CARD_KEY]
+    assert drop_card._enabled_toggle is not None
+    QTest.mouseClick(drop_card, Qt.MouseButton.LeftButton)
+    QTest.qWait(10)
+    assert panel._selected_rule_name == DROP_OFF_CARD_KEY
+    assert panel._rule_detail_stack.currentWidget() == panel._drop_group
+    drop_card._enabled_toggle.setChecked(False)
+    QTest.qWait(10)
+    assert not bool(panel.get_drop_off_config().get("enabled"))
+    drop_card._enabled_toggle.setChecked(True)
+    QTest.qWait(10)
+    assert bool(panel.get_drop_off_config().get("enabled"))
+    assert drop_card._weight_spin is not None
+    drop_card._weight_spin.setValue(222)
+    QTest.qWait(10)
+    assert int(panel.get_drop_off_config().get("weight", -1)) == 222
+
+    target_name = "GeneralDisorientation"
+    card = panel._rule_cards[target_name]
+    widget = panel._rule_widgets[target_name]
+
+    QTest.mouseClick(card, Qt.MouseButton.LeftButton)
+    QTest.qWait(10)
+    assert panel._selected_rule_name == target_name
+    assert panel._rule_detail_stack.currentWidget() == widget
+    assert card._enabled_toggle is not None
+    card._enabled_toggle.setChecked(False)
+    QTest.qWait(10)
+    assert widget.get_config()["enabled"] is False
+    card._enabled_toggle.setChecked(True)
+    QTest.qWait(10)
+    assert widget.get_config()["enabled"] is True
+
+    assert card._mode_combo is not None
+    card._mode_combo.setCurrentIndex(0)  # HARD
+    QTest.qWait(10)
+    assert widget.get_config()["mode"] == "HARD"
+
+    card._mode_combo.setCurrentIndex(1)  # SOFT
+    QTest.qWait(10)
+    assert widget.get_config()["mode"] == "SOFT"
+    assert card._weight_spin is not None
+    card._weight_spin.setValue(321)
+    QTest.qWait(10)
+    assert int(widget.get_config()["weight"]) == 321
+
+    widget._enabled_checkbox.setChecked(False)
+    QTest.qWait(10)
+    assert widget._mode_combo is not None
+    assert widget._mode_combo.isEnabled()
+    assert widget._weight_spin is not None
+    assert widget._weight_spin.isEnabled()
+    widget._mode_combo.setCurrentIndex(0)
+    widget._weight_spin.setValue(123)
+    QTest.qWait(10)
+    assert widget.get_config()["mode"] == "HARD"
+    assert int(widget.get_config()["weight"]) == 123
+    assert "(Disabled)" in card._title_label.text()
+
+    panel.close()
+
+
+@pytest.mark.smoke
+def test_configure_panels_dialog_collapses_warning_details_by_default(qapp):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from sst.ui.panels.basic_mode_panel import ConfigurePanelsDialog
+
+    dialog = ConfigurePanelsDialog(
+        panels=[
+            {
+                "name": "P1",
+                "count0": 2,
+                "count90": 0,
+                "count45": 1,
+                "countm45": 0,
+            }
+        ]
+    )
+    dialog.show()
+    QTest.qWait(20)
+
+    assert dialog._warnings_container.isVisible()
+    assert not dialog._warnings_scroll.isVisible()
+    assert (
+        dialog._warnings_scroll.verticalScrollBarPolicy()
+        == Qt.ScrollBarPolicy.ScrollBarAsNeeded
+    )
+    assert dialog._warnings_toggle.text().startswith("Warnings (")
+    assert "\u2022 " in dialog._warnings_label.text()
+
+    dialog._warnings_toggle.setChecked(True)
+    QTest.qWait(10)
+    assert dialog._warnings_scroll.isVisible()
+    assert dialog._warnings_label.isVisible()
+
+    dialog.close()

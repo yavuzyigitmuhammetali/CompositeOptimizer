@@ -191,18 +191,29 @@ def test_results_panel_topn_footer_toggle_collapses_and_expands(qapp):
     QTest.qWait(10)
     assert panel._topn_footer_widget.isVisible()
     assert panel._leaderboard_group.isVisible()
-    assert panel._leaderboard_group.maximumHeight() >= 400
+    assert panel._topn_footer_widget.maximumWidth() >= 420
+    assert panel._topn_footer_widget.geometry().x() <= panel._preview_widget.geometry().x()
+    assert panel._workspace_splitter is not None
+
+    panel._workspace_splitter.setSizes([640, 400])
+    QTest.qWait(10)
+    left_size_after_drag = panel._workspace_splitter.sizes()[0]
+    assert left_size_after_drag >= 600
+    assert panel._topn_sidebar_width_px is not None
+    assert panel._topn_sidebar_width_px >= 600
 
     panel._topn_toggle_button.click()
     QTest.qWait(10)
     assert panel._topn_toggle_button.arrowType() == Qt.ArrowType.RightArrow
     assert not panel._leaderboard_group.isVisible()
     assert panel._topn_footer_widget.isVisible()
+    assert panel._topn_footer_widget.maximumWidth() <= 64
 
     panel._topn_toggle_button.click()
     QTest.qWait(10)
     assert panel._topn_toggle_button.arrowType() == Qt.ArrowType.DownArrow
     assert panel._leaderboard_group.isVisible()
+    assert panel._workspace_splitter.sizes()[0] >= 600
 
 
 @pytest.mark.smoke

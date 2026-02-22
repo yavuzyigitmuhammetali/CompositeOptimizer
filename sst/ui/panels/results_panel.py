@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSlider,
+    QSplitter,
     QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
@@ -135,6 +136,8 @@ class ResultsPanel(QWidget):
         self._detailed_pdf_thread: Optional[QThread] = None
         self._detailed_pdf_worker: Optional[_DetailedPdfExportWorker] = None
         self._detailed_export_available: bool = False
+        self._workspace_splitter: Optional[QSplitter] = None
+        self._topn_sidebar_width_px: Optional[int] = None
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -147,8 +150,8 @@ class ResultsPanel(QWidget):
         self._leaderboard_group = QGroupBox("")
         self._leaderboard_group.setObjectName("topNFooter")
         self._leaderboard_group.setSizePolicy(
-            QSizePolicy.Policy.Preferred,
-            QSizePolicy.Policy.Maximum,
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Expanding,
         )
         leaderboard_layout = QVBoxLayout(self._leaderboard_group)
 
@@ -218,7 +221,11 @@ class ResultsPanel(QWidget):
         topn_layout.setContentsMargins(0, 0, 0, 0)
         topn_layout.setSpacing(4)
         topn_layout.addWidget(self._topn_toggle_button)
-        topn_layout.addWidget(self._leaderboard_group)
+        topn_layout.addWidget(self._leaderboard_group, 1)
+        self._topn_footer_widget.setSizePolicy(
+            QSizePolicy.Policy.Preferred,
+            QSizePolicy.Policy.Expanding,
+        )
         self._topn_footer_widget.setVisible(False)
 
         # Preview area spans the whole right workspace.
@@ -318,7 +325,6 @@ class ResultsPanel(QWidget):
 
         self._preview_scroll.setWidget(self._preview_stack)
         preview_layout.addWidget(self._preview_scroll, 1)
-        preview_layout.addWidget(self._topn_footer_widget)
 
         # Keep details in-memory for existing workflows/tests without occupying UI space.
         self._details_text = QTextEdit(self)
@@ -331,7 +337,14 @@ class ResultsPanel(QWidget):
         self._thumbnails_list.hide()
         self._thumbnails_list.currentRowChanged.connect(self._on_thumbnail_selected)
 
-        layout.addWidget(self._preview_widget, 1)
+        self._workspace_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self._workspace_splitter.setChildrenCollapsible(False)
+        self._workspace_splitter.addWidget(self._topn_footer_widget)
+        self._workspace_splitter.addWidget(self._preview_widget)
+        self._workspace_splitter.setStretchFactor(0, 0)
+        self._workspace_splitter.setStretchFactor(1, 1)
+        self._workspace_splitter.splitterMoved.connect(self._on_workspace_splitter_moved)
+        layout.addWidget(self._workspace_splitter, 1)
         self._update_sidebar_visibility()
 
         # Connect after all controls are created; otherwise early signals can fire before attributes exist.
@@ -536,7 +549,7 @@ class ResultsPanel(QWidget):
         self._update_sidebar_visibility()
 
     def _update_sidebar_visibility(self) -> None:
-        # Keep Top-N as a compact footer under preview on the right side.
+        # Keep Top-N as a collapsible left sidebar next to preview.
         self._topn_footer_widget.setVisible(self._topn_available)
         if not self._topn_available:
             return
@@ -545,18 +558,69 @@ class ResultsPanel(QWidget):
             Qt.ArrowType.DownArrow if self._topn_expanded else Qt.ArrowType.RightArrow
         )
         if self._topn_expanded:
-            self._leaderboard_group.setMaximumHeight(self._leaderboard_footer_max_height())
-
-    def _leaderboard_footer_max_height(self) -> int:
-        if self._viewport_class == ViewportClass.SMALL:
-            base = 376
-        elif self._viewport_class == ViewportClass.LARGE:
-            base = 540
+            self._topn_footer_widget.setMinimumWidth(self._leaderboard_sidebar_min_width())
+            self._topn_footer_widget.setMaximumWidth(self._leaderboard_sidebar_max_width())
         else:
-            base = 460
+            self._topn_footer_widget.setMinimumWidth(0)
+            self._topn_footer_widget.setMaximumWidth(self._leaderboard_collapsed_width())
+        self._apply_sidebar_splitter_size()
+
+    @Slot(int, int)
+    def _on_workspace_splitter_moved(self, _pos: int, _index: int) -> None:
+        if not self._topn_available or not self._topn_expanded or self._workspace_splitter is None:
+            return
+        sizes = self._workspace_splitter.sizes()
+        if len(sizes) < 2:
+            return
+        left = int(sizes[0])
+        if left <= 0:
+            return
+        self._topn_sidebar_width_px = left
+
+    def _apply_sidebar_splitter_size(self) -> None:
+        if self._workspace_splitter is None:
+            return
+        sizes = self._workspace_splitter.sizes()
+        total = sum(int(s) for s in sizes)
+        if total <= 0:
+            total = max(2, int(self.width()) or 2)
+
+        if self._topn_expanded and self._topn_available:
+            preferred = (
+                int(self._topn_sidebar_width_px)
+                if self._topn_sidebar_width_px is not None
+                else self._leaderboard_sidebar_width()
+            )
+            min_width = self._leaderboard_sidebar_min_width()
+            max_width = min(self._leaderboard_sidebar_max_width(), max(min_width, total - 200))
+            left = min(max(preferred, min_width), max_width)
+        else:
+            left = self._leaderboard_collapsed_width() if self._topn_available else 0
+        right = max(1, total - int(left))
+        self._workspace_splitter.setSizes([int(left), right])
+
+    def _leaderboard_sidebar_width(self) -> int:
+        if self._viewport_class == ViewportClass.SMALL:
+            base = 420
+        elif self._viewport_class == ViewportClass.LARGE:
+            base = 560
+        else:
+            base = 480
         if self._compact_mode:
-            base = max(220, base - 72)
+            base = max(360, base - 60)
         return base
+
+    @staticmethod
+    def _leaderboard_sidebar_min_width() -> int:
+        return 300
+
+    @staticmethod
+    def _leaderboard_sidebar_max_width() -> int:
+        return 900
+
+    @staticmethod
+    def _leaderboard_collapsed_width() -> int:
+        return 48
 
     def _update_history_indicator(self) -> None:
         viewing_history = self._selected_run_id is not None

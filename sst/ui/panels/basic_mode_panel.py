@@ -16,9 +16,11 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -42,6 +44,7 @@ class ConfigurePanelsDialog(QDialog):
         super().__init__(parent)
         self._panels = [dict(p) for p in panels]  # Deep copy
         self._compact_mode = False
+        self._warning_messages: List[str] = []
         self._setup_ui()
         self._load_panels()
 
@@ -85,6 +88,43 @@ class ConfigurePanelsDialog(QDialog):
         self._validation_label.setWordWrap(True)
         self._validation_label.setProperty("variant", "muted")
         layout.addWidget(self._validation_label)
+
+        # Collapsible warnings area (collapsed by default for compact UI).
+        self._warnings_container = QWidget()
+        warnings_layout = QVBoxLayout(self._warnings_container)
+        warnings_layout.setContentsMargins(0, 0, 0, 0)
+        warnings_layout.setSpacing(2)
+
+        self._warnings_toggle = QToolButton()
+        self._warnings_toggle.setCheckable(True)
+        self._warnings_toggle.setChecked(False)
+        self._warnings_toggle.setArrowType(Qt.ArrowType.RightArrow)
+        self._warnings_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self._warnings_toggle.setAutoRaise(True)
+        self._warnings_toggle.toggled.connect(self._on_warnings_toggled)
+        warnings_layout.addWidget(self._warnings_toggle)
+
+        self._warnings_label = QLabel()
+        self._warnings_label.setWordWrap(True)
+        self._warnings_label.setProperty("variant", "muted")
+        warnings_body = QWidget()
+        warnings_body_layout = QVBoxLayout(warnings_body)
+        warnings_body_layout.setContentsMargins(0, 0, 0, 0)
+        warnings_body_layout.setSpacing(0)
+        warnings_body_layout.addWidget(self._warnings_label)
+
+        self._warnings_scroll = QScrollArea()
+        self._warnings_scroll.setWidgetResizable(True)
+        self._warnings_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._warnings_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self._warnings_scroll.setMinimumHeight(72)
+        self._warnings_scroll.setMaximumHeight(150)
+        self._warnings_scroll.setWidget(warnings_body)
+        self._warnings_scroll.setVisible(False)
+        warnings_layout.addWidget(self._warnings_scroll)
+
+        self._warnings_container.setVisible(False)
+        layout.addWidget(self._warnings_container)
 
         # Buttons
         buttons = QDialogButtonBox(
@@ -202,23 +242,59 @@ class ConfigurePanelsDialog(QDialog):
                 continue
             warnings.append(format_orientation_percentage_message(result, bounds))
 
-        # Update validation label
+        self._warning_messages = warnings
+        self._update_warnings_disclosure()
+
+        # Update compact validation summary
         if errors:
             lines = [self.tr("\u2717 Errors:")] + [f"- {msg}" for msg in errors]
             if warnings:
-                lines.append(self.tr("\u26a0 Warnings:"))
-                lines.extend(f"- {msg}" for msg in warnings)
+                lines.append(
+                    self.tr("\u26a0 {count} warning(s) available (expand below).").format(
+                        count=len(warnings)
+                    )
+                )
             self._validation_label.setText("\n".join(lines))
             self._validation_label.setProperty("validationState", "error")
         elif warnings:
-            lines = [self.tr("\u26a0 Warnings:")] + [f"- {msg}" for msg in warnings]
-            self._validation_label.setText("\n".join(lines))
+            self._validation_label.setText(
+                self.tr("\u26a0 {count} warning(s) available (expand below).").format(
+                    count=len(warnings)
+                )
+            )
             self._validation_label.setProperty("validationState", "warning")
         else:
             self._validation_label.setText(self.tr("\u2713 Panel configuration is valid"))
             self._validation_label.setProperty("validationState", "ok")
 
         return {"errors": errors, "warnings": warnings}
+
+    def _update_warnings_disclosure(self) -> None:
+        has_warnings = bool(self._warning_messages)
+        self._warnings_container.setVisible(has_warnings)
+        if not has_warnings:
+            self._warnings_toggle.blockSignals(True)
+            self._warnings_toggle.setChecked(False)
+            self._warnings_toggle.blockSignals(False)
+            self._warnings_toggle.setArrowType(Qt.ArrowType.RightArrow)
+            self._warnings_label.clear()
+            self._warnings_scroll.setVisible(False)
+            self._warnings_toggle.setText(self.tr("Warnings"))
+            return
+
+        count_text = self.tr("Warnings ({count})").format(count=len(self._warning_messages))
+        self._warnings_toggle.setText(count_text)
+        self._warnings_label.setText("\n".join(f"\u2022 {msg}" for msg in self._warning_messages))
+        self._warnings_scroll.setVisible(self._warnings_toggle.isChecked())
+        self._warnings_toggle.setArrowType(
+            Qt.ArrowType.DownArrow if self._warnings_toggle.isChecked() else Qt.ArrowType.RightArrow
+        )
+
+    def _on_warnings_toggled(self, expanded: bool) -> None:
+        self._warnings_scroll.setVisible(bool(expanded))
+        self._warnings_toggle.setArrowType(
+            Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow
+        )
 
     def _on_accept(self) -> None:
         """Handle accept button."""
@@ -244,6 +320,8 @@ class ConfigurePanelsDialog(QDialog):
         self._compact_mode = bool(compact)
         self.setProperty("compactMode", self._compact_mode)
         self._table.verticalHeader().setDefaultSectionSize(22 if self._compact_mode else 28)
+        if hasattr(self, "_warnings_scroll"):
+            self._warnings_scroll.setMaximumHeight(120 if self._compact_mode else 150)
 
     def retranslate_ui(self) -> None:
         self.setWindowTitle(self.tr("Configure Panels"))

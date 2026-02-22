@@ -42,17 +42,24 @@ def test_main_window_runtime_language_switch_updates_labels(qapp):
 
     assert window._dev_mode_checkbox.text() == "Developer Mode"
     assert window._status_label.text().startswith("Status:")
+    assert window._workflow_stepper is not None
+    assert window._workflow_stepper._buttons[1].text().startswith("1 ")
+    assert window._workflow_stepper._buttons[4].text().startswith("4 ")
 
     manager.set_language(LANGUAGE_TR_TR, persist=False)
     QTest.qWait(20)
 
     assert window._dev_mode_checkbox.text() == "Gelistirici Modu"
     assert window._status_label.text().startswith("Durum:")
+    assert window._workflow_stepper._buttons[1].text().startswith("1 ")
+    assert window._workflow_stepper._buttons[4].text().startswith("4 ")
 
     manager.set_language(LANGUAGE_EN_US, persist=False)
     QTest.qWait(20)
 
     assert window._dev_mode_checkbox.text() == "Developer Mode"
     assert window._status_label.text().startswith("Status:")
+    assert window._workflow_stepper._buttons[1].text().startswith("1 ")
+    assert window._workflow_stepper._buttons[4].text().startswith("4 ")
 
     window.close()

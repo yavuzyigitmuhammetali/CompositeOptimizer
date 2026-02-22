@@ -910,6 +910,14 @@ Do you want to save anyway?</translation>
         <translation>Valley Depth Weight:</translation>
     </message>
     <message>
+        <source>Angle Valley Count Weight:</source>
+        <translation>Angle Valley Count Weight:</translation>
+    </message>
+    <message>
+        <source>Angle Valley Depth Weight:</source>
+        <translation>Angle Valley Depth Weight:</translation>
+    </message>
+    <message>
         <source>FAST: Prevent packaging (lightweight)</source>
         <translation>FAST: Prevent packaging (lightweight)</translation>
     </message>

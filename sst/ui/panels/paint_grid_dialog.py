@@ -12,8 +12,10 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -68,6 +70,8 @@ class PaintGridDialog(QDialog):
         self._status_label: Optional[QLabel] = None
         self._stats_label: Optional[QLabel] = None
         self._table: Optional[QTableWidget] = None
+        self._details_toggle: Optional[QToolButton] = None
+        self._details_scroll: Optional[QScrollArea] = None
 
         self._state = build_paint_state(
             explicit_cells or [],
@@ -124,15 +128,40 @@ class PaintGridDialog(QDialog):
         self._table = table
         layout.addWidget(table, 1)
 
+        self._details_toggle = QToolButton()
+        self._details_toggle.setCheckable(True)
+        self._details_toggle.setChecked(False)
+        self._details_toggle.setArrowType(Qt.ArrowType.RightArrow)
+        self._details_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self._details_toggle.setAutoRaise(True)
+        self._details_toggle.setText(self.tr("Paint Details"))
+        self._details_toggle.toggled.connect(self._on_details_toggled)
+        layout.addWidget(self._details_toggle)
+
+        details_body = QWidget()
+        details_body_layout = QVBoxLayout(details_body)
+        details_body_layout.setContentsMargins(0, 0, 0, 0)
+        details_body_layout.setSpacing(4)
+
         self._stats_label = QLabel("")
         self._stats_label.setWordWrap(True)
         self._stats_label.setProperty("variant", "muted")
-        layout.addWidget(self._stats_label)
+        details_body_layout.addWidget(self._stats_label)
 
         self._status_label = QLabel("")
         self._status_label.setWordWrap(True)
         self._status_label.setProperty("variant", "muted")
-        layout.addWidget(self._status_label)
+        details_body_layout.addWidget(self._status_label)
+
+        self._details_scroll = QScrollArea()
+        self._details_scroll.setWidgetResizable(True)
+        self._details_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._details_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self._details_scroll.setMinimumHeight(72)
+        self._details_scroll.setMaximumHeight(150)
+        self._details_scroll.setWidget(details_body)
+        self._details_scroll.setVisible(False)
+        layout.addWidget(self._details_scroll)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -142,6 +171,15 @@ class PaintGridDialog(QDialog):
         layout.addWidget(buttons)
 
         self._on_tool_selected(self._selected_tool)
+        self._set_status(self.tr("Ready."), level="neutral")
+
+    def _on_details_toggled(self, expanded: bool) -> None:
+        if self._details_scroll is not None:
+            self._details_scroll.setVisible(bool(expanded))
+        if self._details_toggle is not None:
+            self._details_toggle.setArrowType(
+                Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow
+            )
 
     def _on_tool_selected(self, tool: str) -> None:
         self._selected_tool = str(tool)
