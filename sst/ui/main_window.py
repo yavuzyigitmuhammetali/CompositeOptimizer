@@ -611,6 +611,10 @@ class MainWindow(QMainWindow):
     def _collect_basic_profile_payload(self) -> Dict[str, Any]:
         payload = {
             "panels": self._basic_mode_panel.get_panels(),
+            "paint": {
+                "version": 1,
+                "explicit_cells": self._basic_mode_panel.get_explicit_paint_cells(),
+            },
         }
         return self._clone_json_payload(payload)
 
@@ -618,6 +622,12 @@ class MainWindow(QMainWindow):
         if not isinstance(payload, dict):
             return False
         panels = payload.get("panels") if isinstance(payload.get("panels"), list) else []
+        paint = payload.get("paint") if isinstance(payload.get("paint"), dict) else {}
+        explicit_cells = (
+            paint.get("explicit_cells")
+            if isinstance(paint.get("explicit_cells"), list)
+            else []
+        )
         self._basic_profile_applying = True
         try:
             applied = self._basic_mode_panel.set_panels(
@@ -626,6 +636,15 @@ class MainWindow(QMainWindow):
             )
             if not applied:
                 return False
+            if explicit_cells:
+                applied_paint = self._basic_mode_panel.set_explicit_paint_cells(
+                    explicit_cells,
+                    emit_changed=False,
+                )
+                if not applied_paint:
+                    return False
+            else:
+                self._basic_mode_panel.set_explicit_paint_cells([], emit_changed=False)
         finally:
             self._basic_profile_applying = False
         return True
@@ -1601,6 +1620,7 @@ class MainWindow(QMainWindow):
     def _build_request(self) -> Dict[str, Any]:
         """Build the solve request from UI state."""
         panels = self._basic_mode_panel.get_panels()
+        locks = self._basic_mode_panel.get_derived_locks()
         rules = self._rule_panel.get_rules_config()
         drop_off = self._rule_panel.get_drop_off_config()
         solve = self._solve_mode_panel.get_solve_config()
@@ -1614,6 +1634,7 @@ class MainWindow(QMainWindow):
 
         return {
             "panels": panels,
+            "locks": locks,
             "rules": rules,
             "drop_off": drop_off,
             "solve": solve,

@@ -34,7 +34,7 @@ from sst.rules.dropoff_strategy import (
 )
 from sst.solve import SSTProblem, solve_n_best, solve_single_best, solve_timed
 from sst.solve.validation import InputValidator
-from sst.rules.base import Rule
+from sst.rules.base import Rule, _normalize_angle_value
 from sst.validation.orientation_percentage import (
     evaluate_orientation_percentage_panels,
     format_orientation_percentage_message,
@@ -508,6 +508,112 @@ def _parse_panels(panels: Any, errors: List[ValidationIssue]) -> List[Dict[str, 
                 "thickness": thickness,
             }
         )
+    return parsed
+
+
+def _parse_locks(
+    locks_cfg: Any,
+    errors: List[ValidationIssue],
+    *,
+    row_count: int,
+    panel_count: int,
+) -> Dict[Tuple[int, int], str]:
+    if locks_cfg is None:
+        return {}
+    if not isinstance(locks_cfg, list):
+        errors.append(
+            ValidationIssue(
+                code="LOCKS_INVALID",
+                message="locks must be provided as a list.",
+                field_path="locks",
+            )
+        )
+        return {}
+
+    parsed: Dict[Tuple[int, int], str] = {}
+    for idx, entry in enumerate(locks_cfg):
+        field_path = f"locks[{idx}]"
+        if not isinstance(entry, dict):
+            errors.append(
+                ValidationIssue(
+                    code="LOCK_INVALID",
+                    message="Lock entry must be an object.",
+                    field_path=field_path,
+                )
+            )
+            continue
+        row_raw = entry.get("row")
+        panel_raw = entry.get("panel")
+        value_raw = entry.get("value")
+        try:
+            if isinstance(row_raw, bool):
+                raise ValueError
+            row = int(row_raw)
+        except Exception:
+            errors.append(
+                ValidationIssue(
+                    code="LOCK_INDEX_INVALID",
+                    message="Lock row must be an integer.",
+                    field_path=f"{field_path}.row",
+                )
+            )
+            continue
+        try:
+            if isinstance(panel_raw, bool):
+                raise ValueError
+            panel = int(panel_raw)
+        except Exception:
+            errors.append(
+                ValidationIssue(
+                    code="LOCK_INDEX_INVALID",
+                    message="Lock panel must be an integer.",
+                    field_path=f"{field_path}.panel",
+                )
+            )
+            continue
+        if row < 0 or panel < 0:
+            errors.append(
+                ValidationIssue(
+                    code="LOCK_INDEX_INVALID",
+                    message="Lock row and panel must be non-negative.",
+                    field_path=field_path,
+                )
+            )
+            continue
+        if row_count >= 0 and panel_count >= 0 and (row >= row_count or panel >= panel_count):
+            errors.append(
+                ValidationIssue(
+                    code="LOCK_INDEX_OUT_OF_BOUNDS",
+                    message=f"Lock ({row}, {panel}) is out of bounds.",
+                    field_path=field_path,
+                    details={"row": row, "panel": panel, "row_count": row_count, "panel_count": panel_count},
+                )
+            )
+            continue
+        try:
+            idx_value = _normalize_angle_value(value_raw)
+        except ValueError as exc:
+            errors.append(
+                ValidationIssue(
+                    code="LOCK_VALUE_INVALID",
+                    message=str(exc),
+                    field_path=f"{field_path}.value",
+                )
+            )
+            continue
+        token = "DROP" if idx_value is None else _ANGLE_KEYS[int(idx_value)]
+        key = (row, panel)
+        existing = parsed.get(key)
+        if existing is not None and existing != token:
+            errors.append(
+                ValidationIssue(
+                    code="LOCK_DUPLICATE_CONFLICT",
+                    message=f"Conflicting lock at ({row}, {panel}): {existing} vs {token}.",
+                    field_path=field_path,
+                )
+            )
+            continue
+        parsed[key] = token
     return parsed
 
 
@@ -1411,6 +1517,12 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
     panels = _parse_panels(request.get("panels"), errors)
     _validate_panel_order(panels, errors)
     r_full = max((panel.get("thickness", 0) for panel in panels), default=0)
+    locks = _parse_locks(
+        request.get("locks"),
+        errors,
+        row_count=int(r_full),
+        panel_count=len(panels),
+    )
     rules = _parse_rules(request.get("rules", []), errors, warnings, r_full=r_full)
     try:
         drop_off_cfg = _parse_drop_off_config(
@@ -1507,7 +1619,7 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
     T = [panel["thickness"] for panel in panels]
     extra_errors = InputValidator.validate_feasibility(
         T=T,
-        locks={},
+        locks=locks,
         targets=targets,
         rules=rules,
         counts_semantics=CountsSemantics.EXACT,
@@ -1532,7 +1644,7 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
 
     problem = SSTProblem(
         T=T,
-        locks={},
+        locks=locks,
         targets=targets,
         rules=rules,
         counts_semantics=CountsSemantics.EXACT,

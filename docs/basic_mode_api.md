@@ -16,6 +16,7 @@ payload = response.to_dict()
 Top-level fields:
 
 - `panels` (required, list): ordered thickest -> thinnest.
+- `locks` (optional, list): pre-solve hard cell locks (row/panel/value).
 - `rules` (optional, list): rule configs.
 - `drop_off` (optional, object): drop-off strategy profile (soft-only).
 - `solve` (required, object): solve mode config.
@@ -42,7 +43,27 @@ Semantics:
 - Thickness is derived: `T[p] = count0 + count90 + count45 + countm45`.
 - Panels must be listed in non-increasing thickness order (no silent reordering).
 - `DROP` is not an input value in Basic Mode; ply drops arise only from panel thickness differences.
-- Cell-level locks and explicit DROP targets are Advanced Mode only.
+
+### Locks
+
+Optional pre-solve hard locks:
+
+```json
+{
+  "locks": [
+    { "row": 3, "panel": 4, "value": "90" },
+    { "row": 3, "panel": 5, "value": "DROP" }
+  ]
+}
+```
+
+Rules:
+
+- `row` and `panel` are 0-based integers.
+- `value` is case-insensitive and must be one of: `0`, `90`, `+45`, `-45`, `DROP`.
+- Duplicate locks on the same `(row, panel)` are deduplicated when values match.
+- Conflicting duplicate locks on the same `(row, panel)` return `INVALID_INPUT`.
+- Out-of-bounds lock indices return `INVALID_INPUT`.
 
 ### Rules
 

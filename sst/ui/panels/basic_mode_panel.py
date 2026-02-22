@@ -23,7 +23,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sst.model.types import CountsSemantics
+from sst.solve.validation import InputValidator
 from sst.ui.adaptive import ViewportClass
+from sst.ui.panels.paint_grid_dialog import PaintGridDialog
+from sst.ui.panels.paint_lock_logic import PaintState, build_paint_state
 from sst.validation.orientation_percentage import (
     evaluate_orientation_percentage_panels,
     format_orientation_percentage_message,
@@ -271,6 +275,16 @@ class BasicModePanel(QGroupBox):
         super().__init__(parent)
         self._panels: List[Dict[str, Any]] = []
         self._rules_config: List[Dict[str, Any]] = []
+        self._paint_explicit_cells: List[Dict[str, Any]] = []
+        self._paint_rows: int = 0
+        self._paint_panel_count: int = 0
+        self._paint_state = PaintState(
+            explicit_cells=[],
+            derived_grid=[],
+            lock_map={},
+            lock_payload=[],
+            errors=[],
+        )
         self._compact_mode = False
         self._viewport_class = ViewportClass.MEDIUM
         self._setup_ui()
@@ -303,11 +317,20 @@ class BasicModePanel(QGroupBox):
         self._configure_button.clicked.connect(self._on_configure_clicked)
         layout.addWidget(self._configure_button)
 
+        self._paint_button = QPushButton(self.tr("Configure Paint Grid..."))
+        self._paint_button.clicked.connect(self._on_configure_paint_clicked)
+        layout.addWidget(self._paint_button)
+
         # Summary label
         self._summary_label = QLabel()
         self._summary_label.setWordWrap(True)
         self._summary_label.setProperty("variant", "muted")
         layout.addWidget(self._summary_label)
+
+        self._paint_summary_label = QLabel()
+        self._paint_summary_label.setWordWrap(True)
+        self._paint_summary_label.setProperty("variant", "muted")
+        layout.addWidget(self._paint_summary_label)
 
         # Validation indicators
         self._validation_frame = QGroupBox(self.tr("Validation"))
@@ -326,6 +349,10 @@ class BasicModePanel(QGroupBox):
         self._orientation_indicator = QLabel()
         self._orientation_indicator.setWordWrap(True)
         self._validation_layout.addRow(self.tr("Orientation %:"), self._orientation_indicator)
+
+        self._paint_indicator = QLabel()
+        self._paint_indicator.setWordWrap(True)
+        self._validation_layout.addRow(self.tr("Paint Locks:"), self._paint_indicator)
 
         layout.addWidget(self._validation_frame)
 
@@ -370,12 +397,14 @@ class BasicModePanel(QGroupBox):
                     "countm45": countm45,
                 })
 
+        self._sync_paint_geometry(show_message=False)
         self._update_summary()
         self._update_validation()
         self.panels_changed.emit()
 
     def _on_panel_count_changed(self, count: int) -> None:
         """Handle panel count change."""
+        old_rows, old_panels = self._panel_dimensions()
         current_count = len(self._panels)
 
         if count > current_count:
@@ -411,12 +440,16 @@ class BasicModePanel(QGroupBox):
             # Remove panels
             self._panels = self._panels[:count]
 
+        self._sync_paint_geometry(
+            show_message=(self._paint_explicit_cells and (old_rows != self._panel_dimensions()[0] or old_panels != self._panel_dimensions()[1]))
+        )
         self._update_summary()
         self._update_validation()
         self.panels_changed.emit()
 
     def _on_configure_clicked(self) -> None:
         """Handle configure button click."""
+        old_rows, old_panels = self._panel_dimensions()
         dialog = ConfigurePanelsDialog(self._panels, self)
         dialog.set_compact_mode(self._compact_mode)
         if dialog.exec() == QDialog.DialogCode.Accepted:
@@ -424,14 +457,48 @@ class BasicModePanel(QGroupBox):
             self._panel_count_spin.blockSignals(True)
             self._panel_count_spin.setValue(len(self._panels))
             self._panel_count_spin.blockSignals(False)
+            self._sync_paint_geometry(
+                show_message=(
+                    self._paint_explicit_cells
+                    and (old_rows != self._panel_dimensions()[0] or old_panels != self._panel_dimensions()[1])
+                )
+            )
             self._update_summary()
             self._update_validation()
             self.panels_changed.emit()
+
+    def _on_configure_paint_clicked(self) -> None:
+        rows, panel_count = self._panel_dimensions()
+        if rows <= 0 or panel_count <= 0:
+            QMessageBox.warning(
+                self,
+                self.tr("Paint Grid"),
+                self.tr("Configure valid panels before using the paint grid."),
+            )
+            return
+
+        dialog = PaintGridDialog(
+            rows=rows,
+            panels=self._panels,
+            rules_config=self._rules_config,
+            explicit_cells=self._paint_explicit_cells,
+            validate_candidate=self._validate_paint_candidate,
+            parent=self,
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        self._paint_explicit_cells = dialog.explicit_cells()
+        self._recompute_paint_state(include_full=True)
+        self._update_summary()
+        self._update_validation()
+        self.panels_changed.emit()
 
     def _update_summary(self) -> None:
         """Update the summary display."""
         if not self._panels:
             self._summary_label.setText(self.tr("No panels configured"))
+            self._paint_summary_label.setText(self.tr("No paint locks"))
             return
 
         lines = []
@@ -456,9 +523,134 @@ class BasicModePanel(QGroupBox):
             )
 
         self._summary_label.setText("\n".join(lines))
+        self._update_paint_summary()
+
+    def _panel_dimensions(self) -> tuple[int, int]:
+        row_count = max((self._panel_thickness(panel) for panel in self._panels), default=0)
+        panel_count = len(self._panels)
+        return row_count, panel_count
+
+    @staticmethod
+    def _panel_thickness(panel: Dict[str, Any]) -> int:
+        if "thickness" in panel:
+            try:
+                return max(0, int(panel.get("thickness", 0) or 0))
+            except Exception:
+                pass
+        return max(
+            0,
+            int(panel.get("count0", 0) or 0)
+            + int(panel.get("count90", 0) or 0)
+            + int(panel.get("count45", 0) or 0)
+            + int(panel.get("countm45", 0) or 0),
+        )
+
+    def _sync_paint_geometry(self, *, show_message: bool) -> None:
+        rows, panel_count = self._panel_dimensions()
+        geometry_changed = rows != self._paint_rows or panel_count != self._paint_panel_count
+        self._paint_rows = rows
+        self._paint_panel_count = panel_count
+        if geometry_changed and self._paint_explicit_cells:
+            self._paint_explicit_cells = []
+            if show_message:
+                QMessageBox.information(
+                    self,
+                    self.tr("Paint Grid Reset"),
+                    self.tr(
+                        "Panel count/thickness changed. Existing paint locks were cleared to keep dimensions valid."
+                    ),
+                )
+        self._recompute_paint_state(include_full=True)
+
+    def _recompute_paint_state(self, *, include_full: bool) -> PaintState:
+        rows, panel_count = self._panel_dimensions()
+        state = build_paint_state(
+            self._paint_explicit_cells,
+            rows=rows,
+            panel_count=panel_count,
+            panels=self._panels,
+            rules_config=self._rules_config,
+        )
+        if include_full and not state.errors and self._panels:
+            full_errors = self._full_validate_paint_state(state)
+            if full_errors:
+                state = PaintState(
+                    explicit_cells=list(state.explicit_cells),
+                    derived_grid=[list(row) for row in state.derived_grid],
+                    lock_map=dict(state.lock_map),
+                    lock_payload=list(state.lock_payload),
+                    errors=list(full_errors),
+                )
+        self._paint_explicit_cells = list(state.explicit_cells)
+        self._paint_state = state
+        self._update_paint_summary()
+        return state
+
+    def _validate_paint_candidate(
+        self,
+        _candidate: List[Dict[str, Any]],
+        state: PaintState,
+    ) -> List[str]:
+        if state.errors:
+            return list(state.errors)
+        return self._full_validate_paint_state(state)
+
+    def _full_validate_paint_state(self, state: PaintState) -> List[str]:
+        if not self._panels:
+            return []
+        if not state.lock_map:
+            return []
+        from sst.api.basic_mode_service import _panel_targets, _parse_rules
+
+        parse_errors: List[Any] = []
+        parse_warnings: List[Any] = []
+        rules = _parse_rules(
+            self._rules_config,
+            parse_errors,
+            parse_warnings,
+            r_full=max((self._panel_thickness(panel) for panel in self._panels), default=0),
+        )
+        if parse_errors:
+            return [str(getattr(issue, "message", issue)) for issue in parse_errors]
+
+        T = [self._panel_thickness(panel) for panel in self._panels]
+        targets = _panel_targets(self._panels)
+        extra_errors = InputValidator.validate_feasibility(
+            T=T,
+            locks=dict(state.lock_map),
+            targets=targets,
+            rules=rules,
+            counts_semantics=CountsSemantics.EXACT,
+        )
+        return [str(msg) for msg in extra_errors]
+
+    def _update_paint_summary(self) -> None:
+        if not hasattr(self, "_paint_summary_label"):
+            return
+        lock_count = len(self._paint_state.lock_payload)
+        explicit_count = len(self._paint_state.explicit_cells)
+        if self._paint_state.errors:
+            self._paint_summary_label.setText(
+                self.tr("Paint locks: {lock_count} (explicit {explicit_count}) - Invalid: {message}").format(
+                    lock_count=lock_count,
+                    explicit_count=explicit_count,
+                    message=self._paint_state.errors[0],
+                )
+            )
+            self._paint_summary_label.setProperty("validationState", "error")
+            return
+        self._paint_summary_label.setText(
+            self.tr("Paint locks: {lock_count} (explicit {explicit_count})").format(
+                lock_count=lock_count,
+                explicit_count=explicit_count,
+            )
+        )
+        self._paint_summary_label.setProperty("validationState", "ok")
 
     def _update_validation(self) -> None:
         """Update validation indicators."""
+        self._recompute_paint_state(include_full=True)
+
         # Panel order check
         order_ok = True
         for i in range(len(self._panels) - 1):
@@ -522,9 +714,29 @@ class BasicModePanel(QGroupBox):
             self._set_indicator_status(
                 self._balance_indicator,
                 "WARN",
-                "Counts mismatch",
+                self.tr("Counts mismatch"),
             )
         self._update_orientation_validation()
+        if self._paint_state.errors:
+            self._set_indicator_status(
+                self._paint_indicator,
+                "ERROR",
+                self._paint_state.errors[0],
+            )
+        elif self._paint_state.lock_payload:
+            self._set_indicator_status(
+                self._paint_indicator,
+                "OK",
+                self.tr("Active ({count} locks)").format(
+                    count=len(self._paint_state.lock_payload)
+                ),
+            )
+        else:
+            self._set_indicator_status(
+                self._paint_indicator,
+                "OK",
+                self.tr("No locks"),
+            )
 
     def _set_indicator(self, label: QLabel, ok: bool) -> None:
         """Set an indicator label."""
@@ -593,6 +805,9 @@ class BasicModePanel(QGroupBox):
                 except Exception:
                     value = 0
                 entry[field] = max(0, value)
+            entry["thickness"] = (
+                entry["count0"] + entry["count90"] + entry["count45"] + entry["countm45"]
+            )
             sanitized.append(entry)
 
         if not sanitized:
@@ -603,6 +818,7 @@ class BasicModePanel(QGroupBox):
         try:
             self._panels = sanitized
             self._panel_count_spin.setValue(len(self._panels))
+            self._sync_paint_geometry(show_message=False)
             self._update_summary()
             self._update_validation()
         finally:
@@ -618,9 +834,50 @@ class BasicModePanel(QGroupBox):
         self._rules_config = list(rules or [])
         self._update_validation()
 
+    def get_explicit_paint_cells(self) -> List[Dict[str, Any]]:
+        return [dict(entry) for entry in self._paint_explicit_cells]
+
+    def set_explicit_paint_cells(
+        self,
+        explicit_cells: List[Dict[str, Any]],
+        *,
+        emit_changed: bool = True,
+    ) -> bool:
+        state = build_paint_state(
+            explicit_cells,
+            rows=self._panel_dimensions()[0],
+            panel_count=self._panel_dimensions()[1],
+            panels=self._panels,
+            rules_config=self._rules_config,
+        )
+        errors = list(state.errors)
+        if not errors:
+            errors.extend(self._full_validate_paint_state(state))
+        if errors:
+            return False
+
+        self._paint_explicit_cells = list(state.explicit_cells)
+        self._paint_state = PaintState(
+            explicit_cells=list(state.explicit_cells),
+            derived_grid=[list(row) for row in state.derived_grid],
+            lock_map=dict(state.lock_map),
+            lock_payload=list(state.lock_payload),
+            errors=[],
+        )
+        self._update_paint_summary()
+        self._update_validation()
+        if emit_changed:
+            self.panels_changed.emit()
+        return True
+
+    def get_derived_locks(self) -> List[Dict[str, Any]]:
+        self._recompute_paint_state(include_full=True)
+        return [dict(entry) for entry in self._paint_state.lock_payload]
+
     def validate(self) -> Dict[str, Any]:
         """Validate the panel configuration."""
         errors = []
+        self._recompute_paint_state(include_full=True)
 
         if not self._panels:
             errors.append(self.tr("No panels configured"))
@@ -659,6 +916,9 @@ class BasicModePanel(QGroupBox):
                     ).format(left=i + 1, left_t=t_left, right=i + 2, right_t=t_right)
                 )
 
+        if self._paint_state.errors:
+            errors.extend(list(self._paint_state.errors))
+
         return {"valid": len(errors) == 0, "errors": errors}
 
     def set_compact_mode(self, compact: bool) -> None:
@@ -675,6 +935,7 @@ class BasicModePanel(QGroupBox):
         self.setTitle(self.tr("Basic Mode Inputs"))
         self._count_label.setText(self.tr("Number of Panels:"))
         self._configure_button.setText(self.tr("Configure Panels..."))
+        self._paint_button.setText(self.tr("Configure Paint Grid..."))
         self._validation_frame.setTitle(self.tr("Validation"))
 
         order_label = self._validation_layout.labelForField(self._order_indicator)
@@ -692,6 +953,10 @@ class BasicModePanel(QGroupBox):
         orientation_label = self._validation_layout.labelForField(self._orientation_indicator)
         if isinstance(orientation_label, QLabel):
             orientation_label.setText(self.tr("Orientation %:"))
+
+        paint_label = self._validation_layout.labelForField(self._paint_indicator)
+        if isinstance(paint_label, QLabel):
+            paint_label.setText(self.tr("Paint Locks:"))
 
         self._update_summary()
         self._update_validation()

@@ -114,6 +114,11 @@ The Desktop UI provides a comprehensive interface for composite laminate optimiz
 - **Basic Mode Panel**: Define panel specifications
   - Set number of panels
   - Configure ply counts per angle (0°, 90°, +45°, -45°)
+  - Configure Paint Grid (pre-solve hard locks)
+    - Tools: `+45`, `-45`, `0`, `90`, `DROP`, `NULL`
+    - Angle paint auto-fills the same row to the left (prefix)
+    - `DROP` paint auto-fills the same row to the right (suffix)
+    - `NULL` erases explicit paint
   - Live validation for panel order, symmetry parity, and balance
 - **Solve Mode Panel**: Choose solving strategy
   - LIVE (Improve + Next): Stream improving incumbents until Next
@@ -157,6 +162,21 @@ The UI communicates with the solver via a subprocess using JSON-lines protocol o
 When a solve completes, artifacts are written to:
 
 ```
+
+### Pre-Solve Locks (Paint Grid)
+
+The UI can now send cell-level hard locks before solve:
+
+```json
+"locks": [
+  { "row": 3, "panel": 4, "value": "90" },
+  { "row": 3, "panel": 5, "value": "DROP" }
+]
+```
+
+- `row`/`panel` are 0-based.
+- Allowed values: `0`, `90`, `+45`, `-45`, `DROP` (case-insensitive).
+- If omitted, solver behavior is unchanged.
 artifacts/ui_runs/<timestamp>_<job_id>/
 ├── request.json          # The solve request
 ├── solution.json         # Full response with all solutions

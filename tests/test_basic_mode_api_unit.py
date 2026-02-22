@@ -144,3 +144,55 @@ def test_basic_mode_no_near_midplane_drop_infeasible_thickness():
     assert details.get("n_core") == 2
     assert details.get("required_protected_rows") == 4  # R_full=6, n_core=2 => 4 core rows
     assert details.get("thickness") == 3
+
+
+def test_basic_mode_valid_locks_are_applied():
+    request = _base_request()
+    request["locks"] = [{"row": 0, "panel": 0, "value": "90"}]
+    response = solve_basic_mode(request)
+    assert response.status == "OK"
+    data = response.to_dict()
+    assert data["solutions"]
+    assert data["solutions"][0]["grid"][0][0] == "90"
+
+
+def test_basic_mode_lock_out_of_bounds_invalid():
+    request = _base_request()
+    request["locks"] = [{"row": 99, "panel": 0, "value": "90"}]
+    response = solve_basic_mode(request)
+    assert response.status == "INVALID_INPUT"
+    assert "LOCK_INDEX_OUT_OF_BOUNDS" in _error_codes(response)
+
+
+def test_basic_mode_lock_duplicate_conflict_invalid():
+    request = _base_request()
+    request["locks"] = [
+        {"row": 0, "panel": 0, "value": "90"},
+        {"row": 0, "panel": 0, "value": "0"},
+    ]
+    response = solve_basic_mode(request)
+    assert response.status == "INVALID_INPUT"
+    assert "LOCK_DUPLICATE_CONFLICT" in _error_codes(response)
+
+
+def test_basic_mode_lock_exceeds_target_invalid():
+    request = _base_request()
+    request["locks"] = [
+        {"row": 0, "panel": 0, "value": "90"},
+        {"row": 1, "panel": 0, "value": "90"},
+    ]
+    response = solve_basic_mode(request)
+    assert response.status == "INVALID_INPUT"
+    assert "CONSTRAINT_INFEASIBLE" in _error_codes(response)
+
+
+def test_basic_mode_lock_symmetry_conflict_invalid():
+    request = _base_request()
+    request["rules"] = [{"name": "Symmetry", "enabled": True, "mode": "HARD"}]
+    request["locks"] = [
+        {"row": 0, "panel": 0, "value": "90"},
+        {"row": 3, "panel": 0, "value": "0"},
+    ]
+    response = solve_basic_mode(request)
+    assert response.status == "INVALID_INPUT"
+    assert "CONSTRAINT_INFEASIBLE" in _error_codes(response)

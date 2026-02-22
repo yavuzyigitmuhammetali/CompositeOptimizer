@@ -128,6 +128,10 @@ def test_split_profiles_new_save_reload_roundtrip(qapp, monkeypatch, tmp_path: P
             {"name": "P2", "count0": 8, "count90": 8, "count45": 4, "countm45": 4},
         ]
     )
+    assert window._basic_mode_panel.set_explicit_paint_cells(
+        [{"row": 0, "panel": 0, "value": "90"}],
+        emit_changed=False,
+    )
     window._on_new_basic_profile()
     assert window._active_basic_profile_name == "Input Alpha"
     assert window._basic_profile_dirty is True
@@ -139,6 +143,11 @@ def test_split_profiles_new_save_reload_roundtrip(qapp, monkeypatch, tmp_path: P
     scopes = saved_raw.get("scopes") or {}
     assert "Rule Alpha" in (((scopes.get("rule_set") or {}).get("profiles")) or {})
     assert "Input Alpha" in (((scopes.get("basic_inputs") or {}).get("profiles")) or {})
+    basic_payload = (((scopes.get("basic_inputs") or {}).get("profiles") or {}).get("Input Alpha") or {}).get("payload") or {}
+    paint_payload = basic_payload.get("paint") or {}
+    assert paint_payload.get("version") == 1
+    assert isinstance(paint_payload.get("explicit_cells"), list)
+    assert paint_payload.get("explicit_cells")
     window.close()
 
     reloaded = MainWindow(worker_client=_FakeWorkerClient())
@@ -147,6 +156,8 @@ def test_split_profiles_new_save_reload_roundtrip(qapp, monkeypatch, tmp_path: P
     assert reloaded._active_rule_profile_name == "Rule Alpha"
     assert reloaded._active_basic_profile_name == "Input Alpha"
     assert len(reloaded._basic_mode_panel.get_panels()) == 2
+    assert reloaded._basic_mode_panel.get_explicit_paint_cells()
+    assert reloaded._basic_mode_panel.get_derived_locks()
     drop_cfg = reloaded._rule_panel.get_drop_off_config()
     assert int(drop_cfg["weight"]) == 17
     reloaded.close()

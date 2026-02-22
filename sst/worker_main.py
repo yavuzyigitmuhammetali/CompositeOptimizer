@@ -95,6 +95,7 @@ def _build_problem_for_streaming(request: Dict[str, Any]) -> SSTProblem:
         _default_drop_off_config,
         _drop_off_config_from_rule,
         _drop_off_rule_from_config,
+        _parse_locks,
         _parse_drop_off_config,
         _parse_panels,
         _parse_rules,
@@ -118,6 +119,12 @@ def _build_problem_for_streaming(request: Dict[str, Any]) -> SSTProblem:
     panels = _parse_panels(request.get("panels"), errors)
     _validate_panel_order(panels, errors)
     r_full = max((panel.get("thickness", 0) for panel in panels), default=0)
+    locks = _parse_locks(
+        request.get("locks"),
+        errors,
+        row_count=int(r_full),
+        panel_count=len(panels),
+    )
     rules = _parse_rules(request.get("rules", []), errors, warnings, r_full=r_full)
     try:
         drop_off_cfg = _parse_drop_off_config(
@@ -181,7 +188,7 @@ def _build_problem_for_streaming(request: Dict[str, Any]) -> SSTProblem:
     T = [panel["thickness"] for panel in panels]
     extra_errors = InputValidator.validate_feasibility(
         T=T,
-        locks={},
+        locks=locks,
         targets=targets,
         rules=rules,
         counts_semantics=CountsSemantics.EXACT,
@@ -206,7 +213,7 @@ def _build_problem_for_streaming(request: Dict[str, Any]) -> SSTProblem:
 
     return SSTProblem(
         T=T,
-        locks={},
+        locks=locks,
         targets=targets,
         rules=rules,
         counts_semantics=CountsSemantics.EXACT,
