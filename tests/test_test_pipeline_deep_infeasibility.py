@@ -8,17 +8,6 @@ from sst.ui.test_pipeline import controller as pipeline_controller
 from sst.ui.test_pipeline.types import StepStatus, TestStepId
 
 
-class _FakeSolution:
-    def __init__(self) -> None:
-        self.status = "INFEASIBLE"
-        self.infeasible_assumptions = ["hard_rule:Symmetry"]
-
-
-class _FakeProblem:
-    def solve(self, **_kwargs):
-        return _FakeSolution()
-
-
 def _disabled_rule_names(request):
     disabled = set()
     for rule in request.get("rules", []):
@@ -31,35 +20,120 @@ def _disabled_rule_names(request):
     return disabled
 
 
-def test_deep_infeasibility_reports_single_and_pair_conflicts(monkeypatch):
-    monkeypatch.setattr(
-        pipeline_controller,
-        "_build_problem_for_streaming",
-        lambda _request: _FakeProblem(),
-    )
+def test_deep_infeasibility_prunes_supersets_after_single_hit(monkeypatch):
+    calls = []
 
-    def _fake_is_feasible(req, *, time_limit_s):
-        del time_limit_s
+    class _FakeBaseline:
+        status = "INFEASIBLE"
+        infeasible_assumptions = ["hard_rule:Symmetry"]
+
+    def _fake_solve_status(
+        req,
+        *,
+        time_limit_s,
+        stop_event,
+        explain_infeasibility,
+    ):
+        del stop_event
         disabled = _disabled_rule_names(req)
-        if disabled == {"Symmetry"}:
-            return True
-        if disabled == {"DropOffPairing", "Symmetry"}:
-            return True
-        return False
+        calls.append({"disabled": set(disabled), "explain": bool(explain_infeasibility)})
+        assert int(time_limit_s) == 60
 
-    monkeypatch.setattr(pipeline_controller, "_is_feasible_request", _fake_is_feasible)
+        # Hard-only analysis must disable all SOFT rules in every probe.
+        for rule in req.get("rules", []):
+            if not isinstance(rule, dict):
+                continue
+            if str(rule.get("mode", "SOFT")).upper() != "SOFT":
+                continue
+            assert bool(rule.get("enabled", False)) is False
+
+        if not disabled:
+            return "INFEASIBLE", _FakeBaseline()
+        if disabled == {"Symmetry"}:
+            return "FEASIBLE", None
+        if disabled == {"MaxGrouping"}:
+            return "UNKNOWN", None
+        return "INFEASIBLE", None
+
+    monkeypatch.setattr(pipeline_controller, "_solve_request_status", _fake_solve_status)
 
     request = {
         "rules": [
             {"name": "DropOffPairing", "enabled": True, "mode": "HARD", "weight": 1},
             {"name": "Symmetry", "enabled": True, "mode": "HARD", "weight": 1},
+            {"name": "MaxGrouping", "enabled": True, "mode": "HARD", "weight": 1},
             {"name": "GeneralDisorientation", "enabled": True, "mode": "SOFT", "weight": 200},
-        ]
+        ],
+        "drop_off": {"enabled": True, "weight": 180},
     }
 
     result = pipeline_controller.run_infeasibility_analysis(request, depth_mode="DEEP")
 
     assert result.step_id == TestStepId.INFEASIBILITY_ANALYSIS
     assert result.status == StepStatus.WARNING
-    assert any("Symmetry kapatildiginda" in msg for msg in result.messages)
-    assert any("DropOffPairing + Symmetry" in msg for msg in result.messages)
+    assert any("Symmetry kurali kapatildiginda imkansizlik giderildi." in msg for msg in result.messages)
+    assert not any(
+        "DropOffPairing + Symmetry kurallari birlikte kapatildiginda imkansizlik giderildi." in msg
+        for msg in result.messages
+    )
+    assert result.data is not None
+    assert result.data.get("soft_ignored") is True
+    assert result.data.get("tested_combinations") == 4
+    assert result.data.get("skipped_combinations") == 3
+
+    tested_disabled_sets = [entry["disabled"] for entry in calls if entry["disabled"]]
+    assert {"DropOffPairing", "Symmetry"} not in tested_disabled_sets
+    assert {"Symmetry", "MaxGrouping"} not in tested_disabled_sets
+    assert {"DropOffPairing", "Symmetry", "MaxGrouping"} not in tested_disabled_sets
+    assert len(calls) == 5  # baseline + 4 tested combinations
+
+
+def test_deep_infeasibility_prunes_triples_after_pair_hit(monkeypatch):
+    calls = []
+
+    class _FakeBaseline:
+        status = "INFEASIBLE"
+        infeasible_assumptions = ["hard_rule:A"]
+
+    def _fake_solve_status(
+        req,
+        *,
+        time_limit_s,
+        stop_event,
+        explain_infeasibility,
+    ):
+        del stop_event
+        disabled = _disabled_rule_names(req)
+        calls.append({"disabled": set(disabled), "explain": bool(explain_infeasibility)})
+        assert int(time_limit_s) == 60
+        if not disabled:
+            return "INFEASIBLE", _FakeBaseline()
+        if disabled == {"A", "D"}:
+            return "FEASIBLE", None
+        return "INFEASIBLE", None
+
+    monkeypatch.setattr(pipeline_controller, "_solve_request_status", _fake_solve_status)
+
+    request = {
+        "rules": [
+            {"name": "A", "enabled": True, "mode": "HARD", "weight": 1},
+            {"name": "B", "enabled": True, "mode": "HARD", "weight": 1},
+            {"name": "C", "enabled": True, "mode": "HARD", "weight": 1},
+            {"name": "D", "enabled": True, "mode": "HARD", "weight": 1},
+        ],
+    }
+
+    result = pipeline_controller.run_infeasibility_analysis(request, depth_mode="DEEP")
+
+    assert result.step_id == TestStepId.INFEASIBILITY_ANALYSIS
+    assert result.status == StepStatus.WARNING
+    assert any("A + D kurallari birlikte kapatildiginda imkansizlik giderildi." in msg for msg in result.messages)
+    assert result.data is not None
+    assert result.data.get("tested_combinations") == 12
+    assert result.data.get("skipped_combinations") == 3
+
+    tested_disabled_sets = [entry["disabled"] for entry in calls if entry["disabled"]]
+    assert {"A", "B", "D"} not in tested_disabled_sets
+    assert {"A", "C", "D"} not in tested_disabled_sets
+    assert {"A", "B", "C", "D"} not in tested_disabled_sets
+    assert len(calls) == 13  # baseline + 12 tested combinations

@@ -8,7 +8,7 @@ import threading
 import uuid
 from copy import deepcopy
 from functools import reduce
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from PySide6.QtCore import QObject, QProcess, Signal
 
@@ -211,17 +211,141 @@ def _with_disabled_rules(request: Dict[str, Any], disabled_rule_names: Iterable[
     return cloned
 
 
-def _is_feasible_request(request: Dict[str, Any], *, time_limit_s: float) -> bool:
+def _with_hard_rules_only(request: Dict[str, Any]) -> Dict[str, Any]:
+    cloned = _clone_request(request)
+    rules = cloned.get("rules")
+    if isinstance(rules, list):
+        updated_rules: List[Dict[str, Any]] = []
+        for entry in rules:
+            if not isinstance(entry, dict):
+                continue
+            item = dict(entry)
+            mode = str(item.get("mode", "SOFT")).upper()
+            if mode != "HARD":
+                item["enabled"] = False
+            updated_rules.append(item)
+        cloned["rules"] = updated_rules
+
+    # Drop-off strategy is always soft objective guidance; disable it in hard-only analysis.
+    drop_off = cloned.get("drop_off")
+    if isinstance(drop_off, dict):
+        drop_clone = dict(drop_off)
+        drop_clone["enabled"] = False
+        cloned["drop_off"] = drop_clone
+
+    return cloned
+
+
+def _max_cpu_workers() -> int:
+    return max(1, int(os.cpu_count() or 1))
+
+
+def _with_max_performance_solve(request: Dict[str, Any]) -> Dict[str, Any]:
+    cloned = _clone_request(request)
+    solve_cfg = cloned.get("solve")
+    if not isinstance(solve_cfg, dict):
+        solve_cfg = {}
+    else:
+        solve_cfg = dict(solve_cfg)
+    solve_cfg["num_search_workers"] = _max_cpu_workers()
+    solve_cfg["deterministic"] = False
+    cloned["solve"] = solve_cfg
+    return cloned
+
+
+def _normalize_probe_status(status_name: str) -> str:
+    normalized = str(status_name or "").strip().upper()
+    if normalized in {"OPTIMAL", "FEASIBLE"}:
+        return "FEASIBLE"
+    if normalized in {"INFEASIBLE", "UNKNOWN", "MODEL_INVALID"}:
+        return normalized
+    return "ERROR"
+
+
+def _disabled_rule_names(request: Dict[str, Any]) -> Tuple[str, ...]:
+    disabled: List[str] = []
+    rules = request.get("rules")
+    if not isinstance(rules, list):
+        return tuple(disabled)
+    for entry in rules:
+        if not isinstance(entry, dict):
+            continue
+        if bool(entry.get("enabled", True)):
+            continue
+        name = str(entry.get("name", "")).strip()
+        if name:
+            disabled.append(name)
+    return tuple(disabled)
+
+
+def _solve_request_status(
+    request: Dict[str, Any],
+    *,
+    time_limit_s: float,
+    stop_event: Optional[threading.Event] = None,
+    explain_infeasibility: bool = False,
+) -> Tuple[str, Optional[Any]]:
+    if stop_event is not None and stop_event.is_set():
+        return "STOPPED", None
+
     try:
         problem = _build_problem_for_streaming(request)
     except Exception:
-        return False
-    solution = problem.solve(
-        time_limit_s=float(max(0.1, time_limit_s)),
+        return "ERROR", None
+
+    stop_flag = stop_event or threading.Event()
+    stop_poller_done = threading.Event()
+    solver_holder: Dict[str, Any] = {}
+
+    def _on_solver_created(solver: Any) -> None:
+        solver_holder["solver"] = solver
+
+    poller: Optional[threading.Thread] = None
+    if stop_event is not None:
+
+        def _poll_stop() -> None:
+            while not stop_poller_done.wait(0.05):
+                if not stop_flag.is_set():
+                    continue
+                solver = solver_holder.get("solver")
+                if solver is None:
+                    continue
+                try:
+                    solver.StopSearch()
+                except Exception:
+                    pass
+                return
+
+        poller = threading.Thread(target=_poll_stop, daemon=True)
+        poller.start()
+
+    try:
+        solution = problem.solve(
+            stage="feasible",
+            time_limit_s=float(max(0.1, time_limit_s)),
+            explain_infeasibility=bool(explain_infeasibility),
+            validate_inputs=True,
+            enable_objective=False,
+            on_solver_created=_on_solver_created if stop_event is not None else None,
+        )
+    finally:
+        stop_poller_done.set()
+        if poller is not None:
+            poller.join(timeout=0.2)
+
+    if stop_flag.is_set():
+        return "STOPPED", solution
+    return _normalize_probe_status(getattr(solution, "status", "")), solution
+
+
+def _is_feasible_request(request: Dict[str, Any], *, time_limit_s: float) -> bool:
+    status, _solution = _solve_request_status(
+        request,
+        time_limit_s=time_limit_s,
+        stop_event=None,
         explain_infeasibility=False,
-        validate_inputs=True,
     )
-    return str(solution.status).upper() in {"FEASIBLE", "OPTIMAL"}
+    return status == "FEASIBLE"
 
 
 def run_static_consistency_check(request: Dict[str, Any]) -> StepResult:
@@ -266,6 +390,7 @@ def run_infeasibility_analysis(
     depth_mode: str,
     stop_event: Optional[threading.Event] = None,
     progress_cb: Optional[Callable[[str], None]] = None,
+    progress_event_cb: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> StepResult:
     stop_flag = stop_event or threading.Event()
 
@@ -278,20 +403,23 @@ def run_infeasibility_analysis(
         except Exception:
             pass
 
+    def _progress_event(event: str, **payload: Any) -> None:
+        callback = progress_event_cb
+        if callback is None:
+            return
+        event_payload: Dict[str, Any] = {
+            "step_id": TestStepId.INFEASIBILITY_ANALYSIS.value,
+            "event": str(event),
+        }
+        event_payload.update(payload)
+        try:
+            callback(event_payload)
+        except Exception:
+            pass
+
     depth = str(depth_mode or "FAST").strip().upper()
     if depth not in {"FAST", "DEEP"}:
         depth = "FAST"
-
-    try:
-        problem = _build_problem_for_streaming(request)
-    except Exception as exc:
-        return StepResult(
-            step_id=TestStepId.INFEASIBILITY_ANALYSIS,
-            status=StepStatus.ERROR,
-            summary="Imkansizlik analizi baslatilamadi.",
-            messages=_split_error_messages(exc),
-            is_final=True,
-        )
 
     if stop_flag.is_set():
         return StepResult(
@@ -302,128 +430,307 @@ def run_infeasibility_analysis(
             is_final=True,
         )
 
-    baseline = problem.solve(
-        time_limit_s=1.5,
-        explain_infeasibility=True,
-        validate_inputs=True,
+    hard_only_request = _with_hard_rules_only(request)
+    hard_only_request = _with_max_performance_solve(hard_only_request)
+    workers = _max_cpu_workers()
+    probe_limit_s = 60.0
+    hard_rules = _active_hard_rule_names(hard_only_request)
+    max_group_size = 1 if depth == "FAST" else len(hard_rules)
+    _progress_event(
+        "analysis_start",
+        workers=workers,
+        probe_time_limit_s=probe_limit_s,
+        hard_rule_count=len(hard_rules),
+        depth=depth,
+        max_group_size=max_group_size,
     )
-    status_name = str(baseline.status).upper()
-    if status_name in {"FEASIBLE", "OPTIMAL"}:
+
+    messages: List[str] = [
+        "Soft kurallar gecici olarak devre disi birakildi; yalnizca HARD kurallar analiz edildi.",
+        f"Tum denemelerde maksimum donanim kullaniliyor (workers={workers}).",
+        f"Her kombinasyon icin sure limiti: {int(probe_limit_s)}sn.",
+    ]
+    if depth == "FAST":
+        messages.append("FAST mod: yalnizca tekli (1'li) hard-kural kapatma denemeleri yapildi.")
+    else:
+        messages.append("DEEP mod: tum hard-kural kombinasyon seviyeleri tarandi.")
+
+    if not hard_rules:
+        messages.append("Aktif HARD kural bulunamadigi icin kombinasyonlu analiz yapilamadi.")
+        _progress_event("analysis_done", status="NO_HARD_RULE")
+        return StepResult(
+            step_id=TestStepId.INFEASIBILITY_ANALYSIS,
+            status=StepStatus.WARNING,
+            summary="Infeasibility Analysis tamamlandi (HARD kural yok).",
+            messages=messages,
+            is_final=True,
+            data={"mode": depth, "workers": workers, "hard_rules": []},
+        )
+
+    _progress(
+        f"Infeasibility Analysis basladi: {len(hard_rules)} HARD kural, workers={workers}, timeout={int(probe_limit_s)}sn."
+    )
+
+    baseline_status, baseline_solution = _solve_request_status(
+        hard_only_request,
+        time_limit_s=probe_limit_s,
+        stop_event=stop_flag,
+        explain_infeasibility=True,
+    )
+
+    if baseline_status == "STOPPED" or stop_flag.is_set():
+        _progress_event("analysis_stopped", status="STOPPED")
+        return StepResult(
+            step_id=TestStepId.INFEASIBILITY_ANALYSIS,
+            status=StepStatus.STOPPED,
+            summary="Infeasibility Analysis kullanici tarafindan durduruldu.",
+            messages=messages,
+            is_final=True,
+            data={"mode": depth, "workers": workers},
+        )
+
+    assumption_messages: List[str] = []
+    if baseline_solution is not None:
+        assumption_messages = _normalize_infeasibility_labels(
+            list(getattr(baseline_solution, "infeasible_assumptions", []) or [])
+        )
+    if assumption_messages:
+        messages.extend(assumption_messages)
+    _progress_event(
+        "baseline_result",
+        status=baseline_status,
+        assumptions=list(assumption_messages),
+    )
+
+    if baseline_status == "FEASIBLE":
+        messages.append("Tum HARD kurallar aktifken en az bir feasible cozum bulundu.")
+        _progress_event("analysis_done", status="FEASIBLE")
         return StepResult(
             step_id=TestStepId.INFEASIBILITY_ANALYSIS,
             status=StepStatus.SUCCESS,
-            summary="Imkansizlik tespit edilmedi.",
-            messages=["Bu kural setiyle en az bir cozum uretiliyor."],
-            is_final=True,
-            data={"status": status_name},
-        )
-
-    if status_name != "INFEASIBLE":
-        return StepResult(
-            step_id=TestStepId.INFEASIBILITY_ANALYSIS,
-            status=StepStatus.WARNING,
-            summary=f"Solver durumu: {status_name}",
-            messages=[
-                "Kesin imkansizlik kanitlanamadi. Daha uzun sure veya Derin mod denenebilir."
-            ],
-            is_final=True,
-            data={"status": status_name},
-        )
-
-    messages = _normalize_infeasibility_labels(list(baseline.infeasible_assumptions or []))
-    if not messages:
-        messages = ["Model INFEASIBLE dondu; belirgin assumption etiketi bulunamadi."]
-
-    if depth != "DEEP":
-        return StepResult(
-            step_id=TestStepId.INFEASIBILITY_ANALYSIS,
-            status=StepStatus.WARNING,
-            summary="Hizli imkansizlik analizi tamamlandi.",
+            summary="Hard-kural seti feasible gorunuyor.",
             messages=messages,
             is_final=True,
-            data={"mode": "FAST"},
+            data={"mode": depth, "status": "FEASIBLE", "workers": workers},
         )
 
-    hard_rules = _active_hard_rule_names(request)
-    if not hard_rules:
+    if baseline_status == "ERROR":
+        messages.append("Hard-only model kurulumu/solve adimi basarisiz oldu.")
+        _progress_event("analysis_done", status="ERROR")
         return StepResult(
             step_id=TestStepId.INFEASIBILITY_ANALYSIS,
-            status=StepStatus.WARNING,
-            summary="Derin analiz tamamlandi (hard kural bulunamadi).",
+            status=StepStatus.ERROR,
+            summary="Imkansizlik analizi baslatilamadi.",
             messages=messages,
             is_final=True,
-            data={"mode": "DEEP"},
+            data={"mode": depth, "status": "ERROR", "workers": workers},
         )
 
-    single_hits: List[str] = []
-    pair_hits: List[tuple[str, str]] = []
-    _progress(f"Derin analiz: {len(hard_rules)} hard kural taraniyor.")
+    if baseline_status == "UNKNOWN":
+        messages.append("Tum HARD kurallar aktifken 60sn icinde karar verilemedi (UNKNOWN).")
+    elif baseline_status == "INFEASIBLE":
+        messages.append("Tum HARD kurallar aktifken model INFEASIBLE.")
+    elif baseline_status == "MODEL_INVALID":
+        messages.append("Hard-only model MODEL_INVALID dondu; yine de kombinasyon taramasi devam ediyor.")
 
-    for idx, rule_name in enumerate(hard_rules, start=1):
-        if stop_flag.is_set():
-            return StepResult(
-                step_id=TestStepId.INFEASIBILITY_ANALYSIS,
-                status=StepStatus.STOPPED,
-                summary="Derin imkansizlik analizi durduruldu.",
-                messages=messages,
-                is_final=True,
-                data={"mode": "DEEP"},
+    feasible_hits: List[Tuple[str, ...]] = []
+    feasible_hit_sets: List[Set[str]] = []
+    unknown_hits: List[Tuple[str, ...]] = []
+    tested_count = 0
+    skipped_count = 0
+
+    for group_size in range(1, max_group_size + 1):
+        combo_total = int(math.comb(len(hard_rules), group_size))
+        _progress(f"Asama {group_size}: {combo_total} kombinasyon taraniyor.")
+        _progress_event("stage_start", stage=group_size, total=combo_total)
+        stage_tested = 0
+        stage_skipped = 0
+        for combo_index, combo in enumerate(itertools.combinations(hard_rules, group_size), start=1):
+            if stop_flag.is_set():
+                data = {
+                    "mode": depth,
+                    "status": baseline_status,
+                    "workers": workers,
+                    "tested_combinations": tested_count,
+                    "skipped_combinations": skipped_count,
+                    "feasible_combinations": [list(item) for item in feasible_hits],
+                    "unknown_combinations": [list(item) for item in unknown_hits],
+                    "hard_rules": list(hard_rules),
+                    "single_hits": [item[0] for item in feasible_hits if len(item) == 1],
+                    "pair_hits": [list(item) for item in feasible_hits if len(item) == 2],
+                }
+                _progress_event(
+                    "analysis_stopped",
+                    status="STOPPED",
+                    tested=tested_count,
+                    skipped=skipped_count,
+                )
+                return StepResult(
+                    step_id=TestStepId.INFEASIBILITY_ANALYSIS,
+                    status=StepStatus.STOPPED,
+                    summary="Infeasibility Analysis durduruldu (kismi sonuc).",
+                    messages=messages,
+                    is_final=True,
+                    data=data,
+                )
+
+            combo_set: Set[str] = set(combo)
+            if any(hit_set.issubset(combo_set) for hit_set in feasible_hit_sets):
+                skipped_count += 1
+                stage_skipped += 1
+                _progress_event(
+                    "combo_skipped",
+                    stage=group_size,
+                    index=combo_index,
+                    combo=list(combo),
+                    reason="superset_of_feasible_hit",
+                )
+                continue
+
+            combo_label = " + ".join(combo)
+            _progress(
+                f"Asama {group_size} ({combo_index}/{combo_total}): {combo_label} kapatilarak deneniyor."
             )
-        _progress(f"Derin analiz (tekli) {idx}/{len(hard_rules)}: {rule_name}")
-        candidate_request = _with_disabled_rules(request, [rule_name])
-        if _is_feasible_request(candidate_request, time_limit_s=0.9):
-            single_hits.append(rule_name)
-            _progress(f"Tekli aday bulundu: {rule_name}")
+            _progress_event(
+                "combo_try",
+                stage=group_size,
+                index=combo_index,
+                total=combo_total,
+                combo=list(combo),
+            )
+            candidate_request = _with_disabled_rules(hard_only_request, combo)
+            candidate_status, _candidate_solution = _solve_request_status(
+                candidate_request,
+                time_limit_s=probe_limit_s,
+                stop_event=stop_flag,
+                explain_infeasibility=False,
+            )
+            if candidate_status == "STOPPED" or stop_flag.is_set():
+                data = {
+                    "mode": depth,
+                    "status": baseline_status,
+                    "workers": workers,
+                    "tested_combinations": tested_count,
+                    "skipped_combinations": skipped_count,
+                    "feasible_combinations": [list(item) for item in feasible_hits],
+                    "unknown_combinations": [list(item) for item in unknown_hits],
+                    "hard_rules": list(hard_rules),
+                    "single_hits": [item[0] for item in feasible_hits if len(item) == 1],
+                    "pair_hits": [list(item) for item in feasible_hits if len(item) == 2],
+                }
+                _progress_event(
+                    "analysis_stopped",
+                    status="STOPPED",
+                    tested=tested_count,
+                    skipped=skipped_count,
+                )
+                return StepResult(
+                    step_id=TestStepId.INFEASIBILITY_ANALYSIS,
+                    status=StepStatus.STOPPED,
+                    summary="Infeasibility Analysis durduruldu (kismi sonuc).",
+                    messages=messages,
+                    is_final=True,
+                    data=data,
+                )
 
-    pair_candidates = list(itertools.combinations(hard_rules, 2))
-    pair_limit = min(32, len(pair_candidates))
-    if len(pair_candidates) > pair_limit:
+            tested_count += 1
+            stage_tested += 1
+            if candidate_status == "FEASIBLE":
+                feasible_hits.append(tuple(combo))
+                feasible_hit_sets.append(set(combo))
+                _progress(f"Cozum bulundu: {combo_label} kapatildiginda model feasible.")
+                _progress_event(
+                    "combo_result",
+                    stage=group_size,
+                    index=combo_index,
+                    combo=list(combo),
+                    status="FEASIBLE",
+                )
+            elif candidate_status in {"UNKNOWN", "MODEL_INVALID", "ERROR"}:
+                unknown_hits.append(tuple(combo))
+                _progress(
+                    f"Belirsiz sonuc: {combo_label} kombinasyonunda {candidate_status} (60sn)."
+                )
+                _progress_event(
+                    "combo_result",
+                    stage=group_size,
+                    index=combo_index,
+                    combo=list(combo),
+                    status=str(candidate_status),
+                )
+            else:
+                _progress_event(
+                    "combo_result",
+                    stage=group_size,
+                    index=combo_index,
+                    combo=list(combo),
+                    status="INFEASIBLE",
+                )
         _progress(
-            f"Derin analiz (ciftli): {len(pair_candidates)} adaydan ilk {pair_limit} tanesi taranacak."
+            f"Asama {group_size} tamamlandi: denenen={stage_tested}, atlanan_superset={stage_skipped}."
         )
-    for pair_index, (rule_a, rule_b) in enumerate(pair_candidates[:pair_limit], start=1):
-        if stop_flag.is_set():
-            return StepResult(
-                step_id=TestStepId.INFEASIBILITY_ANALYSIS,
-                status=StepStatus.STOPPED,
-                summary="Derin imkansizlik analizi durduruldu.",
-                messages=messages,
-                is_final=True,
-                data={"mode": "DEEP"},
-            )
-        _progress(
-            f"Derin analiz (ciftli) {pair_index}/{pair_limit}: {rule_a} + {rule_b}"
+        _progress_event(
+            "stage_done",
+            stage=group_size,
+            tested=stage_tested,
+            skipped=stage_skipped,
         )
-        candidate_request = _with_disabled_rules(request, [rule_a, rule_b])
-        if _is_feasible_request(candidate_request, time_limit_s=0.9):
-            pair_hits.append((rule_a, rule_b))
-            _progress(f"Ciftli aday bulundu: {rule_a} + {rule_b}")
 
-    if single_hits:
-        for rule_name in single_hits:
+    if feasible_hits:
+        for combo in feasible_hits:
+            combo_label = " + ".join(combo)
+            if len(combo) == 1:
+                messages.append(f"{combo_label} kurali kapatildiginda imkansizlik giderildi.")
+            else:
+                messages.append(
+                    f"{combo_label} kurallari birlikte kapatildiginda imkansizlik giderildi."
+                )
+    else:
+        messages.append("Tarama sonunda imkansizligi gideren bir HARD-kural kombinasyonu bulunamadi.")
+
+    if unknown_hits:
+        for combo in unknown_hits:
+            combo_label = " + ".join(combo)
             messages.append(
-                f"{rule_name} kapatildiginda model feasible oluyor; ana catisma kaynagi olabilir."
+                f"{combo_label} kombinasyonunda 60sn icinde karar verilemedi (UNKNOWN)."
             )
-    if pair_hits:
-        for rule_a, rule_b in pair_hits:
-            messages.append(
-                f"{rule_a} + {rule_b} birlikte aktifken imkansizlik olusuyor olabilir; birini yumusatin/kapatin."
-            )
-    if not single_hits and not pair_hits:
+    if skipped_count > 0:
         messages.append(
-            "Derin taramada tekli/ciftli hard-kural gevsetmesiyle net ayrisma bulunamadi."
+            f"Daha once cozum acan kombinasyonlarin supersetleri tekrar denenmedi (atlanan: {skipped_count})."
         )
 
+    summary = (
+        "Infeasibility Analysis tamamlandi: "
+        f"{len(feasible_hits)} cozum acan kombinasyon, {len(unknown_hits)} UNKNOWN, {skipped_count} atlanan superset."
+    )
+    _progress_event(
+        "analysis_done",
+        status="COMPLETED",
+        tested=tested_count,
+        skipped=skipped_count,
+        feasible=len(feasible_hits),
+        unknown=len(unknown_hits),
+    )
     return StepResult(
         step_id=TestStepId.INFEASIBILITY_ANALYSIS,
         status=StepStatus.WARNING,
-        summary="Derin imkansizlik analizi tamamlandi.",
+        summary=summary,
         messages=messages,
         is_final=True,
         data={
-            "mode": "DEEP",
-            "single_hits": list(single_hits),
-            "pair_hits": list(pair_hits),
+            "mode": depth,
+            "status": baseline_status,
+            "workers": workers,
+            "tested_combinations": tested_count,
+            "skipped_combinations": skipped_count,
+            "feasible_combinations": [list(item) for item in feasible_hits],
+            "unknown_combinations": [list(item) for item in unknown_hits],
+            "hard_rules": list(hard_rules),
+            "single_hits": [item[0] for item in feasible_hits if len(item) == 1],
+            "pair_hits": [list(item) for item in feasible_hits if len(item) == 2],
+            "soft_ignored": True,
+            "probe_time_limit_s": probe_limit_s,
+            "baseline_disabled_rules": list(_disabled_rule_names(hard_only_request)),
         },
     )
 
@@ -713,6 +1020,7 @@ def run_weight_advisor(
 class TestPipelineController(QObject):
     step_result = Signal(object)
     log_message = Signal(str)
+    analysis_progress = Signal(object)
     first_solution_time_changed = Signal(object)
     recommendations_changed = Signal(object)
     run_all_finished = Signal()
@@ -842,12 +1150,10 @@ class TestPipelineController(QObject):
             self._run_all_queue = [
                 TestStepId.STATIC_CONSISTENCY,
                 TestStepId.FEASIBILITY_PROBE,
-                TestStepId.INFEASIBILITY_ANALYSIS,
-                TestStepId.WEIGHT_ADVISOR,
             ]
             self._run_all_waiting_step = None
         self.log_message.emit(
-            "Run All baslatildi. Feasibility Probe ilk cozum/IDLE sonrasinda otomatik sonlandirilir."
+            "Run All baslatildi. Feasibility Probe tamamlaninca akista otomatik dallanma yapilacak."
         )
         self._start_next_run_all_step()
 
@@ -938,6 +1244,27 @@ class TestPipelineController(QObject):
             depth = self._run_all_depth
         self.start_step(step, depth_mode=depth)
 
+    def _plan_run_all_after_feasibility_probe(self) -> None:
+        chosen_step: Optional[TestStepId] = None
+        with self._lock:
+            if not self._run_all_active:
+                return
+            if self._run_all_waiting_step != TestStepId.FEASIBILITY_PROBE:
+                return
+            if self._first_solution_seconds is not None:
+                chosen_step = TestStepId.WEIGHT_ADVISOR
+            else:
+                chosen_step = TestStepId.INFEASIBILITY_ANALYSIS
+            self._run_all_queue = [chosen_step]
+        if chosen_step == TestStepId.WEIGHT_ADVISOR:
+            self.log_message.emit(
+                "Run All dallanmasi: ilk cozum bulundu, Soft Weight Advisor adimina geciliyor."
+            )
+        elif chosen_step == TestStepId.INFEASIBILITY_ANALYSIS:
+            self.log_message.emit(
+                "Run All dallanmasi: cozum bulunamadi, Infeasibility Analysis adimina geciliyor."
+            )
+
     def _notify_pipeline_step_ready(self, step_id: TestStepId) -> None:
         with self._lock:
             if not self._run_all_active:
@@ -973,6 +1300,7 @@ class TestPipelineController(QObject):
                     depth_mode=str(depth_mode),
                     stop_event=self._stop_event,
                     progress_cb=self.log_message.emit,
+                    progress_event_cb=self.analysis_progress.emit,
                 )
             elif step_id == TestStepId.WEIGHT_ADVISOR:
                 result = run_weight_advisor(
@@ -1043,6 +1371,7 @@ class TestPipelineController(QObject):
             )
             self.step_result.emit(result)
             self._running_state_refresh_requested.emit()
+            self._plan_run_all_after_feasibility_probe()
             self._notify_pipeline_step_ready(TestStepId.FEASIBILITY_PROBE)
             return
 
@@ -1132,6 +1461,7 @@ class TestPipelineController(QObject):
                 )
             )
         if had_active_job and run_all_active and waiting_step == TestStepId.FEASIBILITY_PROBE:
+            self._plan_run_all_after_feasibility_probe()
             self._notify_pipeline_step_ready(TestStepId.FEASIBILITY_PROBE)
         self._running_state_refresh_requested.emit()
 
@@ -1305,6 +1635,7 @@ class TestPipelineController(QObject):
                         is_final=True,
                     )
                 )
+            self._plan_run_all_after_feasibility_probe()
             if not self._feasibility_probe_ready_for_pipeline:
                 self._feasibility_probe_ready_for_pipeline = True
                 self._notify_pipeline_step_ready(TestStepId.FEASIBILITY_PROBE)
@@ -1324,6 +1655,7 @@ class TestPipelineController(QObject):
                     is_final=True,
                 )
             )
+            self._plan_run_all_after_feasibility_probe()
             if not self._feasibility_probe_ready_for_pipeline:
                 self._feasibility_probe_ready_for_pipeline = True
                 self._notify_pipeline_step_ready(TestStepId.FEASIBILITY_PROBE)
