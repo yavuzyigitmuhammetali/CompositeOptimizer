@@ -1382,7 +1382,7 @@ class TestPipelineController(QObject):
         solve_cfg["mode"] = "live"
         solve_cfg["deterministic"] = False
         solve_cfg["num_search_workers"] = workers
-        solve_cfg.setdefault("top_n", 10)
+        solve_cfg.setdefault("top_n", 20)
         request["solve"] = solve_cfg
         artifacts_cfg = dict(request.get("artifacts") or {})
         artifacts_cfg["render"] = False

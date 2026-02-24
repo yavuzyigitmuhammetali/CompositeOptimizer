@@ -389,7 +389,7 @@ class _JobRunner:
         mode = str((solve_cfg.get("mode") or "")).strip().lower()
 
         try:
-            if mode in {"test", "live", "live_diversified"}:
+            if mode in {"test", "live", "live_diversified", "live_smart"}:
                 # OR-Tools CP-SAT enumerate_all_solutions requires num_search_workers=1.
                 if mode == "test" and isinstance(solve_cfg, dict):
                     requested_workers = solve_cfg.get("num_search_workers")
@@ -399,14 +399,14 @@ class _JobRunner:
                         solve_cfg["num_search_workers"] = 1
                 problem = _build_problem_for_streaming(self.request)
                 seed = int(problem.random_seed)
-                report_improvements_only = mode in {"live", "live_diversified"}
-                enable_objective = mode in {"live", "live_diversified"}
+                report_improvements_only = mode in {"live", "live_diversified", "live_smart"}
+                enable_objective = mode in {"live", "live_diversified", "live_smart"}
                 enumerate_all = mode == "test"
                 perf_start = time.perf_counter()
                 callback_holder: Dict[str, _StreamingCallback] = {}
                 bans = solve_cfg.get("bans") if isinstance(solve_cfg, dict) else None
                 bans_list = bans if isinstance(bans, list) else None
-                if mode != "live_diversified":
+                if mode not in {"live_diversified", "live_smart"}:
                     bans_list = None
 
                 def callback_factory(vars, data, objective_terms, stage_name, **kwargs):

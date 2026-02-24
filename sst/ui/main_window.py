@@ -91,6 +91,8 @@ from sst.run_modes import RunMode
 
 WORKFLOW_VARIANT_STAGED = "staged"
 WORKFLOW_VARIANT_CLASSIC = "classic"
+DEFAULT_GLOBAL_TOP_N = 20
+SOLVE_LAST_CONFIG_SETTINGS_KEY = "solve/last_config_json"
 
 
 class WorkflowStep(IntEnum):
@@ -191,6 +193,8 @@ class MainWindow(QMainWindow):
         self._current_theme = normalize_theme_id(str(theme_value or DEFAULT_THEME))
         rule_weight_max_value = self._settings.value("ui/rule_weight_max", DEFAULT_RULE_WEIGHT_MAX)
         self._rule_weight_max = normalize_rule_weight_max(rule_weight_max_value)
+        top_n_value = self._settings.value("solve/top_n", DEFAULT_GLOBAL_TOP_N)
+        self._global_top_n = self._normalize_top_n(top_n_value)
         self._workflow_stepper: Optional[WorkflowStepper] = None
         self._workflow_stack: Optional[QStackedWidget] = None
         self._test_lab_dialog: Optional[TestPipelineDialog] = None
@@ -498,6 +502,8 @@ class MainWindow(QMainWindow):
 
         # Solve Mode Panel
         self._solve_mode_panel = SolveModePanel()
+        self._solve_mode_panel.set_global_top_n(self._global_top_n)
+        self._restore_solve_config_from_settings()
         left_layout.addWidget(self._solve_mode_panel)
         self._basic_mode_panel.panels_changed.connect(self._on_basic_profile_controls_changed)
 
@@ -506,7 +512,7 @@ class MainWindow(QMainWindow):
         self._solve_mode_panel.stop_requested.connect(self._on_stop_clicked)
         self._solve_mode_panel.next_requested.connect(self._on_next_clicked)
         self._solve_mode_panel.autonext_set_requested.connect(self._on_autonext_set_requested)
-        self._solve_mode_panel.config_changed.connect(self._sync_header_solve_actions)
+        self._solve_mode_panel.config_changed.connect(self._on_solve_panel_config_changed)
         self._solve_mode_panel.set_action_controls_visible(False)
         self._rule_panel.test_lab_requested.connect(self._on_open_test_lab)
 
@@ -1470,6 +1476,10 @@ class MainWindow(QMainWindow):
         self._header_stop_button.setEnabled(self._solve_mode_panel._stop_button.isEnabled())
         self._header_next_button.setEnabled(self._solve_mode_panel._next_button.isEnabled())
 
+    def _on_solve_panel_config_changed(self) -> None:
+        self._sync_header_solve_actions()
+        self._persist_solve_config_to_settings()
+
     def _theme_label(self, theme_id: str) -> str:
         if theme_id == THEME_LIGHT:
             return self.tr("Light")
@@ -1521,6 +1531,14 @@ class MainWindow(QMainWindow):
             options.append((str(option.code), self._language_label(str(option.code))))
         return options
 
+    @staticmethod
+    def _normalize_top_n(value: Any) -> int:
+        try:
+            candidate = int(value)
+        except Exception:
+            candidate = int(DEFAULT_GLOBAL_TOP_N)
+        return max(1, min(100, int(candidate)))
+
     def _create_settings_dialog(self) -> SettingsDialog:
         current_language = (
             self._translation_manager.current_language()
@@ -1540,6 +1558,7 @@ class MainWindow(QMainWindow):
             developer_mode=self._dev_mode_enabled,
             console_visible=bool(self._log_dock.isVisible()),
             rule_weight_max=int(self._rule_weight_max),
+            top_n=int(self._global_top_n),
             parent=self,
         )
 
@@ -1547,8 +1566,16 @@ class MainWindow(QMainWindow):
         self._developer_mode_action.setChecked(bool(values.developer_mode))
         self._console_visible_action.setChecked(bool(values.console_visible))
         self._set_rule_weight_max(int(values.rule_weight_max), persist=True)
+        self._set_global_top_n(int(values.top_n), persist=True)
         self._apply_theme(str(values.theme_id), persist=True)
         self._apply_language_selection(str(values.language_code), persist=True)
+
+    def _set_global_top_n(self, value: int, *, persist: bool) -> None:
+        normalized = self._normalize_top_n(value)
+        self._global_top_n = normalized
+        self._solve_mode_panel.set_global_top_n(normalized, emit_changed=True)
+        if persist:
+            self._settings.setValue("solve/top_n", int(normalized))
 
     def _on_open_settings_action_triggered(self) -> None:
         dialog = self._create_settings_dialog()
@@ -1795,7 +1822,7 @@ class MainWindow(QMainWindow):
             note = payload.get("note")
             if isinstance(note, str) and note:
                 self._log(note)
-            if self._controller_run_mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
+            if self._controller_run_mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED, RunMode.LIVE_SMART):
                 try:
                     if not was_pending_restart:
                         self._results_panel.reset_session()
@@ -1817,7 +1844,7 @@ class MainWindow(QMainWindow):
                 except Exception:
                     pass
 
-            if self._controller_run_mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
+            if self._controller_run_mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED, RunMode.LIVE_SMART):
                 self._set_phase_value("FINDING_FIRST")
                 self._live_tick_timer.start()
                 self._set_status_value("LIVE")
@@ -1843,6 +1870,8 @@ class MainWindow(QMainWindow):
             msg = "LIVE (Idle)" if not status else f"LIVE (Idle: {status})"
             self._set_status_value(msg)
             self._statusbar.showMessage(self.tr("Live: idle (waiting for Next/Stop)"))
+            if self._is_infeasible_status(status):
+                self._on_infeasible_solve_detected()
             return
 
         if event_type in {"TEST_SOLUTION_FOUND", "LIVE_SOLUTION_FOUND"}:
@@ -1882,7 +1911,7 @@ class MainWindow(QMainWindow):
                     self._set_best_score_value(self._controller_best_penalty)
             if leaderboard is not None:
                 try:
-                    if self._controller_run_mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
+                    if self._controller_run_mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED, RunMode.LIVE_SMART):
                         self._results_panel.update_live_leaderboard(
                             run_id=int(payload.get("run_id") or 0),
                             entries=leaderboard,
@@ -1916,10 +1945,13 @@ class MainWindow(QMainWindow):
             if event_type == "LIVE_RUN_STOPPED" and self._controller_pending_restart:
                 # This stop is part of an immediate Next->restart sequence; avoid UI flicker.
                 return
+            status = payload.get("status")
             self._controller_pending_restart = False
             self._live_tick_timer.stop()
             self._set_idle_state()
             self._controller_mode_active = False
+            if self._is_infeasible_status(status):
+                self._on_infeasible_solve_detected()
             return
 
     def _build_request_payload(self, *, include_artifacts: bool) -> Dict[str, Any]:
@@ -2031,7 +2063,7 @@ class MainWindow(QMainWindow):
             self._controller_best_penalty = None
             self._run_controller.start_test(
                 base_request=request,
-                top_n=int(solve_cfg.get("top_n", 10)),
+                top_n=int(solve_cfg.get("top_n", self._global_top_n)),
                 seed=int(solve_cfg.get("random_seed", 1)),
             )
         elif mode == "live":
@@ -2044,7 +2076,7 @@ class MainWindow(QMainWindow):
             self._controller_best_penalty = None
             self._run_controller.start_live(
                 base_request=request,
-                top_n=int(solve_cfg.get("top_n", 10)),
+                top_n=int(solve_cfg.get("top_n", self._global_top_n)),
                 seed=int(solve_cfg.get("random_seed", 1)),
                 auto_next_time_sec=int(solve_cfg.get("auto_next_time_sec", 0)),
                 auto_next_penalty_threshold=int(solve_cfg.get("auto_next_penalty_threshold", 0)),
@@ -2059,7 +2091,7 @@ class MainWindow(QMainWindow):
             self._controller_best_penalty = None
             self._run_controller.start_live_diversified(
                 base_request=request,
-                top_n=int(solve_cfg.get("top_n", 10)),
+                top_n=int(solve_cfg.get("top_n", self._global_top_n)),
                 seed=int(solve_cfg.get("random_seed", 1)),
                 auto_next_time_base_sec=int(solve_cfg.get("auto_next_time_base_sec", solve_cfg.get("auto_next_time_sec", 0))),
                 auto_next_time_step_sec=int(solve_cfg.get("auto_next_time_step_sec", 0)),
@@ -2067,6 +2099,21 @@ class MainWindow(QMainWindow):
                 auto_next_penalty_base=int(solve_cfg.get("auto_next_penalty_base", solve_cfg.get("auto_next_penalty_threshold", 0))),
                 auto_next_penalty_step=int(solve_cfg.get("auto_next_penalty_step", 0)),
                 auto_next_penalty_max=int(solve_cfg.get("auto_next_penalty_max", 0)),
+            )
+        elif mode == "live_smart":
+            self._controller_mode_active = True
+            self._controller_pending_restart = False
+            self._controller_run_mode = RunMode.LIVE_SMART
+            self._controller_run_start_ms = None
+            self._controller_first_solution_ms = None
+            self._controller_seen_signatures = set()
+            self._controller_best_penalty = None
+            self._run_controller.start_live_smart(
+                base_request=request,
+                top_n=int(solve_cfg.get("top_n", self._global_top_n)),
+                seed=int(solve_cfg.get("random_seed", 1)),
+                auto_next_time_sec=int(solve_cfg.get("auto_next_time_sec", 20)),
+                auto_next_time_max_sec=int(solve_cfg.get("auto_next_time_max_sec", 100)),
             )
         else:
             self._controller_run_mode = None
@@ -2330,6 +2377,8 @@ class MainWindow(QMainWindow):
 
         # Load final results from artifacts
         self._load_artifacts()
+        if self._is_infeasible_status(status):
+            self._on_infeasible_solve_detected()
 
     @Slot(str)
     def _on_worker_error(self, error_message: str) -> None:
@@ -2417,7 +2466,7 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def _on_next_clicked(self) -> None:
-        if not self._controller_mode_active or self._run_controller.current_mode() not in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
+        if not self._controller_mode_active or self._run_controller.current_mode() not in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED, RunMode.LIVE_SMART):
             return
         if not self._run_controller.is_running():
             return
@@ -2426,7 +2475,7 @@ class MainWindow(QMainWindow):
 
     @Slot(int, int)
     def _on_autonext_set_requested(self, auto_next_time_sec: int, auto_next_penalty_threshold: int) -> None:
-        if not self._controller_mode_active or self._run_controller.current_mode() not in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
+        if not self._controller_mode_active or self._run_controller.current_mode() not in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED, RunMode.LIVE_SMART):
             return
         if not self._run_controller.is_running():
             return
@@ -2454,6 +2503,12 @@ class MainWindow(QMainWindow):
                 )
             except Exception:
                 pass
+        elif self._run_controller.current_mode() == RunMode.LIVE_SMART:
+            cfg = self._solve_mode_panel.get_live_smart_autonext_config()
+            self._run_controller.update_live_smart_autonext(
+                auto_next_time_sec=int(cfg.get("auto_next_time_sec", auto_next_time_sec)),
+                auto_next_time_max_sec=int(cfg.get("auto_next_time_max_sec", 100)),
+            )
         else:
             self._run_controller.update_live_autonext(
                 auto_next_time_sec=int(auto_next_time_sec),
@@ -2543,6 +2598,71 @@ class MainWindow(QMainWindow):
             ),
         )
 
+    @staticmethod
+    def _is_infeasible_status(status: Any) -> bool:
+        return str(status or "").strip().upper() == "INFEASIBLE"
+
+    def _request_stop_for_infeasible_if_needed(self) -> None:
+        if self._controller_mode_active:
+            self._controller_pending_restart = False
+            try:
+                if self._run_controller.is_running():
+                    self._run_controller.stop()
+            except Exception:
+                pass
+            return
+        if (
+            self._worker_process is not None
+            and self._worker_process.state() == QProcess.ProcessState.Running
+            and self._current_job_id is not None
+        ):
+            self._request_stop(job_id=self._current_job_id)
+
+    def _on_infeasible_solve_detected(self) -> None:
+        self._request_stop_for_infeasible_if_needed()
+        self._go_to_step(int(WorkflowStep.RULES), source="infeasible")
+        QMessageBox.warning(
+            self,
+            self.tr("Infeasible Result"),
+            self.tr(
+                "Imkansizlik durumu var, lutfen kurallari gevsetmeyi ya da kapatmayi deneyin.\n\n"
+                "Ayrica Test Lab ile otomatik tavsiye de alabilirsiniz."
+            ),
+        )
+
+    def _persist_solve_config_to_settings(self) -> None:
+        try:
+            solve_cfg = self._solve_mode_panel.get_solve_config()
+            normalized_cfg = self._clone_json_payload(solve_cfg)
+            if not normalized_cfg:
+                return
+            encoded = json.dumps(normalized_cfg, ensure_ascii=False)
+            self._settings.setValue(SOLVE_LAST_CONFIG_SETTINGS_KEY, encoded)
+        except Exception:
+            return
+
+    def _restore_solve_config_from_settings(self) -> None:
+        raw_value = self._settings.value(SOLVE_LAST_CONFIG_SETTINGS_KEY, "")
+        config: Dict[str, Any] = {}
+
+        if isinstance(raw_value, dict):
+            config = self._clone_json_payload(raw_value)
+        elif isinstance(raw_value, str):
+            raw_text = raw_value.strip()
+            if raw_text:
+                try:
+                    parsed = json.loads(raw_text)
+                    if isinstance(parsed, dict):
+                        config = parsed
+                except Exception:
+                    config = {}
+        if not config:
+            return
+        try:
+            self._solve_mode_panel.set_solve_config(config, emit_changed=False)
+        except Exception:
+            return
+
     def closeEvent(self, event) -> None:
         """Handle window close."""
         if self._worker_process is not None and self._worker_process.state() == QProcess.ProcessState.Running:
@@ -2560,5 +2680,6 @@ class MainWindow(QMainWindow):
             self._force_stop_target = (self._current_job_id or "", int(self._worker_process.processId()))
             self._on_force_stop_timeout()
 
+        self._persist_solve_config_to_settings()
         self._dispose_test_lab_dialog()
         event.accept()

@@ -7,6 +7,7 @@ class RunMode(str, Enum):
     TEST = "TEST"
     LIVE = "LIVE"
     LIVE_DIVERSIFIED = "LIVE_DIVERSIFIED"
+    LIVE_SMART = "LIVE_SMART"
 
 
 class LivePhase(str, Enum):

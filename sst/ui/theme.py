@@ -376,6 +376,23 @@ QPushButton:hover {{
     border-color: {c.text_muted};
 }}
 
+QPushButton[helpBubble="true"] {{
+    min-width: 20px;
+    max-width: 20px;
+    min-height: 20px;
+    max-height: 20px;
+    padding: 0px;
+    border-radius: 10px;
+    font-weight: 700;
+    background-color: transparent;
+}}
+
+QPushButton[helpBubble="true"]:hover {{
+    background-color: {c.info};
+    border-color: {c.info};
+    color: #ffffff;
+}}
+
 QPushButton:disabled {{
     color: {c.disabled};
     border-color: {c.border};

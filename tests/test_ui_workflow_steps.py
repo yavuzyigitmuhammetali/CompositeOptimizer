@@ -162,7 +162,6 @@ def test_running_solve_locks_steps_1_2_3_and_unlocks_when_done(qapp, monkeypatch
     assert not window._rule_panel.isEnabled()
     assert not window._solve_mode_panel._mode_group_box.isEnabled()
     assert not window._solve_mode_panel._engine_group.isEnabled()
-    assert not window._solve_mode_panel._test_topn.isEnabled()
     assert window._solve_mode_panel._stop_button.isEnabled()
 
     # Navigation remains free, but editing stays disabled.
@@ -182,7 +181,102 @@ def test_running_solve_locks_steps_1_2_3_and_unlocks_when_done(qapp, monkeypatch
     assert window._rule_panel.isEnabled()
     assert window._solve_mode_panel._mode_group_box.isEnabled()
     assert window._solve_mode_panel._engine_group.isEnabled()
-    assert window._solve_mode_panel._test_topn.isEnabled()
+
+    window.close()
+
+
+@pytest.mark.smoke
+def test_infeasible_result_redirects_to_rules_and_shows_warning(qapp, monkeypatch):
+    from PySide6.QtTest import QTest
+
+    worker = _FakeWorkerClient()
+    from sst.ui.main_window import MainWindow, WorkflowStep
+
+    warnings = []
+
+    def _warning(_parent, title, text, *args, **kwargs):
+        warnings.append((str(title), str(text)))
+        return 0
+
+    monkeypatch.setattr("sst.ui.main_window.QMessageBox.warning", _warning)
+
+    window = MainWindow(worker_client=worker)
+    _patch_window_for_smoke(
+        window,
+        solve_cfg={"mode": "test", "top_n": 3, "random_seed": 13},
+        monkeypatch=monkeypatch,
+    )
+    window.show()
+    QTest.qWait(20)
+
+    assert window._workflow_stepper is not None
+    window._workflow_stepper._buttons[int(WorkflowStep.SOLVE)].click()
+    QTest.qWait(10)
+    window._solve_mode_panel._start_button.click()
+    QTest.qWait(10)
+
+    assert worker.last_job_id is not None
+    window._run_controller.on_worker_message(
+        {"type": "DONE", "job_id": worker.last_job_id, "payload": {"status": "INFEASIBLE"}}
+    )
+    QTest.qWait(10)
+
+    assert window._current_step == int(WorkflowStep.RULES)
+    assert warnings
+    assert "Imkansizlik durumu var" in warnings[-1][1]
+    assert "Test Lab" in warnings[-1][1]
+
+    window.close()
+
+
+@pytest.mark.smoke
+def test_live_idle_infeasible_stops_solve_and_redirects_to_rules(qapp, monkeypatch):
+    from PySide6.QtTest import QTest
+
+    worker = _FakeWorkerClient()
+    from sst.ui.main_window import MainWindow, WorkflowStep
+
+    warnings = []
+
+    def _warning(_parent, title, text, *args, **kwargs):
+        warnings.append((str(title), str(text)))
+        return 0
+
+    monkeypatch.setattr("sst.ui.main_window.QMessageBox.warning", _warning)
+
+    window = MainWindow(worker_client=worker)
+    _patch_window_for_smoke(
+        window,
+        solve_cfg={
+            "mode": "live",
+            "top_n": 3,
+            "random_seed": 14,
+            "auto_next_time_sec": 0,
+            "auto_next_penalty_threshold": 0,
+        },
+        monkeypatch=monkeypatch,
+    )
+    window.show()
+    QTest.qWait(20)
+
+    assert window._workflow_stepper is not None
+    window._workflow_stepper._buttons[int(WorkflowStep.SOLVE)].click()
+    QTest.qWait(10)
+    window._solve_mode_panel._start_button.click()
+    QTest.qWait(10)
+
+    assert worker.last_job_id is not None
+    assert window._solve_mode_panel._is_running
+    window._run_controller.on_worker_message(
+        {"type": "IDLE", "job_id": worker.last_job_id, "payload": {"status": "INFEASIBLE"}}
+    )
+    QTest.qWait(10)
+
+    assert not window._solve_mode_panel._is_running
+    assert window._controller_mode_active is False
+    assert window._current_step == int(WorkflowStep.RULES)
+    assert warnings
+    assert "Imkansizlik durumu var" in warnings[-1][1]
 
     window.close()
 
