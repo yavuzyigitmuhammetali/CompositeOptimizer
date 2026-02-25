@@ -284,6 +284,66 @@ def test_rule_panel_cards_drive_detail_editor_and_selection(qapp):
 
 
 @pytest.mark.smoke
+def test_rule_panel_detail_help_button_has_hover_and_full_props_dialog(qapp, monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from sst.ui.panels.rule_panel import RuleSetPanel
+
+    opened = []
+
+    def _fake_exec(dialog):
+        content = getattr(dialog, "_content", None)
+        opened.append(
+            {
+                "title": str(dialog.windowTitle()),
+                "detail_lines": tuple(getattr(content, "detail_lines", ())),
+            }
+        )
+        return 0
+
+    monkeypatch.setattr("sst.ui.widgets.help_hint.ContextHelpDialog.exec", _fake_exec, raising=True)
+
+    panel = RuleSetPanel()
+    panel.show()
+    QTest.qWait(20)
+
+    assert panel._rule_detail_help_button is not None
+    help_button = panel._rule_detail_help_button
+    assert help_button.text() == "?"
+    assert help_button.isVisible()
+    assert "detay" in help_button.toolTip().lower()
+
+    # Drop-Off card is selected by default; help should include strategy props.
+    help_button.click()
+    assert opened
+    assert "Drop-Off Strategy" in opened[-1]["title"]
+    assert any("strategy_id" in line for line in opened[-1]["detail_lines"])
+    assert any("valley_count_weight" in line for line in opened[-1]["detail_lines"])
+
+    # Switch to a regular rule and confirm per-rule param props are shown.
+    card = panel._rule_cards["GeneralDisorientation"]
+    QTest.mouseClick(card, Qt.MouseButton.LeftButton)
+    QTest.qWait(10)
+    assert "Limit angle change" in help_button.toolTip()
+
+    help_button.click()
+    assert "GeneralDisorientation" in opened[-1]["title"]
+    assert any("max_delta_deg" in line for line in opened[-1]["detail_lines"])
+    assert any("allow_pm45_adjacency" in line for line in opened[-1]["detail_lines"])
+    assert any("Current Config" in line for line in opened[-1]["detail_lines"])
+
+    # Every rule card should provide a short hover hint when selected.
+    for rule_key, rule_card in panel._rule_cards.items():
+        QTest.mouseClick(rule_card, Qt.MouseButton.LeftButton)
+        QTest.qWait(5)
+        assert panel._selected_rule_name == rule_key
+        assert help_button.toolTip().strip()
+
+    panel.close()
+
+
+@pytest.mark.smoke
 def test_configure_panels_dialog_collapses_warning_details_by_default(qapp):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest

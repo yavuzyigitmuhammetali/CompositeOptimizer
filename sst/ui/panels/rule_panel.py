@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from sst.ui.adaptive import ViewportClass
+from sst.ui.widgets import ContextHelpButton, ContextHelpContent
 
 DEFAULT_RULE_WEIGHT_MAX = 1_000
 ABSOLUTE_RULE_WEIGHT_MAX = 99_999
@@ -503,6 +504,9 @@ RULE_DEFINITIONS = [
         ],
     },
 ]
+RULE_DEFINITION_BY_NAME: Dict[str, Dict[str, Any]] = {
+    str(rule_def.get("name", "")): rule_def for rule_def in RULE_DEFINITIONS
+}
 
 # Preset configurations
 PRESETS = {
@@ -1255,6 +1259,7 @@ class RuleSetPanel(QGroupBox):
         self._rules_layout: Optional[FlowLayout] = None
         self._rule_detail_group: Optional[QGroupBox] = None
         self._rule_detail_title: Optional[QLabel] = None
+        self._rule_detail_help_button: Optional[ContextHelpButton] = None
         self._rule_detail_stack: Optional[QStackedWidget] = None
         self._test_lab_button: Optional[QPushButton] = None
         self._setup_ui()
@@ -1399,9 +1404,19 @@ class RuleSetPanel(QGroupBox):
         detail_layout = QVBoxLayout(self._rule_detail_group)
         detail_layout.setContentsMargins(8, 6, 8, 6)
         detail_layout.setSpacing(6)
+        detail_header_widget = QWidget()
+        detail_header_layout = QHBoxLayout(detail_header_widget)
+        detail_header_layout.setContentsMargins(0, 0, 0, 0)
+        detail_header_layout.setSpacing(6)
         self._rule_detail_title = QLabel("")
         self._rule_detail_title.setProperty("variant", "value")
-        detail_layout.addWidget(self._rule_detail_title)
+        detail_header_layout.addWidget(self._rule_detail_title, 1)
+        self._rule_detail_help_button = ContextHelpButton()
+        self._rule_detail_help_button.setVisible(False)
+        detail_header_layout.addWidget(
+            self._rule_detail_help_button, 0, Qt.AlignmentFlag.AlignRight
+        )
+        detail_layout.addWidget(detail_header_widget)
         self._rule_detail_stack = QStackedWidget()
         detail_layout.addWidget(self._rule_detail_stack, 1)
 
@@ -1513,10 +1528,12 @@ class RuleSetPanel(QGroupBox):
             weight = int(drop_cfg.get("weight", 10) or 0)
             detail = f"{self.tr('Strategy')}: {strategy}  •  {self.tr('Weight')}: {weight}"
             self._rule_detail_title.setText(f"{self.tr('Drop-Off Strategy')}  •  {state}  •  {detail}")
+            self._update_rule_detail_help(rule_name)
             return
         widget = self._rule_widgets.get(rule_name)
         if widget is None:
             self._rule_detail_title.setText("")
+            self._update_rule_detail_help(None)
             return
         config = widget.get_config()
         mode = str(config.get("mode", "HARD"))
@@ -1528,6 +1545,218 @@ class RuleSetPanel(QGroupBox):
         if str(mode).upper() == "SOFT":
             detail = f"{detail}  •  {self.tr('Weight')}: {int(config.get('weight', 1) or 1)}"
         self._rule_detail_title.setText(f"{rule_name}  •  {state}  •  {detail}")
+        self._update_rule_detail_help(rule_name)
+
+    @staticmethod
+    def _format_help_value(value: Any) -> str:
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        if value is None:
+            return "None"
+        if isinstance(value, dict):
+            if not value:
+                return "{}"
+            return "{" + ", ".join(
+                f"{str(k)}={RuleSetPanel._format_help_value(v)}" for k, v in value.items()
+            ) + "}"
+        if isinstance(value, (list, tuple)):
+            if not value:
+                return "[]"
+            return "[" + ", ".join(RuleSetPanel._format_help_value(v) for v in value) + "]"
+        return str(value)
+
+    def _rule_props_line(self, rule_def: Dict[str, Any]) -> str:
+        keys = (
+            "name",
+            "description",
+            "supports_hard",
+            "supports_soft",
+            "default_mode",
+            "default_weight",
+            "default_enabled",
+            "min_weight",
+        )
+        parts: List[str] = []
+        for key in keys:
+            if key in rule_def:
+                parts.append(f"{key}={self._format_help_value(rule_def.get(key))}")
+        return "; ".join(parts)
+
+    def _param_props_line(self, param: Dict[str, Any]) -> str:
+        keys = (
+            "name",
+            "label",
+            "type",
+            "default",
+            "min",
+            "max",
+            "layout",
+            "checkbox_label",
+            "show_on_soft_only",
+            "require_one",
+            "tooltip",
+        )
+        parts: List[str] = []
+        for key in keys:
+            if key in param:
+                parts.append(f"{key}={self._format_help_value(param.get(key))}")
+        if "options" in param:
+            options = param.get("options")
+            if isinstance(options, list):
+                option_parts: List[str] = []
+                for option in options:
+                    if isinstance(option, dict):
+                        option_parts.append(
+                            f"{self._format_help_value(option.get('label'))}:{self._format_help_value(option.get('value'))}"
+                        )
+                    else:
+                        option_parts.append(self._format_help_value(option))
+                parts.append(f"options=[{', '.join(option_parts)}]")
+        return "; ".join(parts)
+
+    def _build_rule_help_content(self, rule_name: str) -> Optional[ContextHelpContent]:
+        name = str(rule_name or "")
+        if not name:
+            return None
+        if name == DROP_OFF_CARD_KEY:
+            return self._build_drop_off_help_content()
+        rule_def = RULE_DEFINITION_BY_NAME.get(name)
+        if not isinstance(rule_def, dict):
+            return None
+
+        description = str(rule_def.get("description", "")).strip()
+        short_hint = self.tr("{desc} (Tikla: tum detaylar)").format(
+            desc=(description or self.tr("Kural detaylarini ac"))
+        )
+        title = self.tr("{name} - Rule Details").format(name=name)
+        intro = self.tr(
+            "Bu pencerede secili kuralin ne yaptigi, tum prop tanimlari ve mevcut ayari listelenir."
+        )
+
+        detail_lines: List[str] = [
+            self.tr("Rule Props:"),
+            self._rule_props_line(rule_def),
+        ]
+        params = rule_def.get("params")
+        if isinstance(params, list) and params:
+            detail_lines.append(self.tr("Param Props:"))
+            for idx, param in enumerate(params, start=1):
+                if isinstance(param, dict):
+                    detail_lines.append(f"{idx}) {self._param_props_line(param)}")
+        else:
+            detail_lines.append(self.tr("Param Props: Yok"))
+
+        current_cfg: Dict[str, Any] = {}
+        widget = self._rule_widgets.get(name)
+        if widget is not None:
+            current_cfg = widget.get_config()
+        if current_cfg:
+            detail_lines.append(self.tr("Current Config:"))
+            detail_lines.append(
+                "enabled={enabled}; mode={mode}; weight={weight}".format(
+                    enabled=self._format_help_value(current_cfg.get("enabled")),
+                    mode=self._format_help_value(current_cfg.get("mode")),
+                    weight=self._format_help_value(current_cfg.get("weight")),
+                )
+            )
+            detail_lines.append(
+                "params={params}".format(
+                    params=self._format_help_value(current_cfg.get("params", {}))
+                )
+            )
+
+        visual_lines = (
+            self.tr("Kisa ozet: {desc}").format(desc=(description or name)),
+            self.tr("Kurali ac/kapat, mode/weight sec, sonra paramleri ayarla."),
+        )
+        note = self.tr(
+            "Hover kisa ozet verir; tiklama tam aciklamayi (tum proplar) gosterir."
+        )
+        return ContextHelpContent(
+            short_hint=short_hint,
+            title=title,
+            intro_text=intro,
+            detail_lines=tuple(detail_lines),
+            visual_title=self.tr("Hizli Ozet"),
+            visual_lines=visual_lines,
+            closing_note=note,
+        )
+
+    def _build_drop_off_help_content(self) -> ContextHelpContent:
+        cfg = self.get_drop_off_config()
+        description = str(DROP_OFF_CARD_DEFINITION.get("description", "")).strip()
+        short_hint = self.tr("{desc} (Tikla: tum detaylar)").format(
+            desc=(description or self.tr("Drop-Off Strategy detaylarini ac"))
+        )
+        title = self.tr("Drop-Off Strategy - Rule Details")
+        intro = self.tr(
+            "Bu pencerede Drop-Off Strategy kurali icin tum rule/strategy/param proplari yer alir."
+        )
+
+        detail_lines: List[str] = [
+            self.tr("Rule Props:"),
+            self._rule_props_line(DROP_OFF_CARD_DEFINITION),
+            self.tr("Strategy Props:"),
+            self.tr("strategy_id secenekleri: FAST, SAWTOOTH, SAWTOOTH_ANGLE"),
+        ]
+        strategy_labels = self._drop_strategy_labels()
+        for strategy_id in ("FAST", "SAWTOOTH", "SAWTOOTH_ANGLE"):
+            label_text, tooltip_text = strategy_labels.get(strategy_id, ("", ""))
+            detail_lines.append(
+                f"{strategy_id}: label={self._format_help_value(label_text)}; "
+                f"tooltip={self._format_help_value(tooltip_text)}"
+            )
+        detail_lines.append(
+            self.tr(
+                "params schema: valley_count_weight[int 0..100], "
+                "valley_depth_weight[int 0..100], "
+                "angle_valley_count_weight[int 0..100], "
+                "angle_valley_depth_weight[int 0..100]"
+            )
+        )
+        detail_lines.append(self.tr("Current Config:"))
+        detail_lines.append(
+            "enabled={enabled}; strategy_id={strategy}; weight={weight}".format(
+                enabled=self._format_help_value(cfg.get("enabled")),
+                strategy=self._format_help_value(cfg.get("strategy_id")),
+                weight=self._format_help_value(cfg.get("weight")),
+            )
+        )
+        detail_lines.append(
+            "params={params}".format(
+                params=self._format_help_value(cfg.get("params", {}))
+            )
+        )
+
+        visual_lines = (
+            self.tr("FAST hafif ve hizli, SAWTOOTH daha agresif, SAWTOOTH_ANGLE en detayli."),
+            self.tr("Weight genel etkiyi, params ise stratejinin alt davranisini ayarlar."),
+        )
+        note = self.tr(
+            "Hover kisa aciklama verir; tiklama tum strategy ve param proplarini aciklar."
+        )
+        return ContextHelpContent(
+            short_hint=short_hint,
+            title=title,
+            intro_text=intro,
+            detail_lines=tuple(detail_lines),
+            visual_title=self.tr("Hizli Ozet"),
+            visual_lines=visual_lines,
+            closing_note=note,
+        )
+
+    def _update_rule_detail_help(self, rule_name: Optional[str]) -> None:
+        if self._rule_detail_help_button is None:
+            return
+        if not rule_name:
+            self._rule_detail_help_button.setVisible(False)
+            return
+        content = self._build_rule_help_content(str(rule_name))
+        if content is None:
+            self._rule_detail_help_button.setVisible(False)
+            return
+        self._rule_detail_help_button.set_content(content)
+        self._rule_detail_help_button.setVisible(True)
 
     def _on_rule_card_selected(self, rule_name: str) -> None:
         if str(rule_name) not in self._rule_cards:
