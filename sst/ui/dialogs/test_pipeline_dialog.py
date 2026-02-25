@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
 )
 
+from sst.ui.panels.rule_panel import ABSOLUTE_RULE_WEIGHT_MAX
 from sst.ui.test_pipeline.controller import TestPipelineController
 from sst.ui.test_pipeline.types import StepResult, StepStatus, TestStepId
 
@@ -42,6 +43,7 @@ class TestPipelineDialog(QDialog):
         *,
         request_builder: Optional[Callable[[], Dict[str, Any]]] = None,
         apply_recommendations_handler: Optional[Callable[[List[Dict[str, Any]]], bool]] = None,
+        rule_weight_max: int = ABSOLUTE_RULE_WEIGHT_MAX,
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
@@ -49,6 +51,7 @@ class TestPipelineDialog(QDialog):
         self._apply_recommendations_handler = apply_recommendations_handler
         self._manual_request: Dict[str, Any] = {}
         self._controller = TestPipelineController(self)
+        self._controller.set_rule_weight_max(int(rule_weight_max))
         self._running = False
         self._last_recommendations: List[Dict[str, Any]] = []
         self._step_last_status: Dict[TestStepId, StepStatus] = {}
@@ -294,6 +297,9 @@ class TestPipelineDialog(QDialog):
     def set_request(self, request: Dict[str, Any]) -> None:
         self._manual_request = self._clone_payload(request)
         self._controller.set_request(self._manual_request)
+
+    def set_rule_weight_max(self, maximum: int) -> None:
+        self._controller.set_rule_weight_max(int(maximum))
 
     def shutdown(self) -> None:
         self._controller.shutdown()

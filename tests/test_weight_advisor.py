@@ -31,7 +31,31 @@ def test_weight_advisor_inverse_ratio_set_matches_example():
     assert suggested["RuleC"] == 1
 
 
-def test_weight_advisor_skips_balanced_distribution():
+def test_weight_advisor_inverse_ratio_set_matches_coprime_example():
+    active_soft_rules = [
+        {"name": "RuleA", "weight": 100},
+        {"name": "RuleB", "weight": 100},
+        {"name": "RuleC", "weight": 100},
+    ]
+    rule_report = {
+        "RuleA": {"penalty": 3},
+        "RuleB": {"penalty": 5},
+        "RuleC": {"penalty": 7},
+    }
+
+    recommendations = compute_weight_recommendations(
+        rule_report=rule_report,
+        active_soft_rules=active_soft_rules,
+        max_weight=1000,
+    )
+
+    suggested = {item.rule_name: int(item.suggested_weight) for item in recommendations}
+    assert suggested["RuleA"] == 35
+    assert suggested["RuleB"] == 21
+    assert suggested["RuleC"] == 15
+
+
+def test_weight_advisor_uses_lcm_inverse_ratio_for_close_penalties():
     active_soft_rules = [
         {"name": "RuleA", "weight": 100},
         {"name": "RuleB", "weight": 100},
@@ -50,7 +74,55 @@ def test_weight_advisor_skips_balanced_distribution():
     )
 
     suggested = {item.rule_name: int(item.suggested_weight) for item in recommendations}
-    assert suggested == {"RuleA": 1, "RuleB": 1, "RuleC": 1}
+    assert suggested == {"RuleA": 399, "RuleB": 420, "RuleC": 380}
+
+
+def test_weight_advisor_scales_when_lcm_inverse_ratio_exceeds_weight_max():
+    active_soft_rules = [
+        {"name": "RuleA", "weight": 100},
+        {"name": "RuleB", "weight": 100},
+        {"name": "RuleC", "weight": 100},
+    ]
+    rule_report = {
+        "RuleA": {"penalty": 3},
+        "RuleB": {"penalty": 5},
+        "RuleC": {"penalty": 7},
+    }
+
+    recommendations = compute_weight_recommendations(
+        rule_report=rule_report,
+        active_soft_rules=active_soft_rules,
+        max_weight=20,
+    )
+
+    suggested = {item.rule_name: int(item.suggested_weight) for item in recommendations}
+    assert suggested["RuleA"] == 20
+    assert suggested["RuleB"] == 12
+    assert suggested["RuleC"] == 9
+
+
+def test_weight_advisor_reduces_by_gcd_after_integer_rounding():
+    active_soft_rules = [
+        {"name": "RuleA", "weight": 100},
+        {"name": "RuleB", "weight": 100},
+        {"name": "RuleC", "weight": 100},
+    ]
+    rule_report = {
+        "RuleA": {"penalty": 1},
+        "RuleB": {"penalty": 250},
+        "RuleC": {"penalty": 250},
+    }
+
+    recommendations = compute_weight_recommendations(
+        rule_report=rule_report,
+        active_soft_rules=active_soft_rules,
+        max_weight=1000,
+    )
+
+    suggested = {item.rule_name: int(item.suggested_weight) for item in recommendations}
+    assert suggested["RuleA"] == 250
+    assert suggested["RuleB"] == 1
+    assert suggested["RuleC"] == 1
 
 
 def test_weight_advisor_can_raise_underrepresented_rule():
@@ -101,7 +173,7 @@ def test_weight_advisor_detects_ratio_outlier_below_share_threshold():
     )
 
     suggested = {item.rule_name: int(item.suggested_weight) for item in recommendations}
-    assert suggested["Rule1"] == 1
+    assert suggested["Rule1"] == min(suggested.values())
     assert max(suggested.values()) > 1
 
 

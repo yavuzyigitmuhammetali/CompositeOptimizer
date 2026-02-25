@@ -7,12 +7,11 @@ import os
 import threading
 import uuid
 from copy import deepcopy
-from functools import reduce
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from PySide6.QtCore import QObject, QProcess, Signal
 
-from sst.ui.panels.rule_panel import ABSOLUTE_RULE_WEIGHT_MAX
+from sst.ui.panels.rule_panel import ABSOLUTE_RULE_WEIGHT_MAX, normalize_rule_weight_max
 from sst.ui.test_pipeline.types import (
     StepResult,
     StepStatus,
@@ -747,6 +746,7 @@ def compute_weight_recommendations(
         return []
 
     report_exact, report_normalized = _rule_report_lookup(rule_report)
+    effective_max_weight = int(normalize_rule_weight_max(max_weight))
     ordered_names: List[str] = []
     soft_penalties: Dict[str, int] = {}
     soft_weights: Dict[str, int] = {}
@@ -760,7 +760,7 @@ def compute_weight_recommendations(
             current_weight = int(rule.get("weight", 1) or 1)
         except Exception:
             current_weight = 1
-        soft_weights[name] = max(1, min(int(max_weight), current_weight))
+        soft_weights[name] = max(1, min(int(effective_max_weight), current_weight))
         entry, _matched_key = _resolve_rule_report_entry(
             rule_report,
             name,
@@ -786,37 +786,77 @@ def compute_weight_recommendations(
     positive_penalties = [value for value in soft_penalties.values() if int(value) > 0]
     suggested_by_name: Dict[str, int] = {}
     max_penalty = int(max(positive_penalties)) if positive_penalties else 0
+    used_compression = False
 
     if not positive_penalties:
         for name in ordered_names:
             suggested_by_name[name] = 1
     else:
         min_positive = int(min(positive_penalties))
-        ratio_cap = float(max(1, min(int(max_weight), 1000)))
-        for name in ordered_names:
-            penalty_value = int(soft_penalties.get(name, 0))
-            if penalty_value <= 0:
-                ratio = (float(max_penalty) / float(max(1, min_positive))) * 2.0
-            else:
-                ratio = float(max_penalty) / float(max(1, penalty_value))
-            ratio = max(1.0, min(ratio_cap, ratio))
-            suggested_by_name[name] = max(1, int(round(ratio)))
+        lcm_limit = int(effective_max_weight) * int(min_positive)
+        lcm_value = 1
+        lcm_exceeded_limit = False
+        for penalty_value in positive_penalties:
+            penalty_int = int(max(1, int(penalty_value)))
+            lcm_value = (lcm_value // max(1, math.gcd(lcm_value, penalty_int))) * penalty_int
+            if lcm_value > lcm_limit:
+                lcm_exceeded_limit = True
+                break
 
-        suggested_values = [int(suggested_by_name.get(name, 1)) for name in ordered_names]
-        if suggested_values:
-            gcd_value = int(reduce(math.gcd, suggested_values))
-            if gcd_value > 1:
-                for name in ordered_names:
-                    suggested_by_name[name] = max(
-                        1,
-                        int(round(float(suggested_by_name.get(name, 1)) / float(gcd_value))),
+        raw_weights: Dict[str, float] = {}
+        if lcm_exceeded_limit:
+            used_compression = True
+            for name in ordered_names:
+                penalty_value = int(soft_penalties.get(name, 0))
+                if penalty_value <= 0:
+                    # Zero-penalty rules receive protective high priority in inverse-ratio mode.
+                    raw_weights[name] = float(effective_max_weight)
+                else:
+                    raw_weights[name] = (
+                        float(effective_max_weight) * float(min_positive) / float(max(1, penalty_value))
                     )
+        else:
+            highest_positive_raw = max(1, int(lcm_value // max(1, min_positive)))
+            for name in ordered_names:
+                penalty_value = int(soft_penalties.get(name, 0))
+                if penalty_value <= 0:
+                    raw_weights[name] = float(highest_positive_raw * 2)
+                else:
+                    raw_weights[name] = float(int(lcm_value // max(1, penalty_value)))
+
+        raw_max = max((float(value) for value in raw_weights.values()), default=1.0)
+        scale = 1.0
+        if raw_max > float(effective_max_weight):
+            used_compression = True
+            scale = float(effective_max_weight) / float(max(1.0, raw_max))
+
+        for name in ordered_names:
+            suggested_by_name[name] = max(
+                1,
+                min(
+                    int(effective_max_weight),
+                    int(round(float(raw_weights.get(name, 1.0)) * scale)),
+                ),
+            )
 
     for name in ordered_names:
         suggested_by_name[name] = max(
             1,
-            min(int(max_weight), int(suggested_by_name.get(name, 1))),
+            min(int(effective_max_weight), int(suggested_by_name.get(name, 1))),
         )
+
+    # Normalize to the smallest integer ratio (e.g. 1000,4,4 -> 250,1,1).
+    final_values = [int(suggested_by_name.get(name, 1)) for name in ordered_names]
+    if final_values:
+        gcd_value = 0
+        for value in final_values:
+            gcd_value = int(math.gcd(int(gcd_value), int(value)))
+        if gcd_value > 1:
+            for name in ordered_names:
+                suggested_by_name[name] = max(
+                    1,
+                    int(int(suggested_by_name.get(name, 1)) // int(gcd_value)),
+                )
 
     total_penalty = int(sum(int(value) for value in soft_penalties.values()))
     recommendations: List[TestRecommendation] = []
@@ -836,10 +876,17 @@ def compute_weight_recommendations(
                     f"Toplu ters-oran agirlik setinde {name} icin korumali yuksek oncelik onerildi."
                 )
             else:
-                reason = (
-                    f"Esit agirlik test cezasi {penalty_value} (pay %{share * 100.0:.1f}); "
-                    f"max ceza {max_penalty}. Ters-oran yaklasimiyla tum soft kurallar icin toplu set hesaplandi."
-                )
+                if used_compression:
+                    reason = (
+                        f"Esit agirlik test cezasi {penalty_value} (pay %{share * 100.0:.1f}); "
+                        f"max ceza {max_penalty}. EKOK tabanli ters-oran seti Rule Weight Max={effective_max_weight} ile "
+                        "sikistirilarak tam sayiya yuvarlandi."
+                    )
+                else:
+                    reason = (
+                        f"Esit agirlik test cezasi {penalty_value} (pay %{share * 100.0:.1f}); "
+                        f"max ceza {max_penalty}. EKOK tabanli ters-oran agirlik seti hesaplandi."
+                    )
         else:
             reason = (
                 "Esit agirlik testinde tum soft ceza puanlari 0 goruldu; "
@@ -865,6 +912,7 @@ def run_weight_advisor(
     request: Dict[str, Any],
     *,
     rule_report: Optional[Dict[str, Any]],
+    max_weight: int = ABSOLUTE_RULE_WEIGHT_MAX,
 ) -> StepResult:
     active_soft_rules = _active_soft_rules(request)
     if not active_soft_rules:
@@ -928,7 +976,7 @@ def run_weight_advisor(
     recommendations = compute_weight_recommendations(
         rule_report=resolved_report,
         active_soft_rules=active_soft_rules,
-        max_weight=ABSOLUTE_RULE_WEIGHT_MAX,
+        max_weight=int(normalize_rule_weight_max(max_weight)),
     )
     report_exact, report_normalized = _rule_report_lookup(resolved_report)
     analyzed_rows: List[Tuple[str, int, int]] = []
@@ -1031,6 +1079,7 @@ class TestPipelineController(QObject):
     def __init__(self, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
         self._request: Dict[str, Any] = {}
+        self._advisor_max_weight: int = int(ABSOLUTE_RULE_WEIGHT_MAX)
         self._lock = threading.RLock()
         self._stop_event = threading.Event()
         self._worker_process: Optional[QProcess] = None
@@ -1069,6 +1118,10 @@ class TestPipelineController(QObject):
             self._feasibility_probe_auto_stop_reason = None
             self._feasibility_probe_stop_sent = False
 
+    def set_rule_weight_max(self, maximum: int) -> None:
+        with self._lock:
+            self._advisor_max_weight = int(normalize_rule_weight_max(maximum))
+
     def is_busy(self) -> bool:
         with self._lock:
             job_active = bool(self._current_job_id)
@@ -1096,6 +1149,7 @@ class TestPipelineController(QObject):
     def start_step(self, step_id: TestStepId, *, depth_mode: str) -> None:
         with self._lock:
             request = _clone_request(self._request)
+            advisor_max_weight = int(self._advisor_max_weight)
             busy_now = bool(self._non_stream_step_running or self._current_job_id)
         if not request:
             result = StepResult(
@@ -1130,7 +1184,12 @@ class TestPipelineController(QObject):
             self._non_stream_step_running = True
         self._step_thread = threading.Thread(
             target=self._run_non_stream_step_thread,
-            kwargs={"step_id": step_id, "depth_mode": str(depth_mode), "request": request},
+            kwargs={
+                "step_id": step_id,
+                "depth_mode": str(depth_mode),
+                "request": request,
+                "advisor_max_weight": int(advisor_max_weight),
+            },
             daemon=True,
         )
         self._step_thread.start()
@@ -1281,6 +1340,7 @@ class TestPipelineController(QObject):
         step_id: TestStepId,
         depth_mode: str,
         request: Dict[str, Any],
+        advisor_max_weight: int,
     ) -> None:
         result: Optional[StepResult] = None
         try:
@@ -1306,6 +1366,7 @@ class TestPipelineController(QObject):
                 result = run_weight_advisor(
                     request,
                     rule_report=self._advisor_rule_report_snapshot(),
+                    max_weight=int(advisor_max_weight),
                 )
             else:
                 result = StepResult(

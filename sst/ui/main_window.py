@@ -1393,6 +1393,7 @@ class MainWindow(QMainWindow):
         self._test_lab_dialog = TestPipelineDialog(
             request_builder=self._build_test_lab_request,
             apply_recommendations_handler=self._apply_test_lab_recommendations,
+            rule_weight_max=int(self._rule_weight_max),
             parent=self,
         )
         try:
@@ -1587,6 +1588,11 @@ class MainWindow(QMainWindow):
         normalized = normalize_rule_weight_max(value)
         self._rule_weight_max = normalized
         self._rule_panel.set_rule_weight_max(normalized, emit_changed=True)
+        if self._test_lab_dialog is not None:
+            try:
+                self._test_lab_dialog.set_rule_weight_max(int(normalized))
+            except Exception:
+                pass
         if persist:
             self._settings.setValue("ui/rule_weight_max", normalized)
         self._refresh_rule_weight_max_menu_label()
