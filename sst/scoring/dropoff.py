@@ -44,6 +44,7 @@ def drop_quality_metrics(
                     },
                     "totals": {"valley_count": 0, "valley_depth_total": 0},
                 },
+                "cross_boundary_same_angle": 0,
             },
         }
 
@@ -176,6 +177,23 @@ def drop_quality_metrics(
         angle_valley_count_total += a_count
         angle_valley_depth_total += a_depth
 
+    # Cross-boundary same-angle adjacent-row drops (matches SAWTOOTH_CROSS solver logic).
+    cross_boundary_same_angle = 0
+    for b in range(B - 1):
+        for r in range(R - 1):
+            # Forward diagonal: row r@b and row (r+1)@(b+1), same angle.
+            if drops_by_boundary[b][r] and drops_by_boundary[b + 1][r + 1]:
+                a_r = grid[r][b]
+                a_r1 = grid[r + 1][b + 1]
+                if a_r == a_r1 and a_r != DROP_VALUE:
+                    cross_boundary_same_angle += 1
+            # Backward diagonal: row (r+1)@b and row r@(b+1), same angle.
+            if drops_by_boundary[b][r + 1] and drops_by_boundary[b + 1][r]:
+                a_r1b = grid[r + 1][b]
+                a_rb1 = grid[r][b + 1]
+                if a_r1b == a_rb1 and a_r1b != DROP_VALUE:
+                    cross_boundary_same_angle += 1
+
     return {
         "per_boundary": per_boundary,
         "totals": {
@@ -192,6 +210,7 @@ def drop_quality_metrics(
                     "valley_depth_total": angle_valley_depth_total,
                 },
             },
+            "cross_boundary_same_angle": cross_boundary_same_angle,
         },
     }
 

@@ -1311,7 +1311,7 @@ class ResultsPanel(QWidget):
                 )
                 totals = drop_quality.get("totals", {})
                 if totals:
-                    if str(norm).upper() in {"SAWTOOTH", "SAWTOOTH_ANGLE"}:
+                    if str(norm).upper() in {"SAWTOOTH", "SAWTOOTH_ANGLE", "SAWTOOTH_CROSS"}:
                         lines.append(
                             self.tr("  Valleys: {value}").format(value=totals.get("valley_count", "N/A"))
                         )
@@ -1320,7 +1320,7 @@ class ResultsPanel(QWidget):
                                 value=totals.get("valley_depth_total", "N/A")
                             )
                         )
-                    if str(norm).upper() == "SAWTOOTH_ANGLE":
+                    if str(norm).upper() in {"SAWTOOTH_ANGLE", "SAWTOOTH_CROSS"}:
                         angle_totals = totals.get("angle_valleys", {}).get("totals", {})
                         if angle_totals:
                             lines.append(
@@ -1333,6 +1333,11 @@ class ResultsPanel(QWidget):
                                     value=angle_totals.get("valley_depth_total", "N/A")
                                 )
                             )
+                    if str(norm).upper() == "SAWTOOTH_CROSS":
+                        cross_val = totals.get("cross_boundary_same_angle", "N/A")
+                        lines.append(
+                            self.tr("  Cross-boundary same-angle: {value}").format(value=cross_val)
+                        )
 
         # Rule report
         rule_report = sol.get("rule_report", {})

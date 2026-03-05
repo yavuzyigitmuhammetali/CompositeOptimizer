@@ -54,6 +54,8 @@ _DROP_OFF_DEFAULT_PARAMS = {
     # SAWTOOTH_ANGLE-only (API param; UI uses defaults).
     "angle_valley_count_weight": 1,
     "angle_valley_depth_weight": 1,
+    # SAWTOOTH_CROSS-only: cross-boundary per-angle penalty weight.
+    "cross_boundary_weight": 1,
     # API-only (not exposed in UI): error on unknown strategy ids.
     "strict_strategy_id": False,
 }
@@ -362,6 +364,7 @@ def _parse_drop_off_config(
                 DropOffStrategyId.FAST.value,
                 DropOffStrategyId.SAWTOOTH.value,
                 DropOffStrategyId.SAWTOOTH_ANGLE.value,
+                DropOffStrategyId.SAWTOOTH_CROSS.value,
             ]
             raise ValueError(
                 f"Unknown drop_off strategy '{strategy_raw}'. "

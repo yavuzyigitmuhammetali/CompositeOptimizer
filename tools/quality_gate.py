@@ -1417,7 +1417,7 @@ def _dropoff_strategy_benchmark(seed: int) -> Dict[str, object]:
         },
     }
 
-    strategies = ["FAST", "SAWTOOTH", "SAWTOOTH_ANGLE"]
+    strategies = ["FAST", "SAWTOOTH", "SAWTOOTH_ANGLE", "SAWTOOTH_CROSS"]
     results: Dict[str, object] = {}
     for strategy_id in strategies:
         request = dict(request_base)

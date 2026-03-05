@@ -1301,6 +1301,11 @@ class RuleSetPanel(QGroupBox):
                 "SAWTOOTH_ANGLE: Jagged drops per angle (best)",
                 "SAWTOOTH + prefers jagged drop-front valleys within each angle (0/90/+45/-45).",
             ),
+            (
+                "SAWTOOTH_CROSS",
+                "SAWTOOTH_CROSS: Cross-boundary per angle (fastest)",
+                "SAWTOOTH + penalizes same-angle adjacent-row drops at consecutive boundaries.",
+            ),
         ]
         for value, label, tooltip in drop_options:
             idx = self._drop_strategy_combo.count()
@@ -1367,6 +1372,17 @@ class RuleSetPanel(QGroupBox):
         self._drop_angle_valley_depth_spin.valueChanged.connect(self._on_drop_setting_changed)
         self._drop_layout.addRow(
             self._drop_angle_valley_depth_label, self._drop_angle_valley_depth_spin
+        )
+
+        # SAWTOOTH_CROSS-only weight (shown only for cross-boundary strategy).
+        self._drop_cross_boundary_label = QLabel(self.tr("Cross Boundary Weight:"))
+        self._drop_cross_boundary_spin = QSpinBox()
+        self._drop_cross_boundary_spin.setRange(0, 100)
+        self._drop_cross_boundary_spin.setValue(1)
+        self._drop_cross_boundary_spin.setFixedWidth(80)
+        self._drop_cross_boundary_spin.valueChanged.connect(self._on_drop_setting_changed)
+        self._drop_layout.addRow(
+            self._drop_cross_boundary_label, self._drop_cross_boundary_spin
         )
 
         # Rules workspace: compact cards on left, detailed editor on right.
@@ -1692,10 +1708,10 @@ class RuleSetPanel(QGroupBox):
             self.tr("Rule Props:"),
             self._rule_props_line(DROP_OFF_CARD_DEFINITION),
             self.tr("Strategy Props:"),
-            self.tr("strategy_id secenekleri: FAST, SAWTOOTH, SAWTOOTH_ANGLE"),
+            self.tr("strategy_id secenekleri: FAST, SAWTOOTH, SAWTOOTH_ANGLE, SAWTOOTH_CROSS"),
         ]
         strategy_labels = self._drop_strategy_labels()
-        for strategy_id in ("FAST", "SAWTOOTH", "SAWTOOTH_ANGLE"):
+        for strategy_id in ("FAST", "SAWTOOTH", "SAWTOOTH_ANGLE", "SAWTOOTH_CROSS"):
             label_text, tooltip_text = strategy_labels.get(strategy_id, ("", ""))
             detail_lines.append(
                 f"{strategy_id}: label={self._format_help_value(label_text)}; "
@@ -1706,7 +1722,8 @@ class RuleSetPanel(QGroupBox):
                 "params schema: valley_count_weight[int 0..100], "
                 "valley_depth_weight[int 0..100], "
                 "angle_valley_count_weight[int 0..100], "
-                "angle_valley_depth_weight[int 0..100]"
+                "angle_valley_depth_weight[int 0..100], "
+                "cross_boundary_weight[int 0..100]"
             )
         )
         detail_lines.append(self.tr("Current Config:"))
@@ -1724,7 +1741,7 @@ class RuleSetPanel(QGroupBox):
         )
 
         visual_lines = (
-            self.tr("FAST hafif ve hizli, SAWTOOTH daha agresif, SAWTOOTH_ANGLE en detayli."),
+            self.tr("FAST hafif ve hizli, SAWTOOTH daha agresif, SAWTOOTH_ANGLE en detayli, SAWTOOTH_CROSS en hizli per-angle."),
             self.tr("Weight genel etkiyi, params ise stratejinin alt davranisini ayarlar."),
         )
         note = self.tr(
@@ -1950,7 +1967,7 @@ class RuleSetPanel(QGroupBox):
             weight = self._drop_weight_spin.value()
         params: Dict[str, Any] = {}
         strategy_norm = str(strategy_id).strip().upper()
-        if strategy_norm in {"SAWTOOTH", "SAWTOOTH_ANGLE"}:
+        if strategy_norm in {"SAWTOOTH", "SAWTOOTH_ANGLE", "SAWTOOTH_CROSS"}:
             valley_count_weight = 1
             if self._drop_valley_count_spin is not None:
                 valley_count_weight = self._drop_valley_count_spin.value()
@@ -1974,6 +1991,11 @@ class RuleSetPanel(QGroupBox):
                         "angle_valley_depth_weight": int(angle_valley_depth_weight),
                     }
                 )
+            if strategy_norm == "SAWTOOTH_CROSS":
+                cross_boundary_weight = 1
+                if getattr(self, "_drop_cross_boundary_spin", None) is not None:
+                    cross_boundary_weight = self._drop_cross_boundary_spin.value()
+                params["cross_boundary_weight"] = int(cross_boundary_weight)
         return {
             "enabled": enabled,
             "strategy_id": strategy_id,
@@ -2070,6 +2092,17 @@ class RuleSetPanel(QGroupBox):
                                 min(int(self._drop_angle_valley_depth_spin.maximum()), angle_valley_depth),
                             )
                         )
+                    try:
+                        cross_bw = int(params.get("cross_boundary_weight", 1) or 0)
+                    except Exception:
+                        cross_bw = 1
+                    if getattr(self, "_drop_cross_boundary_spin", None) is not None:
+                        self._drop_cross_boundary_spin.setValue(
+                            max(
+                                int(self._drop_cross_boundary_spin.minimum()),
+                                min(int(self._drop_cross_boundary_spin.maximum()), cross_bw),
+                            )
+                        )
 
             self._update_drop_enabled_state()
         finally:
@@ -2088,8 +2121,9 @@ class RuleSetPanel(QGroupBox):
         if self._drop_strategy_combo is not None:
             strategy = str(self._drop_strategy_combo.currentData())
         strategy_norm = strategy.strip().upper()
-        show_saw = strategy_norm in {"SAWTOOTH", "SAWTOOTH_ANGLE"}
+        show_saw = strategy_norm in {"SAWTOOTH", "SAWTOOTH_ANGLE", "SAWTOOTH_CROSS"}
         show_angle = strategy_norm == "SAWTOOTH_ANGLE"
+        show_cross = strategy_norm == "SAWTOOTH_CROSS"
         if (
             hasattr(self, "_drop_layout")
             and self._drop_layout is not None
@@ -2138,6 +2172,18 @@ class RuleSetPanel(QGroupBox):
                     self._drop_angle_valley_depth_label.setVisible(show_angle)
                 if self._drop_angle_valley_depth_spin is not None:
                     self._drop_angle_valley_depth_spin.setVisible(show_angle)
+        if (
+            hasattr(self, "_drop_layout")
+            and self._drop_layout is not None
+            and getattr(self, "_drop_cross_boundary_label", None) is not None
+        ):
+            try:
+                self._drop_layout.setRowVisible(self._drop_cross_boundary_label, show_cross)
+            except Exception:
+                if self._drop_cross_boundary_label is not None:
+                    self._drop_cross_boundary_label.setVisible(show_cross)
+                if self._drop_cross_boundary_spin is not None:
+                    self._drop_cross_boundary_spin.setVisible(show_cross)
 
     def _update_drop_enabled_state(self) -> None:
         enabled = True
@@ -2146,8 +2192,9 @@ class RuleSetPanel(QGroupBox):
         strategy_norm = "FAST"
         if self._drop_strategy_combo is not None:
             strategy_norm = str(self._drop_strategy_combo.currentData()).strip().upper()
-        show_saw = strategy_norm in {"SAWTOOTH", "SAWTOOTH_ANGLE"}
+        show_saw = strategy_norm in {"SAWTOOTH", "SAWTOOTH_ANGLE", "SAWTOOTH_CROSS"}
         show_angle = strategy_norm == "SAWTOOTH_ANGLE"
+        show_cross = strategy_norm == "SAWTOOTH_CROSS"
         if self._drop_strategy_combo is not None:
             self._drop_strategy_combo.setEnabled(enabled)
         if self._drop_weight_slider is not None:
@@ -2162,6 +2209,8 @@ class RuleSetPanel(QGroupBox):
             self._drop_angle_valley_count_spin.setEnabled(enabled and show_angle)
         if self._drop_angle_valley_depth_spin is not None:
             self._drop_angle_valley_depth_spin.setEnabled(enabled and show_angle)
+        if getattr(self, "_drop_cross_boundary_spin", None) is not None:
+            self._drop_cross_boundary_spin.setEnabled(enabled and show_cross)
         self._update_drop_strategy_visibility()
 
     def set_compact_mode(self, compact: bool) -> None:
@@ -2200,6 +2249,10 @@ class RuleSetPanel(QGroupBox):
             "SAWTOOTH_ANGLE": (
                 self.tr("SAWTOOTH_ANGLE: Jagged drops per angle (best)"),
                 self.tr("SAWTOOTH + prefers jagged drop-front valleys within each angle (0/90/+45/-45)."),
+            ),
+            "SAWTOOTH_CROSS": (
+                self.tr("SAWTOOTH_CROSS: Cross-boundary per angle (fastest)"),
+                self.tr("SAWTOOTH + penalizes same-angle adjacent-row drops at consecutive boundaries."),
             ),
         }
 

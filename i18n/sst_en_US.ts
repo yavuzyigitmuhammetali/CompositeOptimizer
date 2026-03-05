@@ -941,6 +941,14 @@ Do you want to save anyway?</translation>
         <source>SAWTOOTH + prefers jagged drop-front valleys within each angle (0/90/+45/-45).</source>
         <translation>SAWTOOTH + prefers jagged drop-front valleys within each angle (0/90/+45/-45).</translation>
     </message>
+    <message>
+        <source>SAWTOOTH_CROSS: Cross-boundary per angle (fastest)</source>
+        <translation>SAWTOOTH_CROSS: Cross-boundary per angle (fastest)</translation>
+    </message>
+    <message>
+        <source>SAWTOOTH + penalizes same-angle adjacent-row drops at consecutive boundaries.</source>
+        <translation>SAWTOOTH + penalizes same-angle adjacent-row drops at consecutive boundaries.</translation>
+    </message>
 </context>
 <context>
     <name>RuleWidget</name>

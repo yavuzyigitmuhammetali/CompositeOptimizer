@@ -941,6 +941,14 @@ Yine de kaydetmek istiyor musunuz?</translation>
         <source>SAWTOOTH + prefers jagged drop-front valleys within each angle (0/90/+45/-45).</source>
         <translation>SAWTOOTH + her aci icin (0/90/+45/-45) disli drop-onu vadilerini tercih eder.</translation>
     </message>
+    <message>
+        <source>SAWTOOTH_CROSS: Cross-boundary per angle (fastest)</source>
+        <translation>SAWTOOTH_CROSS: Sinir-arasi aci bazli (en hizli)</translation>
+    </message>
+    <message>
+        <source>SAWTOOTH + penalizes same-angle adjacent-row drops at consecutive boundaries.</source>
+        <translation>SAWTOOTH + ardisik sinirlarda ayni acinin komsu satirlardaki drop&apos;larini cezalandirir.</translation>
+    </message>
 </context>
 <context>
     <name>RuleWidget</name>

@@ -14,6 +14,7 @@ class DropOffStrategyId(str, Enum):
     FAST = "FAST"
     SAWTOOTH = "SAWTOOTH"
     SAWTOOTH_ANGLE = "SAWTOOTH_ANGLE"
+    SAWTOOTH_CROSS = "SAWTOOTH_CROSS"
 
 
 DEFAULT_STRATEGY_ID = DropOffStrategyId.FAST
@@ -92,6 +93,18 @@ def normalize_strategy_id(value) -> Tuple[DropOffStrategyId, str, str]:
             DropOffStrategyId.SAWTOOTH_ANGLE,
             "ok",
             DropOffStrategyId.SAWTOOTH_ANGLE.value,
+        )
+    if text in (
+        DropOffStrategyId.SAWTOOTH_CROSS.value,
+        "SAWTOOTHCROSS",
+        "SAW_TOOTH_CROSS",
+        "CROSS_SAWTOOTH",
+        "CROSSSAWTOOTH",
+    ):
+        return (
+            DropOffStrategyId.SAWTOOTH_CROSS,
+            "ok",
+            DropOffStrategyId.SAWTOOTH_CROSS.value,
         )
     if text in _DEPRECATED_TO_SAWTOOTH:
         return DropOffStrategyId.SAWTOOTH, "deprecated", text
@@ -180,6 +193,7 @@ class DropOffStrategyRule(Rule):
             self.surface_terms = 0
             self.sawtooth_terms = 0
             self.angle_sawtooth_terms = 0
+            self.cross_boundary_terms = 0
             self.notes.append("Drop-off disabled: base weight <= 0.")
             return []
 
@@ -191,6 +205,7 @@ class DropOffStrategyRule(Rule):
             self.surface_terms = 0
             self.sawtooth_terms = 0
             self.angle_sawtooth_terms = 0
+            self.cross_boundary_terms = 0
             return []
 
         # Params: surface_guard_rows (optional; UI uses default) and SAWTOOTH weights.
@@ -208,6 +223,10 @@ class DropOffStrategyRule(Rule):
         angle_valley_depth_weight = max(
             0, _coerce_int(params.get("angle_valley_depth_weight", 1), 1)
         )
+        # SAWTOOTH_CROSS: cross-boundary per-angle penalty weight.
+        cross_boundary_weight = max(
+            0, _coerce_int(params.get("cross_boundary_weight", 1), 1)
+        )
 
         T = data.get("T", [0] * P)
         td = [max(0, int(T[b]) - int(T[b + 1])) for b in range(P - 1)]
@@ -220,7 +239,7 @@ class DropOffStrategyRule(Rule):
 
         # SAWTOOTH: maximize valley count (primary) and valley depth (secondary) across boundaries.
         saw_bound_sum = 0
-        if strategy_id in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE) and P >= 4:
+        if strategy_id in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE, DropOffStrategyId.SAWTOOTH_CROSS) and P >= 4:
             slots = 0
             depth_ub_total = 0
             for b in range(1, P - 2):
@@ -253,7 +272,15 @@ class DropOffStrategyRule(Rule):
                     depth_ub_total
                 )
 
-        bound_sum = package_count + surface_count + saw_bound_sum + angle_saw_bound_sum
+        # SAWTOOTH_CROSS: cross-boundary same-angle adjacent-row penalty bound.
+        cross_bound_sum = 0
+        if strategy_id == DropOffStrategyId.SAWTOOTH_CROSS and P >= 3:
+            for b in range(P - 2):
+                if td[b] > 0 and td[b + 1] > 0:
+                    cross_bound_sum += 2 * min(td[b], td[b + 1])
+            cross_bound_sum *= cross_boundary_weight
+
+        bound_sum = package_count + surface_count + saw_bound_sum + angle_saw_bound_sum + cross_bound_sum
         if bound_sum > 0:
             max_base = _objective_limit() // bound_sum
             if max_base < base_weight:
@@ -264,10 +291,12 @@ class DropOffStrategyRule(Rule):
 
         # Coefficient cap (weights are base_weight * multiplier). Keep all resulting coefficients <= _MAX_COEFF.
         max_mult = 1
-        if strategy_id in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE):
+        if strategy_id in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE, DropOffStrategyId.SAWTOOTH_CROSS):
             max_mult = max(1, valley_count_weight, valley_depth_weight)
         if strategy_id == DropOffStrategyId.SAWTOOTH_ANGLE:
             max_mult = max(max_mult, angle_valley_count_weight, angle_valley_depth_weight)
+        if strategy_id == DropOffStrategyId.SAWTOOTH_CROSS:
+            max_mult = max(max_mult, cross_boundary_weight)
         max_base_coeff = _MAX_COEFF // max_mult
         if base_weight > max_base_coeff:
             self.notes.append(
@@ -281,6 +310,7 @@ class DropOffStrategyRule(Rule):
             self.surface_terms = 0
             self.sawtooth_terms = 0
             self.angle_sawtooth_terms = 0
+            self.cross_boundary_terms = 0
             self.notes.append("Drop-off disabled: scaling/caps reduced base weight to 0.")
             return []
 
@@ -315,7 +345,7 @@ class DropOffStrategyRule(Rule):
                     surface_terms.append((drops[r], base_weight))
 
         # 3) SAWTOOTH: maximize valleys (local minima) in drop-front mean depth across boundaries.
-        if strategy_id in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE) and P >= 4:
+        if strategy_id in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE, DropOffStrategyId.SAWTOOTH_CROSS) and P >= 4:
             sum_idx: List[Optional[cp_model.IntVar]] = [None] * (P - 1)
             for b in range(P - 1):
                 if td[b] == 0:
@@ -481,10 +511,41 @@ class DropOffStrategyRule(Rule):
                     if w_depth > 0:
                         angle_saw_terms.append((pen_depth, w_depth))
 
+        # 5) SAWTOOTH_CROSS: cross-boundary same-angle anti-packaging.
+        cross_terms: List[Tuple[cp_model.IntVar, int]] = []
+        if strategy_id == DropOffStrategyId.SAWTOOTH_CROSS and P >= 3:
+            angle_is = vars.get("angle_is")
+            if angle_is is not None:
+                row_map = data.get("row_map_full_to_model", list(range(R)))
+                w_cross = base_weight * cross_boundary_weight
+                if w_cross > 0:
+                    for b in range(P - 2):
+                        if td[b] == 0 or td[b + 1] == 0:
+                            continue
+                        for r in range(R - 1):
+                            r_m = row_map[r]
+                            r1_m = row_map[r + 1]
+                            for a in range(4):
+                                fwd = _bool_and(
+                                    model,
+                                    [drop_event[r][b], angle_is[r_m][a],
+                                     drop_event[r + 1][b + 1], angle_is[r1_m][a]],
+                                    f"xpkg_f_{r}_{b}_{a}",
+                                )
+                                cross_terms.append((fwd, w_cross))
+                                bwd = _bool_and(
+                                    model,
+                                    [drop_event[r + 1][b], angle_is[r1_m][a],
+                                     drop_event[r][b + 1], angle_is[r_m][a]],
+                                    f"xpkg_b_{r}_{b}_{a}",
+                                )
+                                cross_terms.append((bwd, w_cross))
+
         penalties.extend(package_terms)
         penalties.extend(surface_terms)
         penalties.extend(saw_terms)
         penalties.extend(angle_saw_terms)
+        penalties.extend(cross_terms)
 
         # Final safety scaling against OR-Tools objective validation.
         max_obj = _objective_upper_bound(penalties)
@@ -496,6 +557,7 @@ class DropOffStrategyRule(Rule):
             surface_terms = _scale_penalties(surface_terms, scale_num, scale_den)
             saw_terms = _scale_penalties(saw_terms, scale_num, scale_den)
             angle_saw_terms = _scale_penalties(angle_saw_terms, scale_num, scale_den)
+            cross_terms = _scale_penalties(cross_terms, scale_num, scale_den)
             # Record a single representative "effective" weight for reporting.
             base_weight = max((w for _, w in penalties), default=0)
             self.notes.append("Drop-off weights scaled to avoid objective overflow.")
@@ -505,6 +567,7 @@ class DropOffStrategyRule(Rule):
         self.surface_terms = len(surface_terms)
         self.sawtooth_terms = len(saw_terms)
         self.angle_sawtooth_terms = len(angle_saw_terms)
+        self.cross_boundary_terms = len(cross_terms)
         return penalties
 
     def apply_hard(self, model: cp_model.CpModel, vars, data, assumption=None) -> None:
