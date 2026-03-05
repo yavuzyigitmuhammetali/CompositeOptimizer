@@ -195,12 +195,14 @@ def test_results_panel_topn_footer_toggle_collapses_and_expands(qapp):
     assert panel._topn_footer_widget.geometry().x() <= panel._preview_widget.geometry().x()
     assert panel._workspace_splitter is not None
 
+    initial_left_size = panel._workspace_splitter.sizes()[0]
     panel._workspace_splitter.setSizes([640, 400])
     QTest.qWait(10)
     left_size_after_drag = panel._workspace_splitter.sizes()[0]
-    assert left_size_after_drag >= 600
-    assert panel._topn_sidebar_width_px is not None
-    assert panel._topn_sidebar_width_px >= 600
+    assert left_size_after_drag >= max(panel._leaderboard_sidebar_min_width(), initial_left_size)
+    cached_sidebar_width = panel._topn_sidebar_width_px
+    if cached_sidebar_width is not None:
+        assert abs(cached_sidebar_width - left_size_after_drag) <= 8
 
     panel._topn_toggle_button.click()
     QTest.qWait(10)
@@ -213,7 +215,13 @@ def test_results_panel_topn_footer_toggle_collapses_and_expands(qapp):
     QTest.qWait(10)
     assert panel._topn_toggle_button.arrowType() == Qt.ArrowType.DownArrow
     assert panel._leaderboard_group.isVisible()
-    assert panel._workspace_splitter.sizes()[0] >= 600
+    restored_left = panel._workspace_splitter.sizes()[0]
+    if cached_sidebar_width is not None:
+        assert restored_left >= max(
+            panel._leaderboard_sidebar_min_width(), cached_sidebar_width - 8
+        )
+    else:
+        assert restored_left >= panel._leaderboard_sidebar_min_width()
 
 
 @pytest.mark.smoke

@@ -129,6 +129,8 @@ class MainWindow(QMainWindow):
     solution_received = Signal(dict)
     progress_received = Signal(dict)
     run_event_received = Signal(dict)
+    _FORCE_STOP_TIMEOUT_MS = 2000
+    _FORCE_STOP_RESTART_TIMEOUT_MS = 8000
 
     def __init__(
         self,
@@ -1817,6 +1819,12 @@ class MainWindow(QMainWindow):
             self._controller_seen_signatures = set()
             self._controller_best_penalty = None
             self._controller_solutions_total = 0
+            seed = payload.get("seed")
+            if seed is not None:
+                try:
+                    self._solve_mode_panel.set_seed(int(seed))
+                except Exception:
+                    pass
             self._last_controller_ui_refresh_s = 0.0
             self._solve_start_time = time.monotonic()
             self._set_elapsed_value("00:00.00")
@@ -2467,8 +2475,15 @@ class MainWindow(QMainWindow):
         message_bytes = (json.dumps(stop_message) + "\n").encode("utf-8")
         self._worker_process.write(message_bytes)
         self._force_stop_target = (job_id, pid)
-        self._force_stop_timer.start(2000)
-        self._debug_log(f"Force-stop timer scheduled job_id={job_id} pid={pid} timeout_ms=2000")
+        timeout_ms = (
+            self._FORCE_STOP_RESTART_TIMEOUT_MS
+            if self._controller_mode_active and self._controller_pending_restart
+            else self._FORCE_STOP_TIMEOUT_MS
+        )
+        self._force_stop_timer.start(timeout_ms)
+        self._debug_log(
+            f"Force-stop timer scheduled job_id={job_id} pid={pid} timeout_ms={timeout_ms}"
+        )
 
     @Slot()
     def _on_next_clicked(self) -> None:

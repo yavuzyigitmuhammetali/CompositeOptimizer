@@ -75,6 +75,8 @@ def test_test_pipeline_dialog_dispatches_step_actions(qapp, monkeypatch):
 
     dialog._run_all_button.click()
     QTest.qWait(5)
+    dialog._on_running_changed(True)
+    QTest.qWait(5)
     dialog._stop_button.click()
     QTest.qWait(5)
 

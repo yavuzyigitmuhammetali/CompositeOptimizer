@@ -30,6 +30,11 @@ class _FakeProcess:
     def __init__(self) -> None:
         self.writes: List[str] = []
 
+    def state(self) -> int:
+        from PySide6.QtCore import QProcess
+
+        return QProcess.ProcessState.Running
+
     def write(self, data: bytes) -> int:
         text = data.decode("utf-8")
         self.writes.append(text)

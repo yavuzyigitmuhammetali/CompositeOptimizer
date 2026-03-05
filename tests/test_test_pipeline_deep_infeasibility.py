@@ -13,6 +13,8 @@ def _disabled_rule_names(request):
     for rule in request.get("rules", []):
         if not isinstance(rule, dict):
             continue
+        if str(rule.get("mode", "SOFT")).upper() != "HARD":
+            continue
         if not bool(rule.get("enabled", True)):
             name = str(rule.get("name", "")).strip()
             if name:
