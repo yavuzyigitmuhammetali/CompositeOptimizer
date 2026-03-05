@@ -27,20 +27,15 @@ from PySide6.QtWidgets import (
 )
 
 from sst.ui.adaptive import ViewportClass
+from sst.ui.rule_weight_limits import (
+    ABSOLUTE_RULE_WEIGHT_MAX,
+    DEFAULT_RULE_WEIGHT_MAX,
+    normalize_rule_weight_max,
+)
 from sst.ui.widgets import ContextHelpButton, ContextHelpContent
 
-DEFAULT_RULE_WEIGHT_MAX = 1_000
-ABSOLUTE_RULE_WEIGHT_MAX = 99_999
 RULE_CARD_WIDTH = 260
 RULE_CARD_HEIGHT = 112
-
-
-def normalize_rule_weight_max(value: object) -> int:
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError):
-        parsed = DEFAULT_RULE_WEIGHT_MAX
-    return max(1, min(ABSOLUTE_RULE_WEIGHT_MAX, parsed))
 
 
 class FlowLayout(QLayout):

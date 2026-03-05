@@ -11,7 +11,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set,
 
 from PySide6.QtCore import QObject, QProcess, Signal
 
-from sst.ui.panels.rule_panel import ABSOLUTE_RULE_WEIGHT_MAX, normalize_rule_weight_max
+from sst.ui.rule_weight_limits import ABSOLUTE_RULE_WEIGHT_MAX, normalize_rule_weight_max
 from sst.ui.test_pipeline.types import (
     StepResult,
     StepStatus,
