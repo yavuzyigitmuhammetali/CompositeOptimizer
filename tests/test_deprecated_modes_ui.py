@@ -31,6 +31,5 @@ def test_solve_mode_panel_deprecated_modes_disabled_and_labeled(qapp):
     assert not panel._timed_radio.isEnabled()
     assert not panel._n_best_radio.isEnabled()
 
-    # Default mode should be LIVE (streaming).
-    assert panel.get_solve_config()["mode"] == "live"
-
+    # Default mode should be LIVE (Smart) streaming.
+    assert panel.get_solve_config()["mode"] == "live_smart"

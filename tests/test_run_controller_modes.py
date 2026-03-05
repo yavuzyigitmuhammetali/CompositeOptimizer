@@ -74,6 +74,7 @@ def test_controller_test_mode_request_and_counters():
     stopped = _events_of(events, "TEST_RUN_STOPPED")
     assert stopped, f"events: {events}"
     payload = stopped[-1]["payload"]
+    assert payload["status"] == "STOPPED"
     assert payload["total_solutions_seen"] == 3
     assert payload["unique_solutions_seen"] == 2
     assert payload["best_penalty"] == 5
@@ -393,6 +394,131 @@ def test_controller_live_diversified_next_without_feasible_increments_next_count
     assert started2["auto_next_penalty"] == 105  # capped at max
 
 
+def test_controller_live_smart_waits_for_no_improvement_window():
+    worker = FakeWorker()
+    clock = FakeClock(now=0)
+    events: List[Dict[str, Any]] = []
+    ctrl = RunController(worker=worker, emit=events.append, now_ms=clock.now_ms)
+
+    ctrl.start_live_smart(base_request={}, top_n=3, seed=1, auto_next_time_sec=2)
+    job_id, req = worker.starts[-1]
+    assert req["solve"]["mode"] == "live_smart"
+    assert req["solve"].get("bans") == []
+    assert req["solve"]["auto_next_time_effective_sec"] == 2
+    assert req["solve"]["auto_next_time_max_sec"] == 100
+
+    ctrl.on_worker_message(
+        {"type": "SOLUTION", "job_id": job_id, "payload": _solution_payload(grid=[["0"]], penalties={"R1": 0})}
+    )
+    assert not _events_of(events, "LIVE_NEXT_TRIGGERED")
+
+    clock.advance(1_999)
+    ctrl.tick()
+    assert not _events_of(events, "LIVE_NEXT_TRIGGERED")
+
+    clock.advance(1)
+    ctrl.tick()
+    next_evts = _events_of(events, "LIVE_NEXT_TRIGGERED")
+    assert next_evts
+    assert next_evts[-1]["payload"]["reason"] == LiveNextReason.TIME.value
+
+
+def test_controller_live_smart_improvement_resets_timeout_and_bans_best():
+    worker = FakeWorker()
+    clock = FakeClock(now=0)
+    events: List[Dict[str, Any]] = []
+    ctrl = RunController(worker=worker, emit=events.append, now_ms=clock.now_ms)
+
+    ctrl.start_live_smart(base_request={}, top_n=3, seed=5, auto_next_time_sec=2)
+    job_id, _req = worker.starts[-1]
+
+    first_no_good = {"angle": [0], "active": [[1]]}
+    best_no_good = {"angle": [1], "active": [[1]]}
+    ctrl.on_worker_message(
+        {
+            "type": "SOLUTION",
+            "job_id": job_id,
+            "payload": {
+                **_solution_payload(grid=[["0"]], penalties={"R1": 10}),
+                "no_good": first_no_good,
+            },
+        }
+    )
+
+    clock.advance(1_500)
+    ctrl.on_worker_message(
+        {
+            "type": "SOLUTION",
+            "job_id": job_id,
+            "payload": {
+                **_solution_payload(grid=[["90"]], penalties={"R1": 5}),
+                "no_good": best_no_good,
+            },
+        }
+    )
+
+    clock.advance(1_999)
+    ctrl.tick()
+    assert not _events_of(events, "LIVE_NEXT_TRIGGERED")
+
+    clock.advance(1)
+    ctrl.tick()
+    next_evts = _events_of(events, "LIVE_NEXT_TRIGGERED")
+    assert next_evts
+    assert next_evts[-1]["payload"]["reason"] == LiveNextReason.TIME.value
+    assert worker.stops and worker.stops[-1] == job_id
+
+    clock.advance(1)
+    ctrl.on_worker_message({"type": "DONE", "job_id": job_id, "payload": {"status": "STOPPED"}})
+
+    _new_job_id, new_req = worker.starts[-1]
+    assert new_req["solve"]["mode"] == "live_smart"
+    assert new_req["solve"]["bans"] == [best_no_good]
+    assert new_req["solve"]["auto_next_time_effective_sec"] == 2
+    assert new_req["solve"]["auto_next_time_max_sec"] == 100
+    assert new_req["solve"]["auto_next_penalty_effective"] == 0
+
+    started2 = _events_of(events, "LIVE_RUN_STARTED")[-1]["payload"]
+    assert started2["mode"] == RunMode.LIVE_SMART.value
+    assert started2["next_count"] == 1
+    assert started2["ban_count"] == 1
+    assert started2["bans_applied"] == 1
+    assert started2["auto_next_time_sec"] == 2
+    assert started2["auto_next_penalty"] == 0
+
+
+def test_controller_live_smart_max_improve_time_from_first_solution():
+    worker = FakeWorker()
+    clock = FakeClock(now=0)
+    events: List[Dict[str, Any]] = []
+    ctrl = RunController(worker=worker, emit=events.append, now_ms=clock.now_ms)
+
+    ctrl.start_live_smart(
+        base_request={},
+        top_n=3,
+        seed=1,
+        auto_next_time_sec=20,
+        auto_next_time_max_sec=3,
+    )
+    job_id, req = worker.starts[-1]
+    assert req["solve"]["auto_next_time_max_sec"] == 3
+
+    ctrl.on_worker_message(
+        {"type": "SOLUTION", "job_id": job_id, "payload": _solution_payload(grid=[["0"]], penalties={"R1": 10})}
+    )
+    assert not _events_of(events, "LIVE_NEXT_TRIGGERED")
+
+    clock.advance(2_999)
+    ctrl.tick()
+    assert not _events_of(events, "LIVE_NEXT_TRIGGERED")
+
+    clock.advance(1)
+    ctrl.tick()
+    next_evts = _events_of(events, "LIVE_NEXT_TRIGGERED")
+    assert next_evts
+    assert next_evts[-1]["payload"]["reason"] == LiveNextReason.TIME.value
+
+
 def test_controller_live_standard_request_has_no_bans():
     worker = FakeWorker()
     clock = FakeClock(now=0)
@@ -403,3 +529,35 @@ def test_controller_live_standard_request_has_no_bans():
     _job_id, req = worker.starts[-1]
     assert req["solve"]["mode"] == "live"
     assert "bans" not in req["solve"]
+
+
+def test_controller_live_infeasible_done_emits_stopped_not_idle():
+    worker = FakeWorker()
+    clock = FakeClock(now=50_000)
+    events: List[Dict[str, Any]] = []
+    ctrl = RunController(worker=worker, emit=events.append, now_ms=clock.now_ms)
+
+    ctrl.start_live(base_request={}, top_n=3, seed=1, auto_next_time_sec=0, auto_next_penalty_threshold=0)
+    job_id, _ = worker.starts[-1]
+    ctrl.on_worker_message({"type": "DONE", "job_id": job_id, "payload": {"status": "INFEASIBLE"}})
+
+    stopped = _events_of(events, "LIVE_RUN_STOPPED")
+    assert stopped
+    assert stopped[-1]["payload"]["status"] == "INFEASIBLE"
+    assert not _events_of(events, "LIVE_IDLE")
+
+
+def test_controller_live_infeasible_idle_emits_stopped_not_idle():
+    worker = FakeWorker()
+    clock = FakeClock(now=60_000)
+    events: List[Dict[str, Any]] = []
+    ctrl = RunController(worker=worker, emit=events.append, now_ms=clock.now_ms)
+
+    ctrl.start_live(base_request={}, top_n=3, seed=1, auto_next_time_sec=0, auto_next_penalty_threshold=0)
+    job_id, _ = worker.starts[-1]
+    ctrl.on_worker_message({"type": "IDLE", "job_id": job_id, "payload": {"status": "INFEASIBLE"}})
+
+    stopped = _events_of(events, "LIVE_RUN_STOPPED")
+    assert stopped
+    assert stopped[-1]["payload"]["status"] == "INFEASIBLE"
+    assert not _events_of(events, "LIVE_IDLE")

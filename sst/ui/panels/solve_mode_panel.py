@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from sst.ui.adaptive import ViewportClass
+from sst.ui.widgets import ContextHelpButton, ContextHelpContent
 
 
 @dataclass(frozen=True)
@@ -58,8 +59,10 @@ class SolveModePanel(QGroupBox):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._is_running = False
+        self._config_editable = True
         self._compact_mode = False
         self._viewport_class = ViewportClass.MEDIUM
+        self._global_top_n = 20
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -110,8 +113,22 @@ class SolveModePanel(QGroupBox):
         self._mode_group.addButton(self._live_diversified_radio, 5)
         mode_layout.addWidget(self._live_diversified_radio)
 
+        self._live_smart_radio = QRadioButton(self.tr("LIVE (Smart)"))
+        self._live_smart_radio.setToolTip(
+            self.tr("Diversified LIVE with auto-next after X seconds without score improvement")
+        )
+        self._mode_group.addButton(self._live_smart_radio, 6)
+        smart_row = QWidget()
+        smart_row_layout = QHBoxLayout(smart_row)
+        smart_row_layout.setContentsMargins(0, 0, 0, 0)
+        smart_row_layout.setSpacing(6)
+        smart_row_layout.addWidget(self._live_smart_radio)
+        self._live_smart_help_button = ContextHelpButton(content=self._build_live_smart_help_content())
+        smart_row_layout.addWidget(self._live_smart_help_button, 0, Qt.AlignmentFlag.AlignRight)
+        mode_layout.addWidget(smart_row)
+
         self._mode_group.idClicked.connect(self._on_mode_changed)
-        self._live_radio.setChecked(True)
+        self._live_smart_radio.setChecked(True)
 
         layout.addWidget(self._mode_group_box)
 
@@ -214,22 +231,12 @@ class SolveModePanel(QGroupBox):
         self._test_form_layout = QFormLayout(test_widget)
         self._test_form_layout.setContentsMargins(0, 0, 0, 0)
 
-        self._test_topn = QSpinBox()
-        self._test_topn.setRange(1, 100)
-        self._test_topn.setValue(10)
-        self._test_form_layout.addRow(self.tr("TopN:"), self._test_topn)
-
         self._params_stack.addWidget(test_widget)
 
         # LIVE params
         live_widget = QWidget()
         self._live_form_layout = QFormLayout(live_widget)
         self._live_form_layout.setContentsMargins(0, 0, 0, 0)
-
-        self._live_topn = QSpinBox()
-        self._live_topn.setRange(1, 100)
-        self._live_topn.setValue(10)
-        self._live_form_layout.addRow(self.tr("TopN:"), self._live_topn)
 
         self._live_auto_next_time = QSpinBox()
         self._live_auto_next_time.setRange(0, 3600)
@@ -258,11 +265,6 @@ class SolveModePanel(QGroupBox):
         div_widget = QWidget()
         self._div_form_layout = QFormLayout(div_widget)
         self._div_form_layout.setContentsMargins(0, 0, 0, 0)
-
-        self._div_topn = QSpinBox()
-        self._div_topn.setRange(1, 100)
-        self._div_topn.setValue(10)
-        self._div_form_layout.addRow(self.tr("TopN:"), self._div_topn)
 
         self._div_auto_next_time_base = QSpinBox()
         self._div_auto_next_time_base.setRange(0, 3600)
@@ -308,6 +310,35 @@ class SolveModePanel(QGroupBox):
         self._div_form_layout.addRow("", div_set_widget)
 
         self._params_stack.addWidget(div_widget)
+
+        # LIVE (Smart) params
+        smart_widget = QWidget()
+        self._smart_form_layout = QFormLayout(smart_widget)
+        self._smart_form_layout.setContentsMargins(0, 0, 0, 0)
+
+        self._smart_auto_next_time = QSpinBox()
+        self._smart_auto_next_time.setRange(0, 3600)
+        self._smart_auto_next_time.setValue(20)
+        self._smart_auto_next_time.setSuffix(" s")
+        self._smart_form_layout.addRow(self.tr("No-Improve Time:"), self._smart_auto_next_time)
+
+        self._smart_auto_next_time_max = QSpinBox()
+        self._smart_auto_next_time_max.setRange(0, 3600)
+        self._smart_auto_next_time_max.setValue(100)
+        self._smart_auto_next_time_max.setSuffix(" s")
+        self._smart_form_layout.addRow(self.tr("Max Improve Time:"), self._smart_auto_next_time_max)
+
+        smart_set_widget = QWidget()
+        smart_set_layout = QHBoxLayout(smart_set_widget)
+        smart_set_layout.setContentsMargins(0, 0, 0, 0)
+        smart_set_layout.addStretch()
+        self._smart_autonext_set_button = QPushButton(self.tr("SET"))
+        self._smart_autonext_set_button.setEnabled(False)
+        self._smart_autonext_set_button.clicked.connect(self._on_autonext_set_clicked)
+        smart_set_layout.addWidget(self._smart_autonext_set_button)
+        self._smart_form_layout.addRow("", smart_set_widget)
+
+        self._params_stack.addWidget(smart_widget)
 
         layout.addWidget(self._params_stack)
 
@@ -365,7 +396,7 @@ class SolveModePanel(QGroupBox):
         action_controls_layout.addLayout(action_row)
         layout.addWidget(self._action_controls_widget)
 
-        # Apply initial visibility for LIVE as the default mode.
+        # Apply initial visibility for LIVE (Smart) as the default mode.
         self._on_mode_changed(self._mode_group.checkedId())
 
     def _on_mode_changed(self, button_id: int) -> None:
@@ -374,6 +405,7 @@ class SolveModePanel(QGroupBox):
         self._update_button_texts()
         self._live_autonext_set_button.setEnabled(self._is_running and button_id == 4)
         self._div_autonext_set_button.setEnabled(self._is_running and button_id == 5)
+        self._smart_autonext_set_button.setEnabled(self._is_running and button_id == 6)
         self._apply_mode_visibility(button_id)
         self.config_changed.emit()
 
@@ -403,19 +435,22 @@ class SolveModePanel(QGroupBox):
             self.stop_requested.emit()
 
     def _on_next_clicked(self) -> None:
-        if self._is_running and self._mode_group.checkedId() in (4, 5):
+        if self._is_running and self._mode_group.checkedId() in (4, 5, 6):
             self.next_requested.emit()
 
     def _on_autonext_set_clicked(self) -> None:
         mode_id = self._mode_group.checkedId()
-        if not self._is_running or mode_id not in (4, 5):
+        if not self._is_running or mode_id not in (4, 5, 6):
             return
         if mode_id == 4:
             time_base = int(self._live_auto_next_time.value())
             penalty_base = int(self._live_auto_next_penalty.value())
-        else:
+        elif mode_id == 5:
             time_base = int(self._div_auto_next_time_base.value())
             penalty_base = int(self._div_auto_next_penalty_base.value())
+        else:
+            time_base = int(self._smart_auto_next_time.value())
+            penalty_base = 0
         self.autonext_set_requested.emit(
             time_base,
             penalty_base,
@@ -427,9 +462,10 @@ class SolveModePanel(QGroupBox):
         self._start_button.setEnabled(not running)
         self._stop_button.setEnabled(running)
         mode_id = self._mode_group.checkedId()
-        self._next_button.setEnabled(running and mode_id in (4, 5))
+        self._next_button.setEnabled(running and mode_id in (4, 5, 6))
         self._live_autonext_set_button.setEnabled(running and mode_id == 4)
         self._div_autonext_set_button.setEnabled(running and mode_id == 5)
+        self._smart_autonext_set_button.setEnabled(running and mode_id == 6)
         if running:
             self._start_button.setText(self.tr("SOLVING..."))
         else:
@@ -443,8 +479,53 @@ class SolveModePanel(QGroupBox):
             self._start_button.setText(self.tr("START LIVE"))
         elif mode_id == 5:
             self._start_button.setText(self.tr("START LIVE (DIVERSIFIED)"))
+        elif mode_id == 6:
+            self._start_button.setText(self.tr("START LIVE (SMART)"))
         else:
             self._start_button.setText(self.tr("START"))
+
+    def _build_live_smart_help_content(self) -> ContextHelpContent:
+        return ContextHelpContent(
+            short_hint=self.tr("Ilk cozumdan sonra iyilesme olmazsa otomatik Next yapar."),
+            title=self.tr("LIVE (Smart) Nasil Calisir?"),
+            intro_text=self.tr(
+                "Bu mod once bir cozum bulur. Sonra bir sure daha iyi skor arar ve gerekiyorsa otomatik Next'e gecer."
+            ),
+            detail_lines=(
+                self.tr("1) Ilk cozum bulunana kadar normal sekilde arama yapar."),
+                self.tr("2) Daha iyi skor geldikce bekleme sayaci sifirlanir."),
+                self.tr("3) No-Improve Time boyunca iyilesme gelmezse otomatik Next calisir."),
+                self.tr("4) Max Improve Time dolarsa yine Next calisir."),
+                self.tr("5) Sonraki run, onceki en iyi cozumun aynisini denememek icin cesitlilik uygular."),
+            ),
+            visual_title=self.tr("Hizli Akis"),
+            visual_lines=(
+                self.tr("FINDING_FIRST -> Ilk cozum bulunur"),
+                self.tr("IMPROVING -> Daha iyi skor arar"),
+                self.tr("Iyilesme yok (X sn) veya max sure doldu -> NEXT"),
+                self.tr("Yeni seed + cesitlilik ile yeni run baslar"),
+            ),
+            closing_note=self.tr("Ipucu: X degeri No-Improve Time alanidir."),
+        )
+
+    @staticmethod
+    def _normalize_top_n(value: Any, fallback: int = 20) -> int:
+        try:
+            candidate = int(value)
+        except Exception:
+            candidate = int(fallback)
+        return max(1, min(100, int(candidate)))
+
+    def set_global_top_n(self, top_n: int, *, emit_changed: bool = False) -> None:
+        normalized = self._normalize_top_n(top_n, fallback=self._global_top_n)
+        if normalized == self._global_top_n:
+            return
+        self._global_top_n = normalized
+        if emit_changed:
+            self.config_changed.emit()
+
+    def global_top_n(self) -> int:
+        return int(self._global_top_n)
 
     def get_solve_config(self) -> Dict[str, Any]:
         """Get the solve configuration."""
@@ -481,17 +562,17 @@ class SolveModePanel(QGroupBox):
             params["slice_time_s"] = self._nbest_slice.value()
         elif mode_id == 3:  # TEST
             mode = "test"
-            params["top_n"] = self._test_topn.value()
+            params["top_n"] = int(self._global_top_n)
         elif mode_id == 4:  # LIVE (Standard)
             mode = "live"
-            params["top_n"] = self._live_topn.value()
+            params["top_n"] = int(self._global_top_n)
             params["auto_next_time_sec"] = self._live_auto_next_time.value()
             params["auto_next_penalty_threshold"] = self._live_auto_next_penalty.value()
             params["auto_next_time_base_sec"] = self._live_auto_next_time.value()
             params["auto_next_penalty_base"] = self._live_auto_next_penalty.value()
         elif mode_id == 5:  # LIVE (Diversified)
             mode = "live_diversified"
-            params["top_n"] = self._div_topn.value()
+            params["top_n"] = int(self._global_top_n)
             params["auto_next_time_base_sec"] = self._div_auto_next_time_base.value()
             params["auto_next_time_step_sec"] = self._div_auto_next_time_step.value()
             params["auto_next_time_max_sec"] = self._div_auto_next_time_max.value()
@@ -501,9 +582,15 @@ class SolveModePanel(QGroupBox):
             # Backwards-compatible base keys (treated as base).
             params["auto_next_time_sec"] = self._div_auto_next_time_base.value()
             params["auto_next_penalty_threshold"] = self._div_auto_next_penalty_base.value()
+        elif mode_id == 6:  # LIVE (Smart)
+            mode = "live_smart"
+            params["top_n"] = int(self._global_top_n)
+            params["auto_next_time_sec"] = self._smart_auto_next_time.value()
+            params["auto_next_time_max_sec"] = self._smart_auto_next_time_max.value()
+            params["auto_next_penalty_threshold"] = 0
         else:  # Fallback to live
             mode = "live"
-            params["top_n"] = self._live_topn.value()
+            params["top_n"] = int(self._global_top_n)
             params["auto_next_time_sec"] = self._live_auto_next_time.value()
             params["auto_next_penalty_threshold"] = self._live_auto_next_penalty.value()
 
@@ -553,6 +640,7 @@ class SolveModePanel(QGroupBox):
             "test": 3,
             "live": 4,
             "live_diversified": 5,
+            "live_smart": 6,
         }
         mode_id = mode_to_id.get(mode_value, 4)
         mode_button = self._mode_group.button(mode_id)
@@ -593,9 +681,6 @@ class SolveModePanel(QGroupBox):
             self._set_double_spin_clamped(self._nbest_slice, config.get("slice_time_s", self._nbest_slice.value()))
             self._set_spin_clamped(self._nbest_patience, config.get("stall_patience", self._nbest_patience.value()))
 
-            self._set_spin_clamped(self._test_topn, config.get("top_n", self._test_topn.value()))
-
-            self._set_spin_clamped(self._live_topn, config.get("top_n", self._live_topn.value()))
             self._set_spin_clamped(
                 self._live_auto_next_time,
                 config.get("auto_next_time_sec", self._live_auto_next_time.value()),
@@ -605,7 +690,6 @@ class SolveModePanel(QGroupBox):
                 config.get("auto_next_penalty_threshold", self._live_auto_next_penalty.value()),
             )
 
-            self._set_spin_clamped(self._div_topn, config.get("top_n", self._div_topn.value()))
             self._set_spin_clamped(
                 self._div_auto_next_time_base,
                 config.get("auto_next_time_base_sec", config.get("auto_next_time_sec", self._div_auto_next_time_base.value())),
@@ -634,6 +718,15 @@ class SolveModePanel(QGroupBox):
                 config.get("auto_next_penalty_max", self._div_auto_next_penalty_max.value()),
             )
 
+            self._set_spin_clamped(
+                self._smart_auto_next_time,
+                config.get("auto_next_time_sec", self._smart_auto_next_time.value()),
+            )
+            self._set_spin_clamped(
+                self._smart_auto_next_time_max,
+                config.get("auto_next_time_max_sec", self._smart_auto_next_time_max.value()),
+            )
+
             if "engine_settings_expanded" in config:
                 self._engine_group.setChecked(bool(config.get("engine_settings_expanded")))
         finally:
@@ -654,11 +747,40 @@ class SolveModePanel(QGroupBox):
             "auto_next_penalty_max": int(self._div_auto_next_penalty_max.value()),
         }
 
+    def get_live_smart_autonext_config(self) -> Dict[str, int]:
+        return {
+            "auto_next_time_sec": int(self._smart_auto_next_time.value()),
+            "auto_next_time_max_sec": int(self._smart_auto_next_time_max.value()),
+        }
+
     def set_seed(self, seed: int) -> None:
         self._seed_spin.setValue(int(seed))
 
     def set_action_controls_visible(self, visible: bool) -> None:
         self._action_controls_widget.setVisible(bool(visible))
+
+    def set_config_editable(self, editable: bool) -> None:
+        self._config_editable = bool(editable)
+        self._mode_group_box.setEnabled(self._config_editable)
+        self._engine_group.setEnabled(self._config_editable)
+        runtime_editable = self._config_editable or self._is_running
+        for runtime_spin in (
+            self._live_auto_next_time,
+            self._live_auto_next_penalty,
+            self._div_auto_next_time_base,
+            self._div_auto_next_penalty_base,
+            self._div_auto_next_time_step,
+            self._div_auto_next_time_max,
+            self._div_auto_next_penalty_step,
+            self._div_auto_next_penalty_max,
+            self._smart_auto_next_time,
+            self._smart_auto_next_time_max,
+        ):
+            runtime_spin.setEnabled(runtime_editable)
+        mode_id = self._mode_group.checkedId()
+        self._live_autonext_set_button.setEnabled(self._is_running and mode_id == 4)
+        self._div_autonext_set_button.setEnabled(self._is_running and mode_id == 5)
+        self._smart_autonext_set_button.setEnabled(self._is_running and mode_id == 6)
 
     def start_button_text(self) -> str:
         return str(self._start_button.text())
@@ -701,6 +823,11 @@ class SolveModePanel(QGroupBox):
         self._live_diversified_radio.setToolTip(
             self.tr("Same as LIVE, but bans exact repeats of prior run best solutions")
         )
+        self._live_smart_radio.setText(self.tr("LIVE (Smart)"))
+        self._live_smart_radio.setToolTip(
+            self.tr("Diversified LIVE with auto-next after X seconds without score improvement")
+        )
+        self._live_smart_help_button.set_content(self._build_live_smart_help_content())
 
         self._single_time_limit.setSpecialValueText(self.tr("No limit"))
         self._timed_per_attempt.setSpecialValueText(self.tr("Auto"))
@@ -717,11 +844,8 @@ class SolveModePanel(QGroupBox):
         self._set_form_row_label(self._nbest_form_layout, self._nbest_per_attempt, self.tr("Per-Attempt Cut:"))
         self._set_form_row_label(self._nbest_form_layout, self._nbest_slice, self.tr("Slice Time:"))
         self._set_form_row_label(self._nbest_form_layout, self._nbest_patience, self.tr("Stall Patience:"))
-        self._set_form_row_label(self._test_form_layout, self._test_topn, self.tr("TopN:"))
-        self._set_form_row_label(self._live_form_layout, self._live_topn, self.tr("TopN:"))
         self._set_form_row_label(self._live_form_layout, self._live_auto_next_time, self.tr("AutoNext Time:"))
         self._set_form_row_label(self._live_form_layout, self._live_auto_next_penalty, self.tr("AutoNext Penalty ≤"))
-        self._set_form_row_label(self._div_form_layout, self._div_topn, self.tr("TopN:"))
         self._set_form_row_label(
             self._div_form_layout, self._div_auto_next_time_base, self.tr("AutoNext Time Base:")
         )
@@ -740,9 +864,16 @@ class SolveModePanel(QGroupBox):
         self._set_form_row_label(
             self._div_form_layout, self._div_auto_next_penalty_max, self.tr("AutoNext Penalty Max:")
         )
+        self._set_form_row_label(
+            self._smart_form_layout, self._smart_auto_next_time, self.tr("No-Improve Time:")
+        )
+        self._set_form_row_label(
+            self._smart_form_layout, self._smart_auto_next_time_max, self.tr("Max Improve Time:")
+        )
 
         self._live_autonext_set_button.setText(self.tr("SET"))
         self._div_autonext_set_button.setText(self.tr("SET"))
+        self._smart_autonext_set_button.setText(self.tr("SET"))
         self._engine_group.setTitle(self.tr("Engine Settings"))
         self._workers_label.setText(self.tr("Workers:"))
         self._seed_label.setText(self.tr("Random Seed:"))

@@ -26,6 +26,7 @@ class SettingsDialogValues:
     theme_id: str
     language_code: str
     rule_weight_max: int
+    top_n: int
 
 
 class SettingsDialog(QDialog):
@@ -41,6 +42,7 @@ class SettingsDialog(QDialog):
         developer_mode: bool,
         console_visible: bool,
         rule_weight_max: int,
+        top_n: int,
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
@@ -87,6 +89,11 @@ class SettingsDialog(QDialog):
         self._rule_weight_spin.setValue(normalize_rule_weight_max(rule_weight_max))
         form.addRow(self.tr("Rule Weight Maximum:"), self._rule_weight_spin)
 
+        self._top_n_spin = QSpinBox()
+        self._top_n_spin.setRange(1, 100)
+        self._top_n_spin.setValue(max(1, min(100, int(top_n))))
+        form.addRow(self.tr("Top-N:"), self._top_n_spin)
+
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -101,6 +108,7 @@ class SettingsDialog(QDialog):
             theme_id=str(self._theme_combo.currentData() or ""),
             language_code=str(self._language_combo.currentData() or ""),
             rule_weight_max=normalize_rule_weight_max(self._rule_weight_spin.value()),
+            top_n=max(1, min(100, int(self._top_n_spin.value()))),
         )
 
     @staticmethod

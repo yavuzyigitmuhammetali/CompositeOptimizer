@@ -60,7 +60,7 @@ class RunController:
         self._live_session_id = 0
 
         self._seed = 1
-        self._top_n = 5
+        self._top_n = 20
         self._auto_next_time_sec = 0
         self._auto_next_penalty = 0
         self._auto_next_time_base_sec = 0
@@ -70,7 +70,7 @@ class RunController:
         self._auto_next_penalty_step = 0
         self._auto_next_penalty_max = 0
 
-        # LIVE (Diversified) session-only fields.
+        # LIVE diversification session fields.
         self._session_bans: list[Dict[str, Any]] = []
         self._next_count: int = 0
         self._ban_count: int = 0
@@ -84,6 +84,7 @@ class RunController:
         self._start_time_ms: Optional[int] = None
         self._first_solution_time_ms: Optional[int] = None
         self._last_solution_time_ms: Optional[int] = None
+        self._last_best_update_time_ms: Optional[int] = None
 
         self._stop_requested = False
         self._pending_next: Optional[_PendingNext] = None
@@ -94,7 +95,7 @@ class RunController:
     def is_running(self) -> bool:
         with self._lock:
             if (
-                self._mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED)
+                self._is_live_mode(self._mode)
                 and self._live_idle
                 and not self._stop_requested
             ):
@@ -117,6 +118,14 @@ class RunController:
     def current_phase(self) -> LivePhase:
         with self._lock:
             return self._phase
+
+    @staticmethod
+    def _is_live_mode(mode: Optional[RunMode]) -> bool:
+        return mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED, RunMode.LIVE_SMART)
+
+    @staticmethod
+    def _uses_session_bans(mode: Optional[RunMode]) -> bool:
+        return mode in (RunMode.LIVE_DIVERSIFIED, RunMode.LIVE_SMART)
 
     def start_test(self, *, base_request: Dict[str, Any], top_n: int, seed: int) -> None:
         with self._lock:
@@ -301,11 +310,79 @@ class RunController:
                 }
             )
 
+    def start_live_smart(
+        self,
+        *,
+        base_request: Dict[str, Any],
+        top_n: int,
+        seed: int,
+        auto_next_time_sec: int = 20,
+        auto_next_time_max_sec: int = 100,
+        session_start: bool = True,
+    ) -> None:
+        with self._lock:
+            if self.is_running():
+                raise RuntimeError("A run is already active.")
+            self._base_request = dict(base_request)
+            self._mode = RunMode.LIVE_SMART
+            if session_start:
+                self._live_session_id += 1
+                self._session_bans = []
+                self._next_count = 0
+                self._ban_count = 0
+            self._run_id += 1
+            self._seed = int(seed)
+            self._top_n = int(top_n)
+
+            self._auto_next_time_sec = max(0, int(auto_next_time_sec))
+            self._auto_next_penalty = 0
+            self._auto_next_time_base_sec = int(self._auto_next_time_sec)
+            self._auto_next_time_step_sec = 0
+            self._auto_next_time_max_sec = max(0, int(auto_next_time_max_sec))
+            self._auto_next_penalty_base = 0
+            self._auto_next_penalty_step = 0
+            self._auto_next_penalty_max = 0
+
+            self._phase = LivePhase.FINDING_FIRST
+            self._live_idle = False
+            self._reset_run_state_locked()
+            self._start_time_ms = self._now_ms()
+
+            job_id = self._new_job_id_locked()
+            request = self._build_worker_request_locked(mode="live_smart", seed=self._seed)
+            self._worker.start(job_id=job_id, request=request)
+
+            self._emit(
+                {
+                    "type": "LIVE_RUN_STARTED",
+                    "payload": {
+                        "run_id": self._run_id,
+                        "seed": self._seed,
+                        "top_n": self._top_n,
+                        "auto_next_time_sec": self._auto_next_time_sec,
+                        "auto_next_time_max_sec": self._auto_next_time_max_sec,
+                        "auto_next_penalty": 0,
+                        "start_time_ms": self._start_time_ms,
+                        "session_id": self._live_session_id,
+                        "mode": self._mode.value if self._mode else None,
+                        "next_count": int(self._next_count),
+                        "ban_count": int(self._ban_count),
+                        "bans_applied": int(len(self._session_bans)),
+                    },
+                }
+            )
+            self._emit(
+                {
+                    "type": "LIVE_PHASE_CHANGED",
+                    "payload": {"run_id": self._run_id, "phase": self._phase.value},
+                }
+            )
+
     def stop(self) -> None:
         with self._lock:
             if self._job_id is None:
                 if (
-                    self._mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED)
+                    self._is_live_mode(self._mode)
                     and self._live_idle
                     and not self._stop_requested
                 ):
@@ -331,7 +408,7 @@ class RunController:
 
     def next(self) -> None:
         with self._lock:
-            if self._mode not in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
+            if not self._is_live_mode(self._mode):
                 return
             if self._job_id is None:
                 if self._live_idle and not self._stop_requested:
@@ -347,7 +424,7 @@ class RunController:
     def tick(self) -> None:
         """Call periodically (e.g. every 100-250ms) to evaluate auto-next triggers."""
         with self._lock:
-            if self._mode not in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED) or self._stop_requested:
+            if not self._is_live_mode(self._mode) or self._stop_requested:
                 return
             if self._job_id is None and not self._live_idle:
                 return
@@ -356,6 +433,22 @@ class RunController:
             if self._first_solution_time_ms is None:
                 return
             if self._best_penalty_so_far is None:
+                return
+
+            if self._mode == RunMode.LIVE_SMART:
+                now = self._now_ms()
+                if self._auto_next_time_max_sec > 0:
+                    elapsed_since_first_ms = now - self._first_solution_time_ms
+                    if elapsed_since_first_ms >= int(self._auto_next_time_max_sec * 1000):
+                        self._trigger_next_locked(LiveNextReason.TIME)
+                        return
+                if self._auto_next_time_sec <= 0:
+                    return
+                if self._last_best_update_time_ms is None:
+                    return
+                elapsed_ms = now - self._last_best_update_time_ms
+                if elapsed_ms >= int(self._auto_next_time_sec * 1000):
+                    self._trigger_next_locked(LiveNextReason.TIME)
                 return
 
             if self._best_penalty_so_far == 0:
@@ -377,8 +470,8 @@ class RunController:
     ) -> None:
         """Update LIVE auto-next criteria without restarting the solver/run."""
         with self._lock:
-            if self._mode == RunMode.LIVE_DIVERSIFIED:
-                # Diversified uses base/step/max; use update_live_diversified_autonext().
+            if self._mode in (RunMode.LIVE_DIVERSIFIED, RunMode.LIVE_SMART):
+                # Diversified/Smart use dedicated update methods.
                 return
             self._auto_next_time_sec = int(auto_next_time_sec)
             self._auto_next_penalty = int(auto_next_penalty_threshold)
@@ -409,6 +502,43 @@ class RunController:
                 elapsed_ms = now - self._first_solution_time_ms
                 if elapsed_ms >= int(self._auto_next_time_sec * 1000):
                     self._trigger_next_locked(LiveNextReason.TIME)
+
+    def update_live_smart_autonext(
+        self, *, auto_next_time_sec: int, auto_next_time_max_sec: int
+    ) -> None:
+        """Update LIVE (Smart) no-improvement timeout without restarting the solver/run."""
+        with self._lock:
+            if self._mode != RunMode.LIVE_SMART:
+                return
+            self._auto_next_time_sec = max(0, int(auto_next_time_sec))
+            self._auto_next_time_base_sec = int(self._auto_next_time_sec)
+            self._auto_next_time_max_sec = max(0, int(auto_next_time_max_sec))
+            self._auto_next_penalty = 0
+
+            if self._stop_requested:
+                return
+            if self._job_id is None and not self._live_idle:
+                return
+            if self._pending_next is not None:
+                return
+            if self._first_solution_time_ms is None:
+                return
+            if self._best_penalty_so_far is None:
+                return
+            if self._last_best_update_time_ms is None:
+                return
+
+            now = self._now_ms()
+            if self._auto_next_time_max_sec > 0:
+                elapsed_since_first_ms = now - self._first_solution_time_ms
+                if elapsed_since_first_ms >= int(self._auto_next_time_max_sec * 1000):
+                    self._trigger_next_locked(LiveNextReason.TIME)
+                    return
+            if self._auto_next_time_sec <= 0:
+                return
+            elapsed_since_best_ms = now - self._last_best_update_time_ms
+            if elapsed_since_best_ms >= int(self._auto_next_time_sec * 1000):
+                self._trigger_next_locked(LiveNextReason.TIME)
 
     def update_live_diversified_autonext(
         self,
@@ -499,6 +629,7 @@ class RunController:
         self._start_time_ms = None
         self._first_solution_time_ms = None
         self._last_solution_time_ms = None
+        self._last_best_update_time_ms = None
         self._stop_requested = False
         self._pending_next = None
         self._live_idle = False
@@ -526,15 +657,18 @@ class RunController:
                 solve["num_search_workers_requested"] = requested_workers_i
             solve["num_search_workers"] = 1
             solve["workers_note"] = "TEST mode forces workers=1 due to OR-Tools enumerate_all_solutions limitations."
-        if str(mode).lower() in {"live", "live_diversified"}:
+        mode_l = str(mode).lower()
+        if mode_l in {"live", "live_diversified", "live_smart"}:
             solve["objective"] = "on"
             solve["stream_improvements_only"] = True
-        if str(mode).lower() == "live_diversified":
+        if mode_l in {"live_diversified", "live_smart"}:
             solve["bans"] = deepcopy(self._session_bans)
             solve["next_count"] = int(self._next_count)
             solve["ban_count"] = int(self._ban_count)
             solve["auto_next_time_effective_sec"] = int(self._auto_next_time_sec)
             solve["auto_next_penalty_effective"] = int(self._auto_next_penalty)
+            if mode_l == "live_smart":
+                solve["auto_next_time_max_sec"] = int(self._auto_next_time_max_sec)
         base["solve"] = solve
         return base
 
@@ -598,7 +732,7 @@ class RunController:
         if self._first_solution_time_ms is None:
             self._first_solution_time_ms = timestamp_ms
             if (
-                self._mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED)
+                self._is_live_mode(self._mode)
                 and self._phase == LivePhase.FINDING_FIRST
             ):
                 self._phase = LivePhase.IMPROVING_CURRENT
@@ -612,7 +746,8 @@ class RunController:
         soft_total, soft_breakdown = self._compute_soft_penalty(payload)
         if self._best_penalty_so_far is None or soft_total < self._best_penalty_so_far:
             self._best_penalty_so_far = soft_total
-            if self._mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
+            self._last_best_update_time_ms = timestamp_ms
+            if self._is_live_mode(self._mode):
                 self._emit(
                     {
                         "type": "LIVE_BEST_UPDATED",
@@ -716,7 +851,7 @@ class RunController:
             if snapshot.changed:
                 out_payload["leaderboard"] = snapshot.entries
             self._emit({"type": "TEST_SOLUTION_FOUND", "payload": out_payload})
-        elif self._mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
+        elif self._is_live_mode(self._mode):
             self._emit(
                 {
                     "type": "LIVE_SOLUTION_FOUND",
@@ -733,7 +868,11 @@ class RunController:
             )
 
             # Evaluate auto-next triggers on solution arrival too.
-            if self._pending_next is None and self._first_solution_time_ms is not None:
+            if (
+                self._mode != RunMode.LIVE_SMART
+                and self._pending_next is None
+                and self._first_solution_time_ms is not None
+            ):
                 best = self._best_penalty_so_far
                 if best == 0:
                     self._trigger_next_locked(LiveNextReason.PERFECT_ZERO)
@@ -750,10 +889,12 @@ class RunController:
 
         pending_next = self._pending_next
         done_status = str(done_payload.get("status", "") or "")
+        done_status_upper = done_status.strip().upper()
         unexpected_done_in_live = (
-            mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED)
+            self._is_live_mode(mode)
             and not self._stop_requested
             and pending_next is None
+            and done_status_upper != "INFEASIBLE"
         )
         if unexpected_done_in_live:
             # Treat as idle-but-active; allow Next/Stop from user perspective.
@@ -784,6 +925,7 @@ class RunController:
                     "type": "TEST_RUN_STOPPED",
                     "payload": {
                         "run_id": run_id,
+                        "status": done_status,
                         "stop_time_ms": stop_time_ms,
                         "total_solutions_seen": total_seen,
                         "unique_solutions_seen": unique_seen,
@@ -793,12 +935,13 @@ class RunController:
             )
             return
 
-        if mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
+        if self._is_live_mode(mode):
             self._emit(
                 {
                     "type": "LIVE_RUN_STOPPED",
                     "payload": {
                         "run_id": run_id,
+                        "status": done_status,
                         "stop_time_ms": stop_time_ms,
                         "total_solutions_seen": total_seen,
                         "unique_solutions_seen": unique_seen,
@@ -824,6 +967,15 @@ class RunController:
                     auto_next_penalty_max=self._auto_next_penalty_max,
                     session_start=False,
                 )
+            elif mode == RunMode.LIVE_SMART:
+                self.start_live_smart(
+                    base_request=self._base_request or {},
+                    top_n=self._top_n,
+                    seed=pending_next.seed_new,
+                    auto_next_time_sec=self._auto_next_time_sec,
+                    auto_next_time_max_sec=self._auto_next_time_max_sec,
+                    session_start=False,
+                )
             else:
                 self.start_live(
                     base_request=self._base_request or {},
@@ -835,7 +987,18 @@ class RunController:
                 )
 
     def _handle_idle_locked(self, idle_payload: Dict[str, Any]) -> None:
-        if self._mode not in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
+        if not self._is_live_mode(self._mode):
+            return
+        idle_status = str(idle_payload.get("status", "") or "").strip().upper()
+        if idle_status == "INFEASIBLE":
+            # Treat infeasible-idle as a terminal stop so UI exits solving state.
+            self._handle_done_locked(
+                {
+                    "status": "INFEASIBLE",
+                    "elapsed_s": idle_payload.get("elapsed_s"),
+                    "solution_count": idle_payload.get("solution_count"),
+                }
+            )
             return
         self._live_idle = True
         self._emit(
@@ -851,9 +1014,9 @@ class RunController:
         )
 
     def _trigger_next_locked(self, reason: LiveNextReason) -> None:
-        if self._mode not in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED) or self._pending_next is not None:
+        if not self._is_live_mode(self._mode) or self._pending_next is not None:
             return
-        if self._mode == RunMode.LIVE_DIVERSIFIED:
+        if self._uses_session_bans(self._mode):
             best_entry: Optional[Dict[str, Any]] = None
             if self._leaderboard is not None:
                 best_list = self._leaderboard.best_list()
@@ -929,6 +1092,15 @@ class RunController:
                     auto_next_penalty_base=self._auto_next_penalty_base,
                     auto_next_penalty_step=self._auto_next_penalty_step,
                     auto_next_penalty_max=self._auto_next_penalty_max,
+                    session_start=False,
+                )
+            elif self._mode == RunMode.LIVE_SMART:
+                self.start_live_smart(
+                    base_request=self._base_request or {},
+                    top_n=self._top_n,
+                    seed=seed_new,
+                    auto_next_time_sec=self._auto_next_time_sec,
+                    auto_next_time_max_sec=self._auto_next_time_max_sec,
                     session_start=False,
                 )
             else:

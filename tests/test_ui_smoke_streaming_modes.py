@@ -318,3 +318,46 @@ def test_ui_smoke_live_autonext_set_updates_controller(qapp, monkeypatch):
 
     assert calls == [(12, 34)]
     window.close()
+
+
+@pytest.mark.smoke
+def test_ui_smoke_live_smart_autonext_set_updates_controller(qapp, monkeypatch):
+    from PySide6.QtTest import QTest
+
+    worker = _FakeWorkerClient()
+    from sst.ui.main_window import MainWindow
+
+    window = MainWindow(worker_client=worker)
+    _patch_window_for_smoke(
+        window,
+        solve_cfg={
+            "mode": "live_smart",
+            "top_n": 3,
+            "random_seed": 10,
+            "auto_next_time_sec": 0,
+        },
+        monkeypatch=monkeypatch,
+    )
+    window.show()
+    QTest.qWait(10)
+
+    window._solve_mode_panel._live_smart_radio.click()
+    window._solve_mode_panel._start_button.click()
+    QTest.qWait(10)
+
+    assert worker.last_request is not None
+    assert worker.last_request.get("solve", {}).get("mode") == "live_smart"
+
+    calls = []
+
+    def _spy(*, auto_next_time_sec: int, auto_next_time_max_sec: int) -> None:
+        calls.append((int(auto_next_time_sec), int(auto_next_time_max_sec)))
+
+    monkeypatch.setattr(window._run_controller, "update_live_smart_autonext", _spy, raising=True)
+
+    window._solve_mode_panel._smart_auto_next_time.setValue(15)
+    window._solve_mode_panel._smart_autonext_set_button.click()
+    QTest.qWait(10)
+
+    assert calls == [(15, 100)]
+    window.close()

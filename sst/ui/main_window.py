@@ -4,9 +4,11 @@ Main window for the SST Composite Optimizer UI.
 from __future__ import annotations
 
 import json
+import os
 import time
 import uuid
 from datetime import datetime
+from enum import IntEnum
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -30,6 +32,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSplitter,
+    QStackedWidget,
     QStatusBar,
     QVBoxLayout,
     QWidget,
@@ -45,6 +48,7 @@ from sst.ui.panels.basic_mode_panel import BasicModePanel
 from sst.ui.panels.solve_mode_panel import SolveModePanel
 from sst.ui.panels.results_panel import ResultsPanel
 from sst.ui.dialogs.settings_dialog import SettingsDialog, SettingsDialogValues
+from sst.ui.dialogs.test_pipeline_dialog import TestPipelineDialog
 from sst.ui.adaptive import (
     AdaptiveMetrics,
     ViewportClass,
@@ -79,9 +83,23 @@ from sst.ui.theme import (
     build_stylesheet,
     normalize_theme_id,
 )
+from sst.ui.widgets import WorkflowStepper
 from sst.ipc_validation import validate_run_event, validate_worker_message
 from sst.run_controller import RunController
 from sst.run_modes import RunMode
+
+
+WORKFLOW_VARIANT_STAGED = "staged"
+WORKFLOW_VARIANT_CLASSIC = "classic"
+DEFAULT_GLOBAL_TOP_N = 20
+SOLVE_LAST_CONFIG_SETTINGS_KEY = "solve/last_config_json"
+
+
+class WorkflowStep(IntEnum):
+    INPUTS = 1
+    RULES = 2
+    SOLVE = 3
+    RESULTS = 4
 
 
 class _QtWorkerClient:
@@ -111,6 +129,8 @@ class MainWindow(QMainWindow):
     solution_received = Signal(dict)
     progress_received = Signal(dict)
     run_event_received = Signal(dict)
+    _FORCE_STOP_TIMEOUT_MS = 2000
+    _FORCE_STOP_RESTART_TIMEOUT_MS = 8000
 
     def __init__(
         self,
@@ -163,15 +183,23 @@ class MainWindow(QMainWindow):
         self._basic_profile_dirty: bool = False
         self._rule_profile_applying: bool = False
         self._basic_profile_applying: bool = False
+        self._current_step: int = int(WorkflowStep.INPUTS)
+        self._is_config_locked_for_run: bool = False
         self._settings = QSettings()
         dev_mode_value = str(self._settings.value("ui/developer_mode", "false")).strip().lower()
         self._dev_mode_enabled = dev_mode_value in {"1", "true", "yes", "on"}
         console_value = str(self._settings.value("ui/console_visible", "true")).strip().lower()
         self._console_visible_preference = console_value in {"1", "true", "yes", "on"}
+        self._workflow_variant = self._detect_workflow_variant()
         theme_value = self._settings.value("ui/theme", DEFAULT_THEME)
         self._current_theme = normalize_theme_id(str(theme_value or DEFAULT_THEME))
         rule_weight_max_value = self._settings.value("ui/rule_weight_max", DEFAULT_RULE_WEIGHT_MAX)
         self._rule_weight_max = normalize_rule_weight_max(rule_weight_max_value)
+        top_n_value = self._settings.value("solve/top_n", DEFAULT_GLOBAL_TOP_N)
+        self._global_top_n = self._normalize_top_n(top_n_value)
+        self._workflow_stepper: Optional[WorkflowStepper] = None
+        self._workflow_stack: Optional[QStackedWidget] = None
+        self._test_lab_dialog: Optional[TestPipelineDialog] = None
 
         app = QApplication.instance()
         self._translation_manager: Optional[TranslationManager] = translation_manager
@@ -189,6 +217,170 @@ class MainWindow(QMainWindow):
         self._connect_signals()
         self._load_ui_profiles()
         self._apply_adaptive_layout(force=True)
+
+    def _detect_workflow_variant(self) -> str:
+        env_value = str(os.getenv("SST_UI_WORKFLOW_VARIANT", "") or "").strip().lower()
+        if env_value in {WORKFLOW_VARIANT_STAGED, WORKFLOW_VARIANT_CLASSIC}:
+            return env_value
+        settings_value = str(
+            self._settings.value("ui/workflow_variant", WORKFLOW_VARIANT_STAGED)
+            or WORKFLOW_VARIANT_STAGED
+        ).strip().lower()
+        if settings_value in {WORKFLOW_VARIANT_STAGED, WORKFLOW_VARIANT_CLASSIC}:
+            return settings_value
+        return WORKFLOW_VARIANT_STAGED
+
+    def _is_staged_workflow(self) -> bool:
+        return self._workflow_variant == WORKFLOW_VARIANT_STAGED
+
+    @staticmethod
+    def _normalize_workflow_step(step: int) -> WorkflowStep:
+        try:
+            value = int(step)
+        except Exception:
+            value = int(WorkflowStep.INPUTS)
+        value = max(int(WorkflowStep.INPUTS), min(int(WorkflowStep.RESULTS), value))
+        return WorkflowStep(value)
+
+    @Slot(int)
+    def _on_workflow_step_requested(self, step: int) -> None:
+        self._go_to_step(step, source="stepper")
+
+    def _go_to_step(self, step: int, *, source: str) -> None:
+        del source  # Reserved for future telemetry.
+        if not self._is_staged_workflow():
+            self._current_step = int(self._normalize_workflow_step(step))
+            return
+        normalized = self._normalize_workflow_step(step)
+        self._current_step = int(normalized)
+        if self._workflow_stepper is not None:
+            self._workflow_stepper.set_current_step(int(normalized))
+        if self._workflow_stack is not None and normalized in (
+            WorkflowStep.INPUTS,
+            WorkflowStep.RULES,
+            WorkflowStep.SOLVE,
+        ):
+            self._workflow_stack.setCurrentIndex(int(normalized) - 1)
+        if normalized == WorkflowStep.RULES and hasattr(self, "_rule_panel"):
+            refresh = getattr(self._rule_panel, "refresh_cards_layout", None)
+            if callable(refresh):
+                QTimer.singleShot(0, refresh)
+                QTimer.singleShot(50, refresh)
+        self._apply_step_layout()
+
+    def _apply_step_layout(self) -> None:
+        if not self._is_staged_workflow():
+            return
+        if self._main_splitter is None:
+            return
+        results_step = self._current_step == int(WorkflowStep.RESULTS)
+        self._left_scroll.setVisible(not results_step)
+        self._results_panel.setVisible(results_step)
+        if self._current_step == int(WorkflowStep.RESULTS):
+            self._left_scroll.setMinimumWidth(0)
+        else:
+            viewport = self._adaptive_metrics.viewport if self._adaptive_metrics is not None else None
+            if viewport == ViewportClass.SMALL:
+                self._left_scroll.setMinimumWidth(180)
+            elif viewport == ViewportClass.MEDIUM:
+                self._left_scroll.setMinimumWidth(220)
+            else:
+                self._left_scroll.setMinimumWidth(240)
+        self._left_scroll.setMaximumWidth(16777215)
+        total = max(2, int(self._main_splitter.width()) or int(self.width()) or 2)
+        if results_step:
+            left = 0
+            right = max(1, total - left)
+        else:
+            right = 0
+            left = max(1, total - right)
+        self._main_splitter.setSizes([left, right])
+
+    def _set_workflow_read_only_for_run(self, locked: bool) -> None:
+        self._is_config_locked_for_run = bool(locked)
+        if not self._is_staged_workflow():
+            return
+        if self._workflow_stepper is not None:
+            self._workflow_stepper.set_step_read_only(
+                int(WorkflowStep.INPUTS), self._is_config_locked_for_run
+            )
+            self._workflow_stepper.set_step_read_only(
+                int(WorkflowStep.RULES), self._is_config_locked_for_run
+            )
+            self._workflow_stepper.set_step_read_only(
+                int(WorkflowStep.SOLVE), self._is_config_locked_for_run
+            )
+            self._workflow_stepper.set_step_read_only(int(WorkflowStep.RESULTS), False)
+        editable = not self._is_config_locked_for_run
+        if hasattr(self, "_basic_profiles_frame"):
+            self._basic_profiles_frame.setEnabled(editable)
+        if hasattr(self, "_basic_mode_panel"):
+            self._basic_mode_panel.setEnabled(editable)
+        if hasattr(self, "_rule_profiles_frame"):
+            self._rule_profiles_frame.setEnabled(editable)
+        if hasattr(self, "_rule_panel"):
+            self._rule_panel.setEnabled(editable)
+        if hasattr(self, "_solve_mode_panel"):
+            self._solve_mode_panel.set_config_editable(editable)
+
+    def _configure_staged_workflow(
+        self, *, main_layout: QVBoxLayout, left_layout: QVBoxLayout
+    ) -> None:
+        self._workflow_stepper = WorkflowStepper()
+        self._workflow_stepper.step_requested.connect(self._on_workflow_step_requested)
+        main_layout.insertWidget(1, self._workflow_stepper)
+        self._left_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        while left_layout.count():
+            item = left_layout.takeAt(0)
+            if item is None:
+                continue
+            widget = item.widget()
+            if widget is not None:
+                widget.setParent(None)
+
+        self._workflow_stack = QStackedWidget()
+        self._workflow_stack.setObjectName("workflowStack")
+
+        inputs_content = QWidget()
+        inputs_layout = QVBoxLayout(inputs_content)
+        inputs_layout.setContentsMargins(0, 0, 0, 0)
+        inputs_layout.setSpacing(10)
+        inputs_layout.addWidget(self._basic_profiles_frame)
+        inputs_layout.addWidget(self._basic_mode_panel)
+        inputs_layout.addStretch()
+        inputs_page = QScrollArea()
+        inputs_page.setWidgetResizable(True)
+        inputs_page.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        inputs_page.setFrameShape(QFrame.Shape.NoFrame)
+        inputs_page.setWidget(inputs_content)
+
+        rules_content = QWidget()
+        rules_layout = QVBoxLayout(rules_content)
+        rules_layout.setContentsMargins(0, 0, 0, 0)
+        rules_layout.setSpacing(10)
+        rules_layout.addWidget(self._rule_profiles_frame)
+        self._rule_panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        rules_layout.addWidget(self._rule_panel, 1)
+        rules_content.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+        solve_content = QWidget()
+        solve_layout = QVBoxLayout(solve_content)
+        solve_layout.setContentsMargins(0, 0, 0, 0)
+        solve_layout.setSpacing(10)
+        solve_layout.addWidget(self._solve_mode_panel)
+        solve_layout.addStretch()
+        solve_page = QScrollArea()
+        solve_page.setWidgetResizable(True)
+        solve_page.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        solve_page.setFrameShape(QFrame.Shape.NoFrame)
+        solve_page.setWidget(solve_content)
+
+        self._workflow_stack.addWidget(inputs_page)
+        self._workflow_stack.addWidget(rules_content)
+        self._workflow_stack.addWidget(solve_page)
+        left_layout.addWidget(self._workflow_stack)
+        self._go_to_step(int(WorkflowStep.INPUTS), source="init")
 
     def _setup_ui(self) -> None:
         """Set up the user interface."""
@@ -215,6 +407,7 @@ class MainWindow(QMainWindow):
         self._left_scroll = QScrollArea()
         self._left_scroll.setWidgetResizable(True)
         self._left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._left_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self._left_scroll.setMinimumWidth(280)
         self._left_scroll.setMaximumWidth(16777215)
 
@@ -311,6 +504,8 @@ class MainWindow(QMainWindow):
 
         # Solve Mode Panel
         self._solve_mode_panel = SolveModePanel()
+        self._solve_mode_panel.set_global_top_n(self._global_top_n)
+        self._restore_solve_config_from_settings()
         left_layout.addWidget(self._solve_mode_panel)
         self._basic_mode_panel.panels_changed.connect(self._on_basic_profile_controls_changed)
 
@@ -319,8 +514,9 @@ class MainWindow(QMainWindow):
         self._solve_mode_panel.stop_requested.connect(self._on_stop_clicked)
         self._solve_mode_panel.next_requested.connect(self._on_next_clicked)
         self._solve_mode_panel.autonext_set_requested.connect(self._on_autonext_set_requested)
-        self._solve_mode_panel.config_changed.connect(self._sync_header_solve_actions)
+        self._solve_mode_panel.config_changed.connect(self._on_solve_panel_config_changed)
         self._solve_mode_panel.set_action_controls_visible(False)
+        self._rule_panel.test_lab_requested.connect(self._on_open_test_lab)
 
         left_layout.addStretch()
         self._left_scroll.setWidget(left_widget)
@@ -341,9 +537,12 @@ class MainWindow(QMainWindow):
 
         # Menu bar
         self._setup_menu_bar()
+        if self._is_staged_workflow():
+            self._configure_staged_workflow(main_layout=main_layout, left_layout=left_layout)
         self._setup_tab_order()
         self._apply_theme(self._current_theme, persist=False)
         self._sync_header_solve_actions()
+        self._set_workflow_read_only_for_run(False)
 
     def _create_header(self) -> QFrame:
         """Create the header bar with status indicators."""
@@ -538,6 +737,9 @@ class MainWindow(QMainWindow):
         self._refresh_theme_menu_checks()
 
     def _setup_tab_order(self) -> None:
+        if self._is_staged_workflow() and self._workflow_stepper is not None:
+            self.setTabOrder(self._header_settings_button, self._workflow_stepper)
+            self.setTabOrder(self._workflow_stepper, self._basic_profiles_combo)
         self.setTabOrder(self._rule_profiles_combo, self._rule_profiles_new_button)
         self.setTabOrder(self._rule_profiles_new_button, self._rule_profiles_save_button)
         self.setTabOrder(self._rule_profiles_save_button, self._rule_panel)
@@ -1169,11 +1371,117 @@ class MainWindow(QMainWindow):
     def _on_header_next_clicked(self) -> None:
         self._solve_mode_panel._next_button.click()
 
+    def _dispose_test_lab_dialog(self) -> None:
+        dialog = self._test_lab_dialog
+        self._test_lab_dialog = None
+        if dialog is None:
+            return
+        try:
+            dialog.shutdown()
+        except Exception:
+            pass
+        try:
+            dialog.close()
+        except Exception:
+            pass
+        try:
+            dialog.deleteLater()
+        except Exception:
+            pass
+
+    def _on_open_test_lab(self) -> None:
+        # Always open a fresh Test Lab session.
+        self._dispose_test_lab_dialog()
+        self._test_lab_dialog = TestPipelineDialog(
+            request_builder=self._build_test_lab_request,
+            apply_recommendations_handler=self._apply_test_lab_recommendations,
+            rule_weight_max=int(self._rule_weight_max),
+            parent=self,
+        )
+        try:
+            self._test_lab_dialog.set_request(self._build_test_lab_request())
+        except Exception as exc:
+            self._log(f"Failed to prepare Test Lab request: {exc}")
+        self._test_lab_dialog.show()
+        self._test_lab_dialog.raise_()
+        self._test_lab_dialog.activateWindow()
+
+    def _apply_test_lab_recommendations(self, recommendations: List[Dict[str, Any]]) -> bool:
+        if not isinstance(recommendations, list) or not recommendations:
+            return False
+
+        suggested_by_name: Dict[str, int] = {}
+        for item in recommendations:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("rule_name", "")).strip()
+            if not name:
+                continue
+            try:
+                suggested = int(item.get("suggested_weight", 0) or 0)
+            except Exception:
+                continue
+            if suggested <= 0:
+                continue
+            suggested_by_name[name] = suggested
+        if not suggested_by_name:
+            return False
+
+        weight_max = int(self._rule_panel.rule_weight_max())
+        rules = self._rule_panel.get_rules_config()
+        drop_off = self._rule_panel.get_drop_off_config()
+
+        changed_count = 0
+        updated_rules: List[Dict[str, Any]] = []
+        for config in rules:
+            if not isinstance(config, dict):
+                continue
+            item = dict(config)
+            name = str(item.get("name", "")).strip()
+            mode = str(item.get("mode", "SOFT")).upper()
+            enabled = bool(item.get("enabled", True))
+            if enabled and mode == "SOFT" and name in suggested_by_name:
+                previous = int(item.get("weight", 1) or 1)
+                new_weight = max(1, min(weight_max, int(suggested_by_name[name])))
+                if new_weight != previous:
+                    item["weight"] = int(new_weight)
+                    changed_count += 1
+            updated_rules.append(item)
+
+        updated_drop_off = dict(drop_off) if isinstance(drop_off, dict) else {}
+        if updated_drop_off and bool(updated_drop_off.get("enabled", True)) and "DropOffStrategy" in suggested_by_name:
+            try:
+                prev_drop_weight = int(updated_drop_off.get("weight", 10) or 0)
+            except Exception:
+                prev_drop_weight = 10
+            new_drop_weight = max(0, min(weight_max, int(suggested_by_name["DropOffStrategy"])))
+            if new_drop_weight != prev_drop_weight:
+                updated_drop_off["weight"] = int(new_drop_weight)
+                changed_count += 1
+
+        if changed_count <= 0:
+            return False
+
+        applied = self._rule_panel.set_profile_config(
+            rules=updated_rules,
+            drop_off=updated_drop_off,
+            emit_changed=True,
+        )
+        if not applied:
+            return False
+
+        self._log(f"Test Lab applied {changed_count} recommended soft weight updates.")
+        return True
+
     def _sync_header_solve_actions(self) -> None:
         self._header_start_button.setText(self._solve_mode_panel.start_button_text())
         self._header_start_button.setEnabled(self._solve_mode_panel._start_button.isEnabled())
         self._header_stop_button.setEnabled(self._solve_mode_panel._stop_button.isEnabled())
         self._header_next_button.setEnabled(self._solve_mode_panel._next_button.isEnabled())
+
+    def _on_solve_panel_config_changed(self) -> None:
+        self._sync_header_solve_actions()
+        self._persist_solve_config_to_settings()
 
     def _theme_label(self, theme_id: str) -> str:
         if theme_id == THEME_LIGHT:
@@ -1226,6 +1534,14 @@ class MainWindow(QMainWindow):
             options.append((str(option.code), self._language_label(str(option.code))))
         return options
 
+    @staticmethod
+    def _normalize_top_n(value: Any) -> int:
+        try:
+            candidate = int(value)
+        except Exception:
+            candidate = int(DEFAULT_GLOBAL_TOP_N)
+        return max(1, min(100, int(candidate)))
+
     def _create_settings_dialog(self) -> SettingsDialog:
         current_language = (
             self._translation_manager.current_language()
@@ -1245,6 +1561,7 @@ class MainWindow(QMainWindow):
             developer_mode=self._dev_mode_enabled,
             console_visible=bool(self._log_dock.isVisible()),
             rule_weight_max=int(self._rule_weight_max),
+            top_n=int(self._global_top_n),
             parent=self,
         )
 
@@ -1252,8 +1569,16 @@ class MainWindow(QMainWindow):
         self._developer_mode_action.setChecked(bool(values.developer_mode))
         self._console_visible_action.setChecked(bool(values.console_visible))
         self._set_rule_weight_max(int(values.rule_weight_max), persist=True)
+        self._set_global_top_n(int(values.top_n), persist=True)
         self._apply_theme(str(values.theme_id), persist=True)
         self._apply_language_selection(str(values.language_code), persist=True)
+
+    def _set_global_top_n(self, value: int, *, persist: bool) -> None:
+        normalized = self._normalize_top_n(value)
+        self._global_top_n = normalized
+        self._solve_mode_panel.set_global_top_n(normalized, emit_changed=True)
+        if persist:
+            self._settings.setValue("solve/top_n", int(normalized))
 
     def _on_open_settings_action_triggered(self) -> None:
         dialog = self._create_settings_dialog()
@@ -1265,6 +1590,11 @@ class MainWindow(QMainWindow):
         normalized = normalize_rule_weight_max(value)
         self._rule_weight_max = normalized
         self._rule_panel.set_rule_weight_max(normalized, emit_changed=True)
+        if self._test_lab_dialog is not None:
+            try:
+                self._test_lab_dialog.set_rule_weight_max(int(normalized))
+            except Exception:
+                pass
         if persist:
             self._settings.setValue("ui/rule_weight_max", normalized)
         self._refresh_rule_weight_max_menu_label()
@@ -1397,6 +1727,12 @@ class MainWindow(QMainWindow):
             retranslate = getattr(panel, "retranslate_ui", None)
             if callable(retranslate):
                 retranslate()
+        if self._workflow_stepper is not None:
+            self._workflow_stepper.retranslate_ui()
+            self._workflow_stepper.set_current_step(self._current_step)
+        if self._test_lab_dialog is not None:
+            self._test_lab_dialog.retranslate_ui()
+        self._set_workflow_read_only_for_run(self._is_config_locked_for_run)
         self._sync_header_solve_actions()
 
     def _set_compact_mode_for_panel(self, panel: QWidget, compact: bool) -> None:
@@ -1410,7 +1746,7 @@ class MainWindow(QMainWindow):
         compact = metrics.compact_mode
         viewport = metrics.viewport
 
-        if not force and viewport == self._last_viewport:
+        if not force and viewport == self._last_viewport and not self._is_staged_workflow():
             return
 
         self.setProperty("compactMode", compact)
@@ -1431,7 +1767,10 @@ class MainWindow(QMainWindow):
             self._left_scroll.setMinimumWidth(240)
             self._left_scroll.setMaximumWidth(16777215)
             self._log_text.setMaximumHeight(250)
-        self._main_splitter.setSizes(horizontal_split_sizes(metrics))
+        if self._is_staged_workflow():
+            self._apply_step_layout()
+        else:
+            self._main_splitter.setSizes(horizontal_split_sizes(metrics))
 
         for panel in (self._rule_panel, self._basic_mode_panel, self._solve_mode_panel, self._results_panel):
             self._set_compact_mode_for_panel(panel, compact)
@@ -1480,6 +1819,12 @@ class MainWindow(QMainWindow):
             self._controller_seen_signatures = set()
             self._controller_best_penalty = None
             self._controller_solutions_total = 0
+            seed = payload.get("seed")
+            if seed is not None:
+                try:
+                    self._solve_mode_panel.set_seed(int(seed))
+                except Exception:
+                    pass
             self._last_controller_ui_refresh_s = 0.0
             self._solve_start_time = time.monotonic()
             self._set_elapsed_value("00:00.00")
@@ -1491,7 +1836,7 @@ class MainWindow(QMainWindow):
             note = payload.get("note")
             if isinstance(note, str) and note:
                 self._log(note)
-            if self._controller_run_mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
+            if self._controller_run_mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED, RunMode.LIVE_SMART):
                 try:
                     if not was_pending_restart:
                         self._results_panel.reset_session()
@@ -1513,7 +1858,7 @@ class MainWindow(QMainWindow):
                 except Exception:
                     pass
 
-            if self._controller_run_mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
+            if self._controller_run_mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED, RunMode.LIVE_SMART):
                 self._set_phase_value("FINDING_FIRST")
                 self._live_tick_timer.start()
                 self._set_status_value("LIVE")
@@ -1523,6 +1868,7 @@ class MainWindow(QMainWindow):
                 self._set_status_value("TEST")
 
             self._solve_mode_panel.set_running(True)
+            self._set_workflow_read_only_for_run(True)
             self._sync_header_solve_actions()
             self._elapsed_timer.start()
             return
@@ -1538,6 +1884,8 @@ class MainWindow(QMainWindow):
             msg = "LIVE (Idle)" if not status else f"LIVE (Idle: {status})"
             self._set_status_value(msg)
             self._statusbar.showMessage(self.tr("Live: idle (waiting for Next/Stop)"))
+            if self._is_infeasible_status(status):
+                self._on_infeasible_solve_detected()
             return
 
         if event_type in {"TEST_SOLUTION_FOUND", "LIVE_SOLUTION_FOUND"}:
@@ -1577,7 +1925,7 @@ class MainWindow(QMainWindow):
                     self._set_best_score_value(self._controller_best_penalty)
             if leaderboard is not None:
                 try:
-                    if self._controller_run_mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
+                    if self._controller_run_mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED, RunMode.LIVE_SMART):
                         self._results_panel.update_live_leaderboard(
                             run_id=int(payload.get("run_id") or 0),
                             entries=leaderboard,
@@ -1611,42 +1959,60 @@ class MainWindow(QMainWindow):
             if event_type == "LIVE_RUN_STOPPED" and self._controller_pending_restart:
                 # This stop is part of an immediate Next->restart sequence; avoid UI flicker.
                 return
+            status = payload.get("status")
             self._controller_pending_restart = False
             self._live_tick_timer.stop()
             self._set_idle_state()
             self._controller_mode_active = False
+            if self._is_infeasible_status(status):
+                self._on_infeasible_solve_detected()
             return
 
-    def _build_request(self) -> Dict[str, Any]:
-        """Build the solve request from UI state."""
+    def _build_request_payload(self, *, include_artifacts: bool) -> Dict[str, Any]:
+        """Build a solve payload from current UI state."""
         panels = self._basic_mode_panel.get_panels()
         locks = self._basic_mode_panel.get_derived_locks()
         rules = self._rule_panel.get_rules_config()
         drop_off = self._rule_panel.get_drop_off_config()
         solve = self._solve_mode_panel.get_solve_config()
 
-        # Create artifacts config
-        job_id = str(uuid.uuid4())[:8]
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        self._artifacts_dir = self._artifacts_base_dir() / f"{timestamp}_{job_id}"
-        self._artifacts_dir.mkdir(parents=True, exist_ok=True)
-        output_dir = str(self._artifacts_dir.resolve())
-
-        return {
+        payload: Dict[str, Any] = {
             "panels": panels,
             "locks": locks,
             "rules": rules,
             "drop_off": drop_off,
             "solve": solve,
-            "artifacts": {
+        }
+        if include_artifacts:
+            job_id = str(uuid.uuid4())[:8]
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            self._artifacts_dir = self._artifacts_base_dir() / f"{timestamp}_{job_id}"
+            self._artifacts_dir.mkdir(parents=True, exist_ok=True)
+            output_dir = str(self._artifacts_dir.resolve())
+            payload["artifacts"] = {
                 "render": True,
                 "output_dir": output_dir,
                 "base_name": "solution",
                 "include_all_solutions": True,
                 "include_json": True,
                 "symmetry_line": True,
-            },
-        }
+            }
+        else:
+            payload["artifacts"] = {
+                "render": False,
+                "include_all_solutions": False,
+                "include_json": False,
+                "symmetry_line": False,
+            }
+        return payload
+
+    def _build_request(self) -> Dict[str, Any]:
+        """Build the solve request from UI state."""
+        return self._build_request_payload(include_artifacts=True)
+
+    def _build_test_lab_request(self) -> Dict[str, Any]:
+        """Build a lightweight request snapshot for Test Lab."""
+        return self._build_request_payload(include_artifacts=False)
 
     @staticmethod
     def _artifacts_base_dir() -> Path:
@@ -1665,6 +2031,7 @@ class MainWindow(QMainWindow):
         # Validate input
         validation = self._basic_mode_panel.validate()
         if not validation["valid"]:
+            self._go_to_step(int(WorkflowStep.INPUTS), source="validation_error")
             QMessageBox.warning(
                 self,
                 self.tr("Validation Error"),
@@ -1687,6 +2054,7 @@ class MainWindow(QMainWindow):
         self._log(f"Starting solve with {len(request['panels'])} panels, {len(request['rules'])} rules")
         self._controller_current_run_id = None
         self._clear_best_scores(include_all_runs=True)
+        self._go_to_step(int(WorkflowStep.RESULTS), source="start")
 
         # Save request to artifacts dir
         if self._artifacts_dir:
@@ -1709,7 +2077,7 @@ class MainWindow(QMainWindow):
             self._controller_best_penalty = None
             self._run_controller.start_test(
                 base_request=request,
-                top_n=int(solve_cfg.get("top_n", 10)),
+                top_n=int(solve_cfg.get("top_n", self._global_top_n)),
                 seed=int(solve_cfg.get("random_seed", 1)),
             )
         elif mode == "live":
@@ -1722,7 +2090,7 @@ class MainWindow(QMainWindow):
             self._controller_best_penalty = None
             self._run_controller.start_live(
                 base_request=request,
-                top_n=int(solve_cfg.get("top_n", 10)),
+                top_n=int(solve_cfg.get("top_n", self._global_top_n)),
                 seed=int(solve_cfg.get("random_seed", 1)),
                 auto_next_time_sec=int(solve_cfg.get("auto_next_time_sec", 0)),
                 auto_next_penalty_threshold=int(solve_cfg.get("auto_next_penalty_threshold", 0)),
@@ -1737,7 +2105,7 @@ class MainWindow(QMainWindow):
             self._controller_best_penalty = None
             self._run_controller.start_live_diversified(
                 base_request=request,
-                top_n=int(solve_cfg.get("top_n", 10)),
+                top_n=int(solve_cfg.get("top_n", self._global_top_n)),
                 seed=int(solve_cfg.get("random_seed", 1)),
                 auto_next_time_base_sec=int(solve_cfg.get("auto_next_time_base_sec", solve_cfg.get("auto_next_time_sec", 0))),
                 auto_next_time_step_sec=int(solve_cfg.get("auto_next_time_step_sec", 0)),
@@ -1745,6 +2113,21 @@ class MainWindow(QMainWindow):
                 auto_next_penalty_base=int(solve_cfg.get("auto_next_penalty_base", solve_cfg.get("auto_next_penalty_threshold", 0))),
                 auto_next_penalty_step=int(solve_cfg.get("auto_next_penalty_step", 0)),
                 auto_next_penalty_max=int(solve_cfg.get("auto_next_penalty_max", 0)),
+            )
+        elif mode == "live_smart":
+            self._controller_mode_active = True
+            self._controller_pending_restart = False
+            self._controller_run_mode = RunMode.LIVE_SMART
+            self._controller_run_start_ms = None
+            self._controller_first_solution_ms = None
+            self._controller_seen_signatures = set()
+            self._controller_best_penalty = None
+            self._run_controller.start_live_smart(
+                base_request=request,
+                top_n=int(solve_cfg.get("top_n", self._global_top_n)),
+                seed=int(solve_cfg.get("random_seed", 1)),
+                auto_next_time_sec=int(solve_cfg.get("auto_next_time_sec", 20)),
+                auto_next_time_max_sec=int(solve_cfg.get("auto_next_time_max_sec", 100)),
             )
         else:
             self._controller_run_mode = None
@@ -1990,6 +2373,7 @@ class MainWindow(QMainWindow):
         """Handle worker started."""
         self._set_status_value("Solving...")
         self._solve_mode_panel.set_running(True)
+        self._set_workflow_read_only_for_run(True)
         self._sync_header_solve_actions()
         self._elapsed_timer.start()
         self._log("Solve started")
@@ -2007,6 +2391,8 @@ class MainWindow(QMainWindow):
 
         # Load final results from artifacts
         self._load_artifacts()
+        if self._is_infeasible_status(status):
+            self._on_infeasible_solve_detected()
 
     @Slot(str)
     def _on_worker_error(self, error_message: str) -> None:
@@ -2048,6 +2434,7 @@ class MainWindow(QMainWindow):
         self._elapsed_timer.stop()
         self._set_status_value("Idle")
         self._set_elapsed_value("--")
+        self._set_workflow_read_only_for_run(False)
         self._solve_mode_panel.set_running(False)
         self._sync_header_solve_actions()
         self._set_phase_value("--")
@@ -2088,12 +2475,19 @@ class MainWindow(QMainWindow):
         message_bytes = (json.dumps(stop_message) + "\n").encode("utf-8")
         self._worker_process.write(message_bytes)
         self._force_stop_target = (job_id, pid)
-        self._force_stop_timer.start(2000)
-        self._debug_log(f"Force-stop timer scheduled job_id={job_id} pid={pid} timeout_ms=2000")
+        timeout_ms = (
+            self._FORCE_STOP_RESTART_TIMEOUT_MS
+            if self._controller_mode_active and self._controller_pending_restart
+            else self._FORCE_STOP_TIMEOUT_MS
+        )
+        self._force_stop_timer.start(timeout_ms)
+        self._debug_log(
+            f"Force-stop timer scheduled job_id={job_id} pid={pid} timeout_ms={timeout_ms}"
+        )
 
     @Slot()
     def _on_next_clicked(self) -> None:
-        if not self._controller_mode_active or self._run_controller.current_mode() not in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
+        if not self._controller_mode_active or self._run_controller.current_mode() not in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED, RunMode.LIVE_SMART):
             return
         if not self._run_controller.is_running():
             return
@@ -2102,7 +2496,7 @@ class MainWindow(QMainWindow):
 
     @Slot(int, int)
     def _on_autonext_set_requested(self, auto_next_time_sec: int, auto_next_penalty_threshold: int) -> None:
-        if not self._controller_mode_active or self._run_controller.current_mode() not in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED):
+        if not self._controller_mode_active or self._run_controller.current_mode() not in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED, RunMode.LIVE_SMART):
             return
         if not self._run_controller.is_running():
             return
@@ -2130,6 +2524,12 @@ class MainWindow(QMainWindow):
                 )
             except Exception:
                 pass
+        elif self._run_controller.current_mode() == RunMode.LIVE_SMART:
+            cfg = self._solve_mode_panel.get_live_smart_autonext_config()
+            self._run_controller.update_live_smart_autonext(
+                auto_next_time_sec=int(cfg.get("auto_next_time_sec", auto_next_time_sec)),
+                auto_next_time_max_sec=int(cfg.get("auto_next_time_max_sec", 100)),
+            )
         else:
             self._run_controller.update_live_autonext(
                 auto_next_time_sec=int(auto_next_time_sec),
@@ -2219,6 +2619,71 @@ class MainWindow(QMainWindow):
             ),
         )
 
+    @staticmethod
+    def _is_infeasible_status(status: Any) -> bool:
+        return str(status or "").strip().upper() == "INFEASIBLE"
+
+    def _request_stop_for_infeasible_if_needed(self) -> None:
+        if self._controller_mode_active:
+            self._controller_pending_restart = False
+            try:
+                if self._run_controller.is_running():
+                    self._run_controller.stop()
+            except Exception:
+                pass
+            return
+        if (
+            self._worker_process is not None
+            and self._worker_process.state() == QProcess.ProcessState.Running
+            and self._current_job_id is not None
+        ):
+            self._request_stop(job_id=self._current_job_id)
+
+    def _on_infeasible_solve_detected(self) -> None:
+        self._request_stop_for_infeasible_if_needed()
+        self._go_to_step(int(WorkflowStep.RULES), source="infeasible")
+        QMessageBox.warning(
+            self,
+            self.tr("Infeasible Result"),
+            self.tr(
+                "Imkansizlik durumu var, lutfen kurallari gevsetmeyi ya da kapatmayi deneyin.\n\n"
+                "Ayrica Test Lab ile otomatik tavsiye de alabilirsiniz."
+            ),
+        )
+
+    def _persist_solve_config_to_settings(self) -> None:
+        try:
+            solve_cfg = self._solve_mode_panel.get_solve_config()
+            normalized_cfg = self._clone_json_payload(solve_cfg)
+            if not normalized_cfg:
+                return
+            encoded = json.dumps(normalized_cfg, ensure_ascii=False)
+            self._settings.setValue(SOLVE_LAST_CONFIG_SETTINGS_KEY, encoded)
+        except Exception:
+            return
+
+    def _restore_solve_config_from_settings(self) -> None:
+        raw_value = self._settings.value(SOLVE_LAST_CONFIG_SETTINGS_KEY, "")
+        config: Dict[str, Any] = {}
+
+        if isinstance(raw_value, dict):
+            config = self._clone_json_payload(raw_value)
+        elif isinstance(raw_value, str):
+            raw_text = raw_value.strip()
+            if raw_text:
+                try:
+                    parsed = json.loads(raw_text)
+                    if isinstance(parsed, dict):
+                        config = parsed
+                except Exception:
+                    config = {}
+        if not config:
+            return
+        try:
+            self._solve_mode_panel.set_solve_config(config, emit_changed=False)
+        except Exception:
+            return
+
     def closeEvent(self, event) -> None:
         """Handle window close."""
         if self._worker_process is not None and self._worker_process.state() == QProcess.ProcessState.Running:
@@ -2236,4 +2701,6 @@ class MainWindow(QMainWindow):
             self._force_stop_target = (self._current_job_id or "", int(self._worker_process.processId()))
             self._on_force_stop_timeout()
 
+        self._persist_solve_config_to_settings()
+        self._dispose_test_lab_dialog()
         event.accept()

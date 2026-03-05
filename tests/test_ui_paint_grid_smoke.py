@@ -36,6 +36,12 @@ def test_paint_grid_dialog_click_flow(qapp):
         {"name": "P2", "count0": 1, "count90": 1, "count45": 0, "countm45": 0, "thickness": 2},
     ]
     dialog = PaintGridDialog(rows=4, panels=panels, rules_config=[], explicit_cells=[])
+    assert dialog._details_toggle is not None
+    assert dialog._details_scroll is not None
+    assert not dialog._details_toggle.isChecked()
+    assert dialog._details_scroll.isHidden()
+    dialog._details_toggle.setChecked(True)
+    assert not dialog._details_scroll.isHidden()
 
     dialog._on_tool_selected("90")
     dialog._on_cell_clicked(0, 1)

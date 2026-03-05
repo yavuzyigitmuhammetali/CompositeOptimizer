@@ -118,6 +118,90 @@ def test_settings_menu_rule_weight_max_defaults_to_1000_and_is_adjustable(qapp, 
 
 
 @pytest.mark.smoke
+def test_settings_menu_top_n_defaults_to_20_when_missing(qapp):
+    from PySide6.QtCore import QSettings
+    from PySide6.QtTest import QTest
+
+    from sst.ui.main_window import DEFAULT_GLOBAL_TOP_N, MainWindow
+
+    settings = QSettings()
+    old_top_n = settings.value("solve/top_n", None)
+    try:
+        settings.remove("solve/top_n")
+
+        window = MainWindow(worker_client=_FakeWorkerClient())
+        window.show()
+        QTest.qWait(20)
+
+        assert window._global_top_n == DEFAULT_GLOBAL_TOP_N
+        assert window._solve_mode_panel.global_top_n() == DEFAULT_GLOBAL_TOP_N
+
+        window.close()
+    finally:
+        if old_top_n is None:
+            settings.remove("solve/top_n")
+        else:
+            settings.setValue("solve/top_n", old_top_n)
+
+
+@pytest.mark.smoke
+def test_solve_tab_last_config_is_restored_across_reopen(qapp):
+    from PySide6.QtCore import QSettings
+    from PySide6.QtTest import QTest
+
+    from sst.ui.main_window import MainWindow, SOLVE_LAST_CONFIG_SETTINGS_KEY
+
+    settings = QSettings()
+    old_top_n = settings.value("solve/top_n", None)
+    old_last_solve_cfg = settings.value(SOLVE_LAST_CONFIG_SETTINGS_KEY, None)
+    try:
+        settings.setValue("solve/top_n", 20)
+        settings.remove(SOLVE_LAST_CONFIG_SETTINGS_KEY)
+
+        window = MainWindow(worker_client=_FakeWorkerClient())
+        window.show()
+        QTest.qWait(20)
+
+        panel = window._solve_mode_panel
+        workers_target = max(1, min(2, int(panel._workers_spin.maximum())))
+        panel._live_diversified_radio.click()
+        panel._seed_spin.setValue(1234)
+        panel._workers_spin.setValue(workers_target)
+        panel._deterministic_check.setChecked(False)
+        panel._div_auto_next_time_base.setValue(17)
+        panel._div_auto_next_time_step.setValue(4)
+        panel._div_auto_next_time_max.setValue(81)
+        panel._div_auto_next_penalty_base.setValue(11)
+        panel._div_auto_next_penalty_step.setValue(3)
+        panel._div_auto_next_penalty_max.setValue(77)
+        window.close()
+
+        reloaded = MainWindow(worker_client=_FakeWorkerClient())
+        reloaded.show()
+        QTest.qWait(20)
+        cfg = reloaded._solve_mode_panel.get_solve_config()
+        assert cfg["mode"] == "live_diversified"
+        assert cfg["random_seed"] == 1234
+        assert cfg["num_search_workers"] == workers_target
+        assert cfg["auto_next_time_base_sec"] == 17
+        assert cfg["auto_next_time_step_sec"] == 4
+        assert cfg["auto_next_time_max_sec"] == 81
+        assert cfg["auto_next_penalty_base"] == 11
+        assert cfg["auto_next_penalty_step"] == 3
+        assert cfg["auto_next_penalty_max"] == 77
+        reloaded.close()
+    finally:
+        if old_top_n is None:
+            settings.remove("solve/top_n")
+        else:
+            settings.setValue("solve/top_n", old_top_n)
+        if old_last_solve_cfg is None:
+            settings.remove(SOLVE_LAST_CONFIG_SETTINGS_KEY)
+        else:
+            settings.setValue(SOLVE_LAST_CONFIG_SETTINGS_KEY, old_last_solve_cfg)
+
+
+@pytest.mark.smoke
 def test_settings_menu_open_dialog_action_applies_preferences(qapp, monkeypatch):
     from PySide6.QtCore import QSettings
     from PySide6.QtTest import QTest
@@ -134,12 +218,14 @@ def test_settings_menu_open_dialog_action_applies_preferences(qapp, monkeypatch)
     old_theme = settings.value("ui/theme", None)
     old_rule_weight_max = settings.value("ui/rule_weight_max", None)
     old_language = settings.value("ui/language", None)
+    old_top_n = settings.value("solve/top_n", None)
     try:
         settings.setValue("ui/developer_mode", False)
         settings.setValue("ui/console_visible", True)
         settings.setValue("ui/theme", THEME_LIGHT)
         settings.setValue("ui/rule_weight_max", 1000)
         settings.setValue("ui/language", LANGUAGE_EN_US)
+        settings.setValue("solve/top_n", 20)
 
         manager = get_translation_manager(qapp)
         manager.set_language(LANGUAGE_EN_US, persist=False)
@@ -160,6 +246,7 @@ def test_settings_menu_open_dialog_action_applies_preferences(qapp, monkeypatch)
                     theme_id=THEME_OBSIDIAN,
                     language_code=LANGUAGE_TR_TR,
                     rule_weight_max=4321,
+                    top_n=37,
                 )
 
         monkeypatch.setattr(window, "_create_settings_dialog", lambda: _FakeDialog())
@@ -171,6 +258,8 @@ def test_settings_menu_open_dialog_action_applies_preferences(qapp, monkeypatch)
         assert window._current_theme == THEME_OBSIDIAN
         assert window._rule_weight_max == 4321
         assert window._rule_panel.rule_weight_max() == 4321
+        assert window._global_top_n == 37
+        assert window._solve_mode_panel.global_top_n() == 37
         assert manager.current_language() == LANGUAGE_TR_TR
 
         assert settings.value("ui/developer_mode", type=bool) is True
@@ -178,6 +267,7 @@ def test_settings_menu_open_dialog_action_applies_preferences(qapp, monkeypatch)
         assert settings.value("ui/theme") == THEME_OBSIDIAN
         assert settings.value("ui/rule_weight_max", type=int) == 4321
         assert settings.value("ui/language") == LANGUAGE_TR_TR
+        assert settings.value("solve/top_n", type=int) == 37
 
         window.close()
     finally:
@@ -201,6 +291,10 @@ def test_settings_menu_open_dialog_action_applies_preferences(qapp, monkeypatch)
             settings.remove("ui/language")
         else:
             settings.setValue("ui/language", old_language)
+        if old_top_n is None:
+            settings.remove("solve/top_n")
+        else:
+            settings.setValue("solve/top_n", old_top_n)
         manager = get_translation_manager(qapp)
         manager.set_language(LANGUAGE_EN_US, persist=False)
 
