@@ -6,6 +6,8 @@ from typing import Any, Dict, List, Optional
 
 
 class TestStepId(str, Enum):
+    __test__ = False
+
     STATIC_CONSISTENCY = "static_consistency"
     FEASIBILITY_PROBE = "feasibility_probe"
     INFEASIBILITY_ANALYSIS = "infeasibility_analysis"

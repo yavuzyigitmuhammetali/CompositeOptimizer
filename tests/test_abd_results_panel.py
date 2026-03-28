@@ -76,10 +76,85 @@ def test_results_panel_calculate_abd_button_tracks_material_validity(qapp):
     }
     panel.update_leaderboard([invalid_entry])
     QTest.qWait(10)
-    panel._leaderboard_table.selectRow(0)
-    QTest.qWait(10)
     assert not panel._calculate_abd_button.isEnabled()
     assert "E1 > 0" in panel._calculate_abd_button.toolTip()
+    assert panel._selected_leaderboard_entry == invalid_entry
+
+
+@pytest.mark.smoke
+def test_results_panel_refreshes_selected_entry_when_signature_is_reused(qapp):
+    from PySide6.QtTest import QTest
+
+    from sst.ui.panels.results_panel import ResultsPanel
+
+    panel = ResultsPanel()
+    panel.show()
+
+    original_entry = {
+        "signature": "sig1",
+        "soft_penalty_total": 0,
+        "solution_id": 1,
+        "payload": {
+            "panel_names": ["P1"],
+            "grid": [["0"], ["90"]],
+            "materials": _materials(valid=True),
+        },
+    }
+    panel.update_leaderboard([original_entry])
+    QTest.qWait(10)
+    panel._leaderboard_table.selectRow(0)
+    QTest.qWait(10)
+    assert panel._calculate_abd_button.isEnabled()
+
+    refreshed_entry = {
+        "signature": "sig1",
+        "soft_penalty_total": 0,
+        "solution_id": 1,
+        "payload": {
+            "panel_names": ["P1"],
+            "grid": [["0"], ["90"]],
+            "materials": _materials(valid=False),
+        },
+    }
+    panel.update_leaderboard([refreshed_entry])
+    QTest.qWait(10)
+
+    assert panel._selected_leaderboard_entry == refreshed_entry
+    assert not panel._calculate_abd_button.isEnabled()
+    assert "E1 > 0" in panel._calculate_abd_button.toolTip()
+
+
+@pytest.mark.smoke
+def test_results_panel_clears_selected_entry_when_leaderboard_empties(qapp):
+    from PySide6.QtTest import QTest
+
+    from sst.ui.panels.results_panel import ResultsPanel
+
+    panel = ResultsPanel()
+    panel.show()
+
+    entry = {
+        "signature": "sig1",
+        "soft_penalty_total": 0,
+        "solution_id": 1,
+        "payload": {
+            "panel_names": ["P1"],
+            "grid": [["0"], ["90"]],
+            "materials": _materials(valid=True),
+        },
+    }
+    panel.update_leaderboard([entry])
+    QTest.qWait(10)
+    panel._leaderboard_table.selectRow(0)
+    QTest.qWait(10)
+    assert panel._selected_leaderboard_entry == entry
+
+    panel.update_leaderboard([])
+    QTest.qWait(10)
+
+    assert panel._selected_leaderboard_entry is None
+    assert not panel._calculate_abd_button.isEnabled()
+    assert "Select a solution first." in panel._calculate_abd_button.toolTip()
 
 
 @pytest.mark.smoke
@@ -123,4 +198,3 @@ def test_results_panel_calculate_abd_opens_dialog(qapp, monkeypatch, tmp_path: P
 
     assert opened == ["ABD Report"]
     assert panel._abd_thread is None
-

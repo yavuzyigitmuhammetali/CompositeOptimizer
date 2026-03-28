@@ -818,13 +818,28 @@ class ResultsPanel(QWidget):
         self._update_sidebar_visibility()
 
         # Keep row selection stable while streaming updates arrive.
+        matched_row: Optional[int] = None
         if self._leaderboard_selected_signature:
             for row, entry in enumerate(self._leaderboard_entries):
                 if str(entry.get("signature", "")) == self._leaderboard_selected_signature:
+                    matched_row = row
                     self._leaderboard_table.blockSignals(True)
                     self._leaderboard_table.setCurrentCell(row, 0)
+                    self._leaderboard_table.selectRow(row)
                     self._leaderboard_table.blockSignals(False)
                     break
+        if matched_row is not None:
+            self._apply_leaderboard_selection(self._leaderboard_entries[matched_row], row=matched_row)
+            return
+
+        selected_rows = self._leaderboard_table.selectionModel().selectedRows()
+        if selected_rows:
+            row = int(selected_rows[0].row())
+            if 0 <= row < len(self._leaderboard_entries):
+                self._apply_leaderboard_selection(self._leaderboard_entries[row], row=row)
+                return
+
+        self._clear_leaderboard_selection()
 
     def _extract_soft_rule_penalties(self, entry: Dict[str, Any]) -> List[tuple[str, int]]:
         penalties: Dict[str, int] = {}
@@ -883,7 +898,9 @@ class ResultsPanel(QWidget):
         row = int(selected_rows[0].row())
         if row < 0 or row >= len(self._leaderboard_entries):
             return
-        entry = self._leaderboard_entries[row]
+        self._apply_leaderboard_selection(self._leaderboard_entries[row], row=row)
+
+    def _apply_leaderboard_selection(self, entry: Dict[str, Any], *, row: int) -> None:
         self._selected_leaderboard_entry = entry
         signature = str(entry.get("signature", ""))
         if signature:
@@ -891,11 +908,21 @@ class ResultsPanel(QWidget):
             view_key = self._selected_run_id
             self._selected_signature_by_run[view_key] = signature
         self._render_streaming_solution(entry, rank=row + 1)
-        # Enable actions for the selected streaming solution.
         self._export_json_button.setEnabled(True)
         self._export_png_button.setEnabled(True)
         self._open_folder_button.setEnabled(True)
         self._set_detailed_export_available(True)
+        self._update_abd_button_state()
+
+    def _clear_leaderboard_selection(self) -> None:
+        self._selected_leaderboard_entry = None
+        self._leaderboard_selected_signature = None
+        view_key = self._selected_run_id
+        self._selected_signature_by_run.pop(view_key, None)
+        self._export_json_button.setEnabled(False)
+        self._export_png_button.setEnabled(False)
+        self._open_folder_button.setEnabled(False)
+        self._set_detailed_export_available(False)
         self._update_abd_button_state()
 
     def _on_leaderboard_cell_double_clicked(self, row: int, _column: int) -> None:

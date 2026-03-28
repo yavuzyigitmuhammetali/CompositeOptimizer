@@ -1256,7 +1256,7 @@ def _make_item(value: Any, *, align_left: bool = False) -> QTableWidgetItem:
         if align_left
         else Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
     )
-    item.setTextAlignment(int(alignment))
+    item.setTextAlignment(alignment)
     item.setToolTip(text if text != "—" else "")
     return item
 

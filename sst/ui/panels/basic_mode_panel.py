@@ -163,7 +163,7 @@ class ConfigurePanelsDialog(QDialog):
             total = self._calculate_total(panel)
             total_item = QTableWidgetItem(str(total))
             total_item.setFlags(total_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-            total_item.setTextAlignment(int(Qt.AlignmentFlag.AlignCenter))
+            total_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             self._table.setItem(row, 5, total_item)
 
         self._validate()

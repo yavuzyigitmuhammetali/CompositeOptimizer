@@ -1066,6 +1066,8 @@ def run_weight_advisor(
 
 
 class TestPipelineController(QObject):
+    __test__ = False
+
     step_result = Signal(object)
     log_message = Signal(str)
     analysis_progress = Signal(object)
