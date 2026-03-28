@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 
 from sst.ui.adaptive import ViewportClass
 from sst.ui.dialogs.abd_report_dialog import AbdReportDialog
+from sst.ui.leaderboard_state import leaderboard_fingerprint
 from sst.ui.platform import open_path_in_file_manager
 
 
@@ -769,24 +770,7 @@ class ResultsPanel(QWidget):
     def update_leaderboard(self, entries: List[Dict[str, Any]]) -> None:
         if not isinstance(entries, list):
             return
-        fingerprint = []
-        for e in entries:
-            if not isinstance(e, dict):
-                continue
-            payload = e.get("payload") if isinstance(e.get("payload"), dict) else {}
-            raw_found = e.get("found_elapsed_ms", payload.get("found_elapsed_ms"))
-            try:
-                found_ms = int(raw_found) if raw_found is not None else None
-            except Exception:
-                found_ms = None
-            fingerprint.append(
-                (
-                    str(e.get("signature", "")),
-                    int(e.get("soft_penalty_total", 0) or 0),
-                    int(e.get("solution_id", 0) or 0),
-                    found_ms,
-                )
-            )
+        fingerprint = leaderboard_fingerprint(entries)
         if fingerprint == self._leaderboard_fingerprint:
             return
         self._leaderboard_fingerprint = fingerprint
