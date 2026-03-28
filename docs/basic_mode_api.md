@@ -16,6 +16,7 @@ payload = response.to_dict()
 Top-level fields:
 
 - `panels` (required, list): ordered thickest -> thinnest.
+- `materials` (optional, object): lamina cards + override assignments for post-process ABD calculation.
 - `locks` (optional, list): pre-solve hard cell locks (row/panel/value).
 - `rules` (optional, list): rule configs.
 - `drop_off` (optional, object): drop-off strategy profile (soft-only).
@@ -43,6 +44,42 @@ Semantics:
 - Thickness is derived: `T[p] = count0 + count90 + count45 + countm45`.
 - Panels must be listed in non-increasing thickness order (no silent reordering).
 - `DROP` is not an input value in Basic Mode; ply drops arise only from panel thickness differences.
+
+### Materials
+
+Optional material configuration for ABD post-processing:
+
+```json
+{
+  "materials": {
+    "units": { "modulus": "GPa", "length": "mm" },
+    "cards": [
+      {
+        "id": "DEFAULT",
+        "name": "Default UD",
+        "E1": 135.0,
+        "E2": 10.0,
+        "G12": 5.0,
+        "nu12": 0.3,
+        "ply_thickness": 0.125
+      }
+    ],
+    "global_card_id": "DEFAULT",
+    "panel_overrides": [{ "panel_name": "P2", "card_id": "MAT_B" }],
+    "ply_overrides": [{ "panel_name": "P3", "ply_number": 2, "card_id": "MAT_C" }]
+  }
+}
+```
+
+Notes:
+
+- `materials` is ignored by the solver objective/constraints; it is carried through for ABD post-processing.
+- Override precedence is `ply > panel > global`.
+- `ply_number` is 1-based and refers to the active plies in top-to-bottom order for the resolved panel stack.
+- Supported units:
+  - `modulus`: `Pa`, `MPa`, `GPa`
+  - `length`: `m`, `mm`
+- Validation errors in `materials` do not make solve infeasible, but they disable the UI-side `Calculate ABD` action until corrected.
 
 ### Locks
 
@@ -210,6 +247,14 @@ When `render` is enabled, SST images are generated using the existing visualizat
       "status": "OPTIMAL",
       "objective_value": 120,
       "grid": [["0", "+45"], ["90", "DROP"]],
+      "panel_names": ["P1", "P2"],
+      "materials": {
+        "units": {"modulus": "GPa", "length": "mm"},
+        "cards": [{"id": "DEFAULT", "name": "Default UD", "E1": 135.0, "E2": 10.0, "G12": 5.0, "nu12": 0.3, "ply_thickness": 0.125}],
+        "global_card_id": "DEFAULT",
+        "panel_overrides": [],
+        "ply_overrides": []
+      },
       "rule_report": {"Balance": {"penalty": 0, "count": 0}},
       "notes": {},
       "stats": {},
@@ -249,6 +294,13 @@ When `render` is enabled, SST images are generated using the existing visualizat
     "deterministic": true,
     "num_search_workers": 1,
     "random_seed": 1,
+    "materials": {
+      "units": {"modulus": "GPa", "length": "mm"},
+      "cards": [{"id": "DEFAULT", "name": "Default UD", "E1": 135.0, "E2": 10.0, "G12": 5.0, "nu12": 0.3, "ply_thickness": 0.125}],
+      "global_card_id": "DEFAULT",
+      "panel_overrides": [],
+      "ply_overrides": []
+    },
     "drop_off": {
       "enabled": true,
       "strategy_id": "FAST",

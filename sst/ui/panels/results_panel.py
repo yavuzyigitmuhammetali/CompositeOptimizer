@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
 )
 
 from sst.ui.adaptive import ViewportClass
+from sst.ui.dialogs.abd_report_dialog import AbdReportDialog
 from sst.ui.platform import open_path_in_file_manager
 
 
@@ -107,6 +108,40 @@ class _DetailedPdfExportWorker(QObject):
             self.finished.emit()
 
 
+class _AbdReportWorker(QObject):
+    completed = Signal(dict)
+    failed = Signal(str)
+    finished = Signal()
+
+    def __init__(
+        self,
+        *,
+        grid: List[List[str]],
+        panel_names: List[str],
+        materials: Dict[str, Any],
+    ) -> None:
+        super().__init__()
+        self.grid = [[str(cell) for cell in row] for row in grid]
+        self.panel_names = [str(name) for name in panel_names]
+        self.materials = dict(materials)
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            from sst.abd import compute_abd_report
+
+            report = compute_abd_report(
+                grid=self.grid,
+                panel_names=self.panel_names,
+                materials=self.materials,
+            )
+            self.completed.emit(report.to_dict())
+        except Exception as exc:
+            self.failed.emit(str(exc))
+        finally:
+            self.finished.emit()
+
+
 class ResultsPanel(QWidget):
     """Panel for displaying solve results."""
 
@@ -136,6 +171,11 @@ class ResultsPanel(QWidget):
         self._detailed_pdf_thread: Optional[QThread] = None
         self._detailed_pdf_worker: Optional[_DetailedPdfExportWorker] = None
         self._detailed_export_available: bool = False
+        self._abd_thread: Optional[QThread] = None
+        self._abd_worker: Optional[_AbdReportWorker] = None
+        self._abd_available: bool = False
+        self._abd_unavailable_reason: str = ""
+        self._abd_report_dialog: Optional[AbdReportDialog] = None
         self._workspace_splitter: Optional[QSplitter] = None
         self._topn_sidebar_width_px: Optional[int] = None
         self._setup_ui()
@@ -270,6 +310,11 @@ class ResultsPanel(QWidget):
         actions_row = QHBoxLayout()
         actions_row.addStretch()
 
+        self._calculate_abd_button = QPushButton(self.tr("Calculate ABD"))
+        self._calculate_abd_button.clicked.connect(self._on_calculate_abd)
+        self._calculate_abd_button.setEnabled(False)
+        actions_row.addWidget(self._calculate_abd_button)
+
         self._export_json_button = QPushButton(self.tr("Export JSON"))
         self._export_json_button.clicked.connect(self._on_export_json)
         self._export_json_button.setEnabled(False)
@@ -374,6 +419,7 @@ class ResultsPanel(QWidget):
 
         self._save_run_button.setEnabled(False)
         self._save_session_button.setEnabled(False)
+        self._set_abd_available(False, self.tr("Select a solution first."))
 
         self.clear_leaderboard(hide_group=True)
 
@@ -448,6 +494,7 @@ class ResultsPanel(QWidget):
         self._export_png_button.setEnabled(False)
         self._open_folder_button.setEnabled(False)
         self._set_detailed_export_available(False)
+        self._set_abd_available(False, self.tr("Select a solution first."))
 
         self._save_run_button.setEnabled(True)
         self._save_session_button.setEnabled(True)
@@ -516,6 +563,7 @@ class ResultsPanel(QWidget):
             self._export_png_button.setEnabled(False)
             self._open_folder_button.setEnabled(False)
             self._set_detailed_export_available(False)
+            self._update_abd_button_state()
             self.update_leaderboard(entries)
             self._update_history_indicator()
             self._update_session_stats()
@@ -534,6 +582,7 @@ class ResultsPanel(QWidget):
         self._export_png_button.setEnabled(False)
         self._open_folder_button.setEnabled(False)
         self._set_detailed_export_available(False)
+        self._update_abd_button_state()
         self.update_leaderboard(entries)
         self._update_history_indicator()
         self._update_session_stats()
@@ -715,6 +764,7 @@ class ResultsPanel(QWidget):
         self._export_png_button.setEnabled(False)
         self._open_folder_button.setEnabled(False)
         self._set_detailed_export_available(False)
+        self._set_abd_available(False, self.tr("Select a solution first."))
 
     def update_leaderboard(self, entries: List[Dict[str, Any]]) -> None:
         if not isinstance(entries, list):
@@ -846,6 +896,7 @@ class ResultsPanel(QWidget):
         self._export_png_button.setEnabled(True)
         self._open_folder_button.setEnabled(True)
         self._set_detailed_export_available(True)
+        self._update_abd_button_state()
 
     def _on_leaderboard_cell_double_clicked(self, row: int, _column: int) -> None:
         if row < 0 or row >= len(self._leaderboard_entries):
@@ -1212,6 +1263,7 @@ class ResultsPanel(QWidget):
             self._current_index = index
             self._update_preview()
             self._update_details()
+            self._update_abd_button_state()
             self.solution_selected.emit(index)
 
     def _update_preview(self) -> None:
@@ -1374,6 +1426,139 @@ class ResultsPanel(QWidget):
         self._export_json_button.setEnabled(True)
         self._open_folder_button.setEnabled(True)
         self._set_detailed_export_available(False)
+        self._update_abd_button_state()
+
+    def _set_abd_available(self, available: bool, reason: str = "") -> None:
+        self._abd_available = bool(available)
+        self._abd_unavailable_reason = str(reason or "")
+        thread = self._abd_thread
+        if thread is not None and thread.isRunning():
+            self._calculate_abd_button.setEnabled(False)
+            self._calculate_abd_button.setToolTip(self.tr("ABD calculation in progress."))
+            return
+        self._calculate_abd_button.setEnabled(self._abd_available)
+        if self._abd_available:
+            self._calculate_abd_button.setToolTip(self.tr("Compute ply-by-ply and panel ABD matrices."))
+        else:
+            self._calculate_abd_button.setToolTip(
+                self._abd_unavailable_reason or self.tr("ABD calculation unavailable.")
+            )
+
+    def _update_abd_button_state(self) -> None:
+        try:
+            self._current_abd_source()
+        except Exception as exc:
+            self._set_abd_available(False, str(exc))
+            return
+        self._set_abd_available(True, "")
+
+    def _current_abd_source(self) -> Tuple[List[List[str]], List[str], Dict[str, Any]]:
+        if self._selected_leaderboard_entry is not None:
+            return self._extract_entry_for_abd(self._selected_leaderboard_entry)
+        return self._extract_current_solution_for_abd()
+
+    def _extract_entry_for_abd(
+        self,
+        entry: Dict[str, Any],
+    ) -> Tuple[List[List[str]], List[str], Dict[str, Any]]:
+        payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+        return self._normalize_abd_source(
+            grid=payload.get("grid"),
+            panel_names=payload.get("panel_names"),
+            materials=self._extract_materials_for_payload(payload),
+        )
+
+    def _extract_current_solution_for_abd(
+        self,
+    ) -> Tuple[List[List[str]], List[str], Dict[str, Any]]:
+        if self._results is None:
+            raise ValueError(self.tr("Select a solution first."))
+        solutions = self._results.get("solutions")
+        if not isinstance(solutions, list) or not solutions:
+            raise ValueError(self.tr("No solved result is available for ABD calculation."))
+        if self._current_index < 0 or self._current_index >= len(solutions):
+            raise ValueError(self.tr("Select a solution first."))
+        solution = solutions[self._current_index]
+        if not isinstance(solution, dict):
+            raise ValueError(self.tr("Selected solution payload is invalid."))
+        materials = {}
+        if isinstance(solution.get("materials"), dict):
+            materials = dict(solution.get("materials") or {})
+        elif isinstance(self._results.get("solver"), dict) and isinstance(
+            self._results.get("solver", {}).get("materials"),
+            dict,
+        ):
+            materials = dict(self._results.get("solver", {}).get("materials") or {})
+        else:
+            materials = self._extract_materials_for_payload({})
+        return self._normalize_abd_source(
+            grid=solution.get("grid"),
+            panel_names=solution.get("panel_names"),
+            materials=materials,
+        )
+
+    def _normalize_abd_source(
+        self,
+        *,
+        grid: Any,
+        panel_names: Any,
+        materials: Dict[str, Any],
+    ) -> Tuple[List[List[str]], List[str], Dict[str, Any]]:
+        if not isinstance(grid, list) or not grid or not all(isinstance(row, list) for row in grid):
+            raise ValueError(self.tr("No grid data available for ABD calculation."))
+        grid_norm = [[str(cell) for cell in row] for row in grid]
+        width = len(grid_norm[0])
+        if width <= 0 or any(len(row) != width for row in grid_norm):
+            raise ValueError(self.tr("Selected solution grid has inconsistent width."))
+        if isinstance(panel_names, list) and len(panel_names) == width:
+            resolved_panel_names = [str(name) for name in panel_names]
+        else:
+            resolved_panel_names = [f"P{i + 1}" for i in range(width)]
+
+        from sst.abd import validate_materials_config
+
+        validation = validate_materials_config(
+            materials,
+            panel_names=resolved_panel_names,
+            panel_ply_counts={
+                resolved_panel_names[idx]: sum(1 for row in grid_norm if row[idx] != "DROP")
+                for idx in range(width)
+            },
+        )
+        if validation.errors:
+            raise ValueError(validation.errors[0])
+        return grid_norm, resolved_panel_names, dict(validation.normalized)
+
+    def _extract_materials_for_payload(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        if isinstance(payload.get("materials"), dict):
+            return dict(payload.get("materials") or {})
+        request_path = payload.get("request_path")
+        request = self._load_request_payload(request_path)
+        if isinstance(request.get("materials"), dict):
+            return dict(request.get("materials") or {})
+        if isinstance(self._results, dict):
+            solver = self._results.get("solver")
+            if isinstance(solver, dict) and isinstance(solver.get("materials"), dict):
+                return dict(solver.get("materials") or {})
+        from sst.abd import default_materials_config
+
+        return default_materials_config()
+
+    def _load_request_payload(self, request_path: Any) -> Dict[str, Any]:
+        candidates: List[Path] = []
+        if isinstance(request_path, str) and request_path:
+            candidates.append(Path(request_path))
+        if self._artifacts_dir is not None:
+            candidates.append(self._artifacts_dir / "request.json")
+        for candidate in candidates:
+            try:
+                if candidate.exists():
+                    raw = json.loads(candidate.read_text(encoding="utf-8"))
+                    if isinstance(raw, dict):
+                        return raw
+            except Exception:
+                continue
+        return {}
 
     def load_images(self, image_files: List[Path]) -> None:
         """Load solution images for display."""
@@ -1404,6 +1589,7 @@ class ResultsPanel(QWidget):
             self._set_detailed_export_available(False)
             self._update_preview()
             self._update_details()
+            self._update_abd_button_state()
 
     def _on_export_json(self) -> None:
         """Export results to JSON file."""
@@ -1621,6 +1807,65 @@ class ResultsPanel(QWidget):
         self._detailed_pdf_worker = None
         self._detailed_pdf_thread = None
         self._set_detailed_export_available(self._selected_leaderboard_entry is not None)
+
+    def _on_calculate_abd(self) -> None:
+        thread = self._abd_thread
+        if thread is not None and thread.isRunning():
+            return
+        try:
+            grid, panel_names, materials = self._current_abd_source()
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                self.tr("ABD Calculation"),
+                self.tr("Cannot prepare ABD input: {error}").format(error=exc),
+            )
+            self._update_abd_button_state()
+            return
+
+        worker = _AbdReportWorker(
+            grid=grid,
+            panel_names=panel_names,
+            materials=materials,
+        )
+        thread = QThread(self)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.completed.connect(self._on_abd_completed)
+        worker.failed.connect(self._on_abd_failed)
+        worker.finished.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._on_abd_worker_finished)
+        self._abd_worker = worker
+        self._abd_thread = thread
+        self._set_abd_available(False, self.tr("ABD calculation in progress."))
+        thread.start()
+
+    @Slot(dict)
+    def _on_abd_completed(self, report: Dict[str, Any]) -> None:
+        dialog = AbdReportDialog(report=report, parent=self)
+        dialog.finished.connect(lambda _result=0: self._on_abd_dialog_finished())
+        self._abd_report_dialog = dialog
+        dialog.exec()
+
+    @Slot()
+    def _on_abd_dialog_finished(self) -> None:
+        self._abd_report_dialog = None
+
+    @Slot(str)
+    def _on_abd_failed(self, error: str) -> None:
+        QMessageBox.warning(
+            self,
+            self.tr("ABD Calculation Failed"),
+            self.tr("Failed to compute ABD report: {error}").format(error=error),
+        )
+
+    @Slot()
+    def _on_abd_worker_finished(self) -> None:
+        self._abd_worker = None
+        self._abd_thread = None
+        self._update_abd_button_state()
 
     def _render_entry_png(self, *, entry: Dict[str, Any], output_path: Path) -> None:
         payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
@@ -1998,6 +2243,7 @@ class ResultsPanel(QWidget):
         if self._preview_stack.currentWidget() == self._preview_label and self._preview_label.pixmap() is None:
             self._preview_label.setText(self.tr("No solution to display"))
 
+        self._calculate_abd_button.setText(self.tr("Calculate ABD"))
         self._export_json_button.setText(self.tr("Export JSON"))
         self._export_png_button.setText(self.tr("Export PNG"))
         self._export_detailed_pdf_button.setText(self.tr("Export Detailed PDF"))
@@ -2006,6 +2252,7 @@ class ResultsPanel(QWidget):
         self._save_session_button.setText(self.tr("Save Session…"))
 
         self._update_session_stats()
+        self._update_abd_button_state()
 
     def clear(self) -> None:
         """Clear all results."""
@@ -2022,3 +2269,5 @@ class ResultsPanel(QWidget):
         self._export_png_button.setEnabled(False)
         self._open_folder_button.setEnabled(False)
         self._set_detailed_export_available(False)
+        self._set_abd_available(False, self.tr("Select a solution first."))
+        self._set_abd_available(False, self.tr("Select a solution first."))

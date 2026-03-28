@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import Signal, Qt
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -25,9 +26,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sst.abd import clone_materials_config, default_materials_config, validate_materials_config
 from sst.model.types import CountsSemantics
 from sst.solve.validation import InputValidator
 from sst.ui.adaptive import ViewportClass
+from sst.ui.dialogs.material_setup_dialog import MaterialSetupDialog
 from sst.ui.panels.paint_grid_dialog import PaintGridDialog
 from sst.ui.panels.paint_lock_logic import PaintState, build_paint_state
 from sst.validation.orientation_percentage import (
@@ -80,7 +83,10 @@ class ConfigurePanelsDialog(QDialog):
         self._table.setColumnWidth(0, 60)
         self._table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
         self._table.setColumnWidth(5, 60)
-        self._table.cellChanged.connect(self._on_cell_changed)
+        self._table.setAlternatingRowColors(True)
+        self._table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectItems)
+        self._table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         layout.addWidget(self._table)
 
         # Validation summary
@@ -136,7 +142,6 @@ class ConfigurePanelsDialog(QDialog):
 
     def _load_panels(self) -> None:
         """Load panels into the table."""
-        self._table.blockSignals(True)
         self._table.setRowCount(len(self._panels))
 
         for row, panel in enumerate(self._panels):
@@ -147,17 +152,20 @@ class ConfigurePanelsDialog(QDialog):
 
             # Count columns
             for col, field in enumerate(["count0", "count90", "count45", "countm45"]):
-                item = QTableWidgetItem(str(panel.get(field, 0)))
-                self._table.setItem(row, col + 1, item)
+                editor = self._create_count_editor(
+                    row=row,
+                    field=field,
+                    value=int(panel.get(field, 0) or 0),
+                )
+                self._table.setCellWidget(row, col + 1, editor)
 
             # Total (read-only)
             total = self._calculate_total(panel)
             total_item = QTableWidgetItem(str(total))
             total_item.setFlags(total_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-            total_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            total_item.setTextAlignment(int(Qt.AlignmentFlag.AlignCenter))
             self._table.setItem(row, 5, total_item)
 
-        self._table.blockSignals(False)
         self._validate()
 
     def _calculate_total(self, panel: Dict[str, Any]) -> int:
@@ -169,32 +177,27 @@ class ConfigurePanelsDialog(QDialog):
             panel.get("countm45", 0)
         )
 
-    def _on_cell_changed(self, row: int, col: int) -> None:
-        """Handle cell value change."""
-        if col < 1 or col > 4:
-            return
+    def _create_count_editor(self, *, row: int, field: str, value: int) -> QSpinBox:
+        editor = QSpinBox()
+        editor.setRange(0, 1_000_000_000)
+        editor.setValue(max(0, int(value)))
+        editor.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        editor.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        editor.valueChanged.connect(
+            lambda new_value, row=row, field=field: self._on_count_changed(
+                row=row,
+                field=field,
+                value=int(new_value),
+            )
+        )
+        return editor
 
-        # Get the new value
-        item = self._table.item(row, col)
-        try:
-            value = int(item.text())
-            if value < 0:
-                value = 0
-                item.setText("0")
-        except ValueError:
-            value = 0
-            item.setText("0")
-
-        # Update the panel
-        field = ["count0", "count90", "count45", "countm45"][col - 1]
-        self._panels[row][field] = value
-
-        # Update total
+    def _on_count_changed(self, *, row: int, field: str, value: int) -> None:
+        self._panels[row][field] = max(0, int(value))
         total = self._calculate_total(self._panels[row])
         total_item = self._table.item(row, 5)
-        if total_item:
+        if total_item is not None:
             total_item.setText(str(total))
-
         self._validate()
 
     def _validate(self) -> Dict[str, List[str]]:
@@ -353,6 +356,9 @@ class BasicModePanel(QGroupBox):
         super().__init__(parent)
         self._panels: List[Dict[str, Any]] = []
         self._rules_config: List[Dict[str, Any]] = []
+        self._materials: Dict[str, Any] = default_materials_config()
+        self._material_validation_errors: List[str] = []
+        self._material_validation_warnings: List[str] = []
         self._paint_explicit_cells: List[Dict[str, Any]] = []
         self._paint_rows: int = 0
         self._paint_panel_count: int = 0
@@ -399,6 +405,10 @@ class BasicModePanel(QGroupBox):
         self._paint_button.clicked.connect(self._on_configure_paint_clicked)
         layout.addWidget(self._paint_button)
 
+        self._material_button = QPushButton(self.tr("Material Setup..."))
+        self._material_button.clicked.connect(self._on_configure_materials_clicked)
+        layout.addWidget(self._material_button)
+
         # Summary label
         self._summary_label = QLabel()
         self._summary_label.setWordWrap(True)
@@ -409,6 +419,11 @@ class BasicModePanel(QGroupBox):
         self._paint_summary_label.setWordWrap(True)
         self._paint_summary_label.setProperty("variant", "muted")
         layout.addWidget(self._paint_summary_label)
+
+        self._materials_summary_label = QLabel()
+        self._materials_summary_label.setWordWrap(True)
+        self._materials_summary_label.setProperty("variant", "muted")
+        layout.addWidget(self._materials_summary_label)
 
         # Validation indicators
         self._validation_frame = QGroupBox(self.tr("Validation"))
@@ -431,6 +446,10 @@ class BasicModePanel(QGroupBox):
         self._paint_indicator = QLabel()
         self._paint_indicator.setWordWrap(True)
         self._validation_layout.addRow(self.tr("Paint Locks:"), self._paint_indicator)
+
+        self._materials_indicator = QLabel()
+        self._materials_indicator.setWordWrap(True)
+        self._validation_layout.addRow(self.tr("Materials:"), self._materials_indicator)
 
         layout.addWidget(self._validation_frame)
 
@@ -572,11 +591,25 @@ class BasicModePanel(QGroupBox):
         self._update_validation()
         self.panels_changed.emit()
 
+    def _on_configure_materials_clicked(self) -> None:
+        dialog = MaterialSetupDialog(
+            panels=self.get_panels(),
+            materials=self.get_materials(),
+            parent=self,
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._materials = clone_materials_config(dialog.materials_config())
+        self._update_summary()
+        self._update_validation()
+        self.panels_changed.emit()
+
     def _update_summary(self) -> None:
         """Update the summary display."""
         if not self._panels:
             self._summary_label.setText(self.tr("No panels configured"))
             self._paint_summary_label.setText(self.tr("No paint locks"))
+            self._materials_summary_label.setText(self.tr("No material setup"))
             return
 
         lines = []
@@ -602,6 +635,7 @@ class BasicModePanel(QGroupBox):
 
         self._summary_label.setText("\n".join(lines))
         self._update_paint_summary()
+        self._update_material_summary()
 
     def _panel_dimensions(self) -> tuple[int, int]:
         row_count = max((self._panel_thickness(panel) for panel in self._panels), default=0)
@@ -725,6 +759,32 @@ class BasicModePanel(QGroupBox):
         )
         self._paint_summary_label.setProperty("validationState", "ok")
 
+    def _update_material_summary(self) -> None:
+        if not hasattr(self, "_materials_summary_label"):
+            return
+        materials = self.get_materials()
+        cards = materials.get("cards") if isinstance(materials.get("cards"), list) else []
+        panel_overrides = (
+            materials.get("panel_overrides")
+            if isinstance(materials.get("panel_overrides"), list)
+            else []
+        )
+        ply_overrides = (
+            materials.get("ply_overrides")
+            if isinstance(materials.get("ply_overrides"), list)
+            else []
+        )
+        self._materials_summary_label.setText(
+            self.tr(
+                "Materials: {card_count} card(s), global={global_card}, panel overrides={panel_count}, ply overrides={ply_count}"
+            ).format(
+                card_count=len(cards),
+                global_card=str(materials.get("global_card_id") or ""),
+                panel_count=len(panel_overrides),
+                ply_count=len(ply_overrides),
+            )
+        )
+
     def _update_validation(self) -> None:
         """Update validation indicators."""
         self._recompute_paint_state(include_full=True)
@@ -815,6 +875,7 @@ class BasicModePanel(QGroupBox):
                 "OK",
                 self.tr("No locks"),
             )
+        self._update_material_validation()
 
     def _set_indicator(self, label: QLabel, ok: bool) -> None:
         """Set an indicator label."""
@@ -859,6 +920,36 @@ class BasicModePanel(QGroupBox):
                 suffix += ", ..."
             message += suffix
         self._set_indicator_status(self._orientation_indicator, "WARN", message)
+
+    def _update_material_validation(self) -> None:
+        panel_names = [str(panel.get("name") or "") for panel in self._panels]
+        panel_ply_counts = {
+            str(panel.get("name") or ""): self._panel_thickness(panel)
+            for panel in self._panels
+            if isinstance(panel, dict)
+        }
+        validation = validate_materials_config(
+            self._materials,
+            panel_names=panel_names,
+            panel_ply_counts=panel_ply_counts,
+        )
+        self._material_validation_errors = list(validation.errors)
+        self._material_validation_warnings = list(validation.warnings)
+        if validation.errors:
+            self._set_indicator_status(
+                self._materials_indicator,
+                "ERROR",
+                validation.errors[0],
+            )
+            return
+        if validation.warnings:
+            self._set_indicator_status(
+                self._materials_indicator,
+                "WARN",
+                validation.warnings[0],
+            )
+            return
+        self._set_indicator_status(self._materials_indicator, "OK")
 
     def get_panels(self) -> List[Dict[str, Any]]:
         """Get the panel configurations."""
@@ -911,6 +1002,29 @@ class BasicModePanel(QGroupBox):
         """Update rules configuration for validation display."""
         self._rules_config = list(rules or [])
         self._update_validation()
+
+    def get_materials(self) -> Dict[str, Any]:
+        return clone_materials_config(self._materials)
+
+    def set_materials(
+        self,
+        materials: Optional[Dict[str, Any]],
+        *,
+        emit_changed: bool = True,
+    ) -> bool:
+        self._materials = clone_materials_config(materials)
+        self._update_summary()
+        self._update_validation()
+        if emit_changed:
+            self.panels_changed.emit()
+        return True
+
+    def material_validation(self) -> Dict[str, List[str]]:
+        self._update_material_validation()
+        return {
+            "errors": list(self._material_validation_errors),
+            "warnings": list(self._material_validation_warnings),
+        }
 
     def get_explicit_paint_cells(self) -> List[Dict[str, Any]]:
         return [dict(entry) for entry in self._paint_explicit_cells]
@@ -1014,6 +1128,7 @@ class BasicModePanel(QGroupBox):
         self._count_label.setText(self.tr("Number of Panels:"))
         self._configure_button.setText(self.tr("Configure Panels..."))
         self._paint_button.setText(self.tr("Configure Paint Grid..."))
+        self._material_button.setText(self.tr("Material Setup..."))
         self._validation_frame.setTitle(self.tr("Validation"))
 
         order_label = self._validation_layout.labelForField(self._order_indicator)
@@ -1035,6 +1150,10 @@ class BasicModePanel(QGroupBox):
         paint_label = self._validation_layout.labelForField(self._paint_indicator)
         if isinstance(paint_label, QLabel):
             paint_label.setText(self.tr("Paint Locks:"))
+
+        materials_label = self._validation_layout.labelForField(self._materials_indicator)
+        if isinstance(materials_label, QLabel):
+            materials_label.setText(self.tr("Materials:"))
 
         self._update_summary()
         self._update_validation()

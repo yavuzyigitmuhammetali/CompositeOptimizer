@@ -112,6 +112,41 @@ def test_controller_test_mode_forces_workers_one_and_emits_note():
     assert "forces workers=1" in str(payload.get("note", "")).lower()
 
 
+def test_controller_solution_inherits_materials_from_base_request():
+    worker = FakeWorker()
+    clock = FakeClock(now=1_000)
+    events: List[Dict[str, Any]] = []
+    ctrl = RunController(worker=worker, emit=events.append, now_ms=clock.now_ms)
+
+    materials = {
+        "units": {"modulus": "GPa", "length": "mm"},
+        "cards": [
+            {
+                "id": "DEFAULT",
+                "name": "Default UD",
+                "E1": 135.0,
+                "E2": 10.0,
+                "G12": 5.0,
+                "nu12": 0.3,
+                "ply_thickness": 0.125,
+            }
+        ],
+        "global_card_id": "DEFAULT",
+    }
+
+    ctrl.start_test(base_request={"materials": materials}, top_n=2, seed=7)
+    job_id, _req = worker.starts[-1]
+
+    ctrl.on_worker_message(
+        {"type": "SOLUTION", "job_id": job_id, "payload": _solution_payload(grid=[["0"]], penalties={"R1": 1})}
+    )
+
+    found = _events_of(events, "TEST_SOLUTION_FOUND")
+    assert found
+    payload = found[-1]["payload"]["payload"]
+    assert payload["materials"] == materials
+
+
 def test_controller_live_phase_and_manual_next_before_feasible():
     worker = FakeWorker()
     clock = FakeClock(now=10_000)

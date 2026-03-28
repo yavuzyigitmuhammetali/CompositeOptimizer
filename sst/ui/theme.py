@@ -436,26 +436,26 @@ QPushButton[role="info"]:hover {{
 
 QAbstractSpinBox, QComboBox, QLineEdit, QTextEdit, QPlainTextEdit {{
     color: {c.text_primary};
-    background-color: transparent;
+    background-color: {c.surface};
     border: 1px solid {c.border_strong};
     border-radius: 6px;
     padding: 2px 4px;
-    selection-background-color: {c.accent};
+    selection-background-color: {c.accent_hover};
     selection-color: #ffffff;
 }}
 
 QAbstractSpinBox:hover, QComboBox:hover, QLineEdit:hover, QTextEdit:hover, QPlainTextEdit:hover {{
-    background-color: transparent;
+    background-color: {c.surface_alt};
     border-color: {c.text_muted};
 }}
 
 QAbstractSpinBox:focus, QComboBox:focus, QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus {{
-    background-color: transparent;
+    background-color: {c.surface};
     border: 1px solid {c.accent};
 }}
 
 QAbstractSpinBox:disabled, QComboBox:disabled, QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled {{
-    background-color: transparent;
+    background-color: {c.surface_alt};
     color: {c.disabled};
     border-color: {c.border};
 }}

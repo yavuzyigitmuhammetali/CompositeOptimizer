@@ -813,6 +813,7 @@ class MainWindow(QMainWindow):
     def _collect_basic_profile_payload(self) -> Dict[str, Any]:
         payload = {
             "panels": self._basic_mode_panel.get_panels(),
+            "materials": self._basic_mode_panel.get_materials(),
             "paint": {
                 "version": 1,
                 "explicit_cells": self._basic_mode_panel.get_explicit_paint_cells(),
@@ -824,6 +825,7 @@ class MainWindow(QMainWindow):
         if not isinstance(payload, dict):
             return False
         panels = payload.get("panels") if isinstance(payload.get("panels"), list) else []
+        materials = payload.get("materials") if isinstance(payload.get("materials"), dict) else None
         paint = payload.get("paint") if isinstance(payload.get("paint"), dict) else {}
         explicit_cells = (
             paint.get("explicit_cells")
@@ -838,6 +840,7 @@ class MainWindow(QMainWindow):
             )
             if not applied:
                 return False
+            self._basic_mode_panel.set_materials(materials, emit_changed=False)
             if explicit_cells:
                 applied_paint = self._basic_mode_panel.set_explicit_paint_cells(
                     explicit_cells,
@@ -1978,6 +1981,7 @@ class MainWindow(QMainWindow):
 
         payload: Dict[str, Any] = {
             "panels": panels,
+            "materials": self._basic_mode_panel.get_materials(),
             "locks": locks,
             "rules": rules,
             "drop_off": drop_off,

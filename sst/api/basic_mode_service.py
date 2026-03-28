@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sst.model.types import CountsSemantics, RuleConfig
+from sst.abd import clone_materials_config
 from sst.rules import (
     BalanceRule,
     BucklingPlacementRule,
@@ -1518,6 +1519,9 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
         )
 
     panels = _parse_panels(request.get("panels"), errors)
+    materials_cfg = clone_materials_config(
+        request.get("materials") if isinstance(request.get("materials"), dict) else None
+    )
     _validate_panel_order(panels, errors)
     r_full = max((panel.get("thickness", 0) for panel in panels), default=0)
     locks = _parse_locks(
@@ -1726,6 +1730,8 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
                 "status": record.status,
                 "objective_value": record.objective_value,
                 "grid": grid,
+                "panel_names": [panel["name"] for panel in panels],
+                "materials": clone_materials_config(materials_cfg),
                 "rule_report": evaluated["rule_report"],
                 "notes": evaluated["notes"],
                 "stats": evaluated["stats"],
@@ -1759,6 +1765,7 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
         "num_search_workers": workers,
         "random_seed": seed,
         "drop_off": drop_off_payload,
+        "materials": clone_materials_config(materials_cfg),
         "attempts": [
             {
                 "attempt": attempt.attempt,

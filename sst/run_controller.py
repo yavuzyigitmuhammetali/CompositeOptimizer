@@ -769,11 +769,14 @@ class RunController:
 
         self._last_solution_time_ms = timestamp_ms
 
+        base = self._base_request or {}
         payload_for_ui = dict(payload)
         if "panel_names" not in payload_for_ui:
             payload_for_ui["panel_names"] = self._panel_names_from_request_locked()
         if "symmetry_line" not in payload_for_ui:
             payload_for_ui["symmetry_line"] = self._symmetry_line_from_request_locked()
+        if "materials" not in payload_for_ui and isinstance(base, dict):
+            payload_for_ui["materials"] = dict(base.get("materials") or {})
         payload_for_ui.setdefault("run_id", self._run_id)
         payload_for_ui.setdefault("seed", self._seed)
         payload_for_ui.setdefault("mode", self._mode.value if self._mode else None)
@@ -791,7 +794,6 @@ class RunController:
         if found_elapsed_ms is not None:
             payload_for_ui.setdefault("found_elapsed_ms", int(found_elapsed_ms))
 
-        base = self._base_request or {}
         artifacts = base.get("artifacts") if isinstance(base, dict) else None
         if isinstance(artifacts, dict):
             out_dir = artifacts.get("output_dir")
