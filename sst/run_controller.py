@@ -41,6 +41,8 @@ class RunController:
     Thread-safe core logic; UI should deliver worker messages on a single thread.
     """
 
+    _LIVE_SMART_PERFECT_ZERO_DELAY_MS = 1000
+
     def __init__(
         self,
         *,
@@ -437,6 +439,13 @@ class RunController:
 
             if self._mode == RunMode.LIVE_SMART:
                 now = self._now_ms()
+                if self._best_penalty_so_far == 0:
+                    if self._last_best_update_time_ms is None:
+                        return
+                    elapsed_since_zero_ms = now - self._last_best_update_time_ms
+                    if elapsed_since_zero_ms >= self._LIVE_SMART_PERFECT_ZERO_DELAY_MS:
+                        self._trigger_next_locked(LiveNextReason.PERFECT_ZERO)
+                    return
                 if self._auto_next_time_max_sec > 0:
                     elapsed_since_first_ms = now - self._first_solution_time_ms
                     if elapsed_since_first_ms >= int(self._auto_next_time_max_sec * 1000):
@@ -529,6 +538,11 @@ class RunController:
                 return
 
             now = self._now_ms()
+            if self._best_penalty_so_far == 0:
+                elapsed_since_zero_ms = now - self._last_best_update_time_ms
+                if elapsed_since_zero_ms >= self._LIVE_SMART_PERFECT_ZERO_DELAY_MS:
+                    self._trigger_next_locked(LiveNextReason.PERFECT_ZERO)
+                return
             if self._auto_next_time_max_sec > 0:
                 elapsed_since_first_ms = now - self._first_solution_time_ms
                 if elapsed_since_first_ms >= int(self._auto_next_time_max_sec * 1000):
