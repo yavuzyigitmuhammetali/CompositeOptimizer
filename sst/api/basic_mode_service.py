@@ -55,8 +55,10 @@ _DROP_OFF_DEFAULT_PARAMS = {
     # SAWTOOTH_ANGLE-only (API param; UI uses defaults).
     "angle_valley_count_weight": 1,
     "angle_valley_depth_weight": 1,
-    # SAWTOOTH_CROSS-only: cross-boundary per-angle penalty weight.
+    # PLY_DROP_ALTERNATION-only: same-angle consecutive-boundary penalty weight.
     "cross_boundary_weight": 1,
+    # SAME_ANGLE_ORDER_BREAK-only: contiguous same-angle row window size.
+    "same_angle_order_window": 3,
     # API-only (not exposed in UI): error on unknown strategy ids.
     "strict_strategy_id": False,
 }
@@ -287,6 +289,30 @@ def _normalize_drop_off_params(
         f"{field_prefix}.angle_valley_depth_weight",
     )
 
+    normalized["cross_boundary_weight"] = _clamp_drop_off_param(
+        "cross_boundary_weight",
+        (params or {}).get(
+            "cross_boundary_weight", _DROP_OFF_DEFAULT_PARAMS["cross_boundary_weight"]
+        ),
+        _DROP_OFF_DEFAULT_PARAMS["cross_boundary_weight"],
+        0,
+        1_000_000,
+        warnings,
+        f"{field_prefix}.cross_boundary_weight",
+    )
+
+    normalized["same_angle_order_window"] = _clamp_drop_off_param(
+        "same_angle_order_window",
+        (params or {}).get(
+            "same_angle_order_window", _DROP_OFF_DEFAULT_PARAMS["same_angle_order_window"]
+        ),
+        _DROP_OFF_DEFAULT_PARAMS["same_angle_order_window"],
+        3,
+        1_000_000,
+        warnings,
+        f"{field_prefix}.same_angle_order_window",
+    )
+
     strict_raw = (params or {}).get(
         "strict_strategy_id", _DROP_OFF_DEFAULT_PARAMS["strict_strategy_id"]
     )
@@ -365,6 +391,8 @@ def _parse_drop_off_config(
                 DropOffStrategyId.FAST.value,
                 DropOffStrategyId.SAWTOOTH.value,
                 DropOffStrategyId.SAWTOOTH_ANGLE.value,
+                DropOffStrategyId.PLY_DROP_ALTERNATION.value,
+                DropOffStrategyId.SAME_ANGLE_ORDER_BREAK.value,
                 DropOffStrategyId.SAWTOOTH_CROSS.value,
             ]
             raise ValueError(
@@ -1423,6 +1451,12 @@ def _extract_metrics(grid: List[List[str]], drop_off_cfg: Optional[Dict[str, Any
     drop_quality = drop_quality_metrics(
         grid,
         surface_guard_rows=int(surface_guard_rows),
+        same_angle_order_window=int(
+            params.get(
+                "same_angle_order_window",
+                _DROP_OFF_DEFAULT_PARAMS["same_angle_order_window"],
+            )
+        ),
     )
     drop_quality["enabled"] = (drop_off_cfg or {}).get("enabled", True)
     drop_quality["strategy_id"] = (drop_off_cfg or {}).get(
@@ -1445,6 +1479,15 @@ def _extract_metrics(grid: List[List[str]], drop_off_cfg: Optional[Dict[str, Any
         "angle_valley_depth_weight": int(
             params.get(
                 "angle_valley_depth_weight", _DROP_OFF_DEFAULT_PARAMS["angle_valley_depth_weight"]
+            )
+        ),
+        "cross_boundary_weight": int(
+            params.get("cross_boundary_weight", _DROP_OFF_DEFAULT_PARAMS["cross_boundary_weight"])
+        ),
+        "same_angle_order_window": int(
+            params.get(
+                "same_angle_order_window",
+                _DROP_OFF_DEFAULT_PARAMS["same_angle_order_window"],
             )
         ),
     }

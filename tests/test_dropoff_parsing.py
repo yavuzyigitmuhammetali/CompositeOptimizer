@@ -57,6 +57,50 @@ def test_drop_off_strategy_normalization():
     assert report.get("strategy_id_normalized") == "SAWTOOTH"
 
 
+def test_drop_off_strategy_accepts_ply_drop_alternation():
+    request = _base_request({"enabled": True, "strategy_id": "PLY_DROP_ALTERNATION"})
+    response = solve_basic_mode(request).to_dict()
+    assert response["status"] == "OK"
+    report = response["solutions"][0]["rule_report"]["DropOffStrategy"]
+    assert report.get("strategy_id_normalized") == "PLY_DROP_ALTERNATION"
+
+
+def test_drop_off_strategy_accepts_same_angle_order_break():
+    request = _base_request({"enabled": True, "strategy_id": "SAME_ANGLE_ORDER_BREAK"})
+    response = solve_basic_mode(request).to_dict()
+    assert response["status"] == "OK"
+    report = response["solutions"][0]["rule_report"]["DropOffStrategy"]
+    assert report.get("strategy_id_normalized") == "SAME_ANGLE_ORDER_BREAK"
+
+
+def test_drop_off_same_angle_order_window_clamps_to_minimum():
+    warnings = []
+    cfg = _parse_drop_off_config(
+        {
+            "enabled": True,
+            "strategy_id": "SAME_ANGLE_ORDER_BREAK",
+            "params": {"same_angle_order_window": 2},
+        },
+        [],
+        warnings,
+        r_full=8,
+    )
+    assert cfg["params"]["same_angle_order_window"] == 3
+    assert any(w.code == "DROP_OFF_PARAM_CLAMPED" for w in warnings)
+
+
+def test_drop_off_legacy_sawtooth_cross_alias_maps_to_ply_drop_alternation():
+    request = _base_request({"enabled": True, "strategy_id": "SAWTOOTH_CROSS"})
+    response = solve_basic_mode(request).to_dict()
+    assert response["status"] == "OK"
+    report = response["solutions"][0]["rule_report"]["DropOffStrategy"]
+    assert report.get("strategy_id_normalized") == "PLY_DROP_ALTERNATION"
+    notes = response["solutions"][0].get("notes", {})
+    note = notes.get("DropOffStrategy", "")
+    assert "deprecated" in note.lower()
+    assert "ply_drop_alternation" in note.lower()
+
+
 def test_drop_off_unknown_strategy_warns():
     request = _base_request({"enabled": True, "strategy_id": "NOT_A_STRATEGY"})
     response = solve_basic_mode(request).to_dict()

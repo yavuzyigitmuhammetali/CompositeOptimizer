@@ -168,21 +168,31 @@ Strategy options:
 
 - `FAST`: anti-packaging + surface guard (lightweight).
 - `SAWTOOTH`: anti-packaging + surface guard + valley sawtooth objective (encourages a zig-zag drop-front with more local minima across boundaries).
+- `SAWTOOTH_ANGLE`: `SAWTOOTH` + per-angle valley shaping.
+- `PLY_DROP_ALTERNATION`: prioritizes alternating same-angle drops across consecutive boundaries, then anti-packaging, then surface guard.
+- `SAME_ANGLE_ORDER_BREAK`: prioritizes breaking monotonic row ordering within the same angle over a configurable row window, then same-angle alternation, anti-packaging, and surface guard.
 
 Strategy id normalization is case-insensitive; spaces and hyphens are normalized to underscores.
-Allowed ids are `FAST` and `SAWTOOTH`.
+Allowed ids are `FAST`, `SAWTOOTH`, `SAWTOOTH_ANGLE`, `PLY_DROP_ALTERNATION`, and `SAME_ANGLE_ORDER_BREAK`.
 Legacy ids (`BALANCED`, `BEST`, `MULTI_PANEL`, `SURFACE_GUARD`, `DROP_AREA_BALANCE`, `SYMMETRIC_UNIFORM`, and known aliases)
 are mapped to `SAWTOOTH` with a note.
+Legacy `SAWTOOTH_CROSS` inputs are accepted as a deprecated alias for `PLY_DROP_ALTERNATION`.
 
 Parameter bounds (clamped if out of range):
 
 - `surface_guard_rows`: 0..R/4 (R = max thickness)
 - `valley_count_weight`: 0..1_000_000 (SAWTOOTH only; multiplied by `drop_off.weight`)
 - `valley_depth_weight`: 0..1_000_000 (SAWTOOTH only; multiplied by `drop_off.weight`)
+- `angle_valley_count_weight`: 0..1_000_000 (SAWTOOTH_ANGLE only)
+- `angle_valley_depth_weight`: 0..1_000_000 (SAWTOOTH_ANGLE only)
+- `cross_boundary_weight`: 0..1_000_000 (`PLY_DROP_ALTERNATION` and `SAME_ANGLE_ORDER_BREAK`)
+- `same_angle_order_window`: 3..1_000_000 (`SAME_ANGLE_ORDER_BREAK` only; default `3`)
 - `strict_strategy_id`: bool (API-only; when true, unknown strategy ids return INVALID_INPUT)
 
 Drop quality metrics are reported under `metrics.drop_quality` and include adjacent pairs, surface drops,
-and sawtooth signals (`valley_count`, `valley_depth_total`) for quick comparisons.
+and sawtooth signals (`valley_count`, `valley_depth_total`). Alternation-oriented results also expose
+`alternation_conflicts` while preserving the legacy raw metric `cross_boundary_same_angle`.
+Order-break-oriented results also expose `same_angle_order_conflicts`.
 Notes and warnings can be emitted for unknown strategy ids, deprecated id mapping, and coefficient scaling/caps.
 The `solver.drop_off` payload includes `notes` and `warnings` (drop-off scoped), and each solution includes
 `notes` with per-rule messages (including DropOffStrategy).

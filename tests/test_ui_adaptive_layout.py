@@ -192,6 +192,108 @@ def test_rule_panel_sawtooth_angle_shows_angle_valley_weight_controls(qapp):
 
 
 @pytest.mark.smoke
+def test_rule_panel_ply_drop_alternation_shows_cross_weight_control(qapp):
+    from PySide6.QtTest import QTest
+
+    from sst.ui.panels.rule_panel import RuleSetPanel
+
+    panel = RuleSetPanel()
+    panel.show()
+    QTest.qWait(20)
+
+    assert panel._drop_strategy_combo is not None
+    assert panel._drop_cross_boundary_spin is not None
+    assert panel._drop_same_angle_order_window_spin is not None
+    assert panel._drop_valley_count_spin is not None
+    assert panel._drop_valley_depth_spin is not None
+
+    alt_idx = panel._drop_strategy_combo.findData("PLY_DROP_ALTERNATION")
+    assert alt_idx >= 0
+    panel._drop_strategy_combo.setCurrentIndex(alt_idx)
+    QTest.qWait(20)
+    assert panel._drop_cross_boundary_spin.isVisible()
+    assert not panel._drop_same_angle_order_window_spin.isVisible()
+    assert not panel._drop_valley_count_spin.isVisible()
+    assert not panel._drop_valley_depth_spin.isVisible()
+
+    panel._drop_cross_boundary_spin.setValue(6)
+    cfg = panel.get_drop_off_config()
+    params = cfg.get("params") or {}
+    assert cfg.get("strategy_id") == "PLY_DROP_ALTERNATION"
+    assert int(params.get("cross_boundary_weight")) == 6
+    assert "valley_count_weight" not in params
+
+    assert panel.set_profile_config(
+        rules=[],
+        drop_off={
+            "enabled": True,
+            "strategy_id": "SAWTOOTH_CROSS",
+            "weight": 10,
+            "params": {"cross_boundary_weight": 12},
+        },
+        emit_changed=False,
+    )
+    cfg = panel.get_drop_off_config()
+    params = cfg.get("params") or {}
+    assert cfg.get("strategy_id") == "PLY_DROP_ALTERNATION"
+    assert int(params.get("cross_boundary_weight")) == 12
+
+    panel.close()
+
+
+@pytest.mark.smoke
+def test_rule_panel_same_angle_order_break_shows_cross_weight_control(qapp):
+    from PySide6.QtTest import QTest
+
+    from sst.ui.panels.rule_panel import RuleSetPanel
+
+    panel = RuleSetPanel()
+    panel.show()
+    QTest.qWait(20)
+
+    assert panel._drop_strategy_combo is not None
+    assert panel._drop_cross_boundary_spin is not None
+    assert panel._drop_same_angle_order_window_spin is not None
+
+    idx = panel._drop_strategy_combo.findData("SAME_ANGLE_ORDER_BREAK")
+    assert idx >= 0
+    panel._drop_strategy_combo.setCurrentIndex(idx)
+    QTest.qWait(20)
+    assert panel._drop_cross_boundary_spin.isVisible()
+    assert panel._drop_same_angle_order_window_spin.isVisible()
+    assert not panel._drop_valley_count_spin.isVisible()
+    assert not panel._drop_valley_depth_spin.isVisible()
+
+    panel._drop_cross_boundary_spin.setValue(8)
+    panel._drop_same_angle_order_window_spin.setValue(5)
+    cfg = panel.get_drop_off_config()
+    params = cfg.get("params") or {}
+    assert cfg.get("strategy_id") == "SAME_ANGLE_ORDER_BREAK"
+    assert int(params.get("cross_boundary_weight")) == 8
+    assert int(params.get("same_angle_order_window")) == 5
+
+    assert panel.set_profile_config(
+        rules=[],
+        drop_off={
+            "enabled": True,
+            "strategy_id": "SAME_ANGLE_ORDER_BREAK",
+            "weight": 10,
+            "params": {
+                "cross_boundary_weight": 12,
+                "same_angle_order_window": 6,
+            },
+        },
+        emit_changed=False,
+    )
+    cfg = panel.get_drop_off_config()
+    params = cfg.get("params") or {}
+    assert int(params.get("cross_boundary_weight")) == 12
+    assert int(params.get("same_angle_order_window")) == 6
+
+    panel.close()
+
+
+@pytest.mark.smoke
 def test_rule_panel_cards_drive_detail_editor_and_selection(qapp):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest

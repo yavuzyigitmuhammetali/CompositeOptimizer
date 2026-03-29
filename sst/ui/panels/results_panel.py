@@ -1374,7 +1374,8 @@ class ResultsPanel(QWidget):
                 )
                 totals = drop_quality.get("totals", {})
                 if totals:
-                    if str(norm).upper() in {"SAWTOOTH", "SAWTOOTH_ANGLE", "SAWTOOTH_CROSS"}:
+                    norm_upper = str(norm).upper()
+                    if norm_upper in {"SAWTOOTH", "SAWTOOTH_ANGLE"}:
                         lines.append(
                             self.tr("  Valleys: {value}").format(value=totals.get("valley_count", "N/A"))
                         )
@@ -1383,7 +1384,7 @@ class ResultsPanel(QWidget):
                                 value=totals.get("valley_depth_total", "N/A")
                             )
                         )
-                    if str(norm).upper() in {"SAWTOOTH_ANGLE", "SAWTOOTH_CROSS"}:
+                    if norm_upper == "SAWTOOTH_ANGLE":
                         angle_totals = totals.get("angle_valleys", {}).get("totals", {})
                         if angle_totals:
                             lines.append(
@@ -1396,10 +1397,19 @@ class ResultsPanel(QWidget):
                                     value=angle_totals.get("valley_depth_total", "N/A")
                                 )
                             )
-                    if str(norm).upper() == "SAWTOOTH_CROSS":
-                        cross_val = totals.get("cross_boundary_same_angle", "N/A")
+                    if norm_upper == "PLY_DROP_ALTERNATION":
+                        cross_val = totals.get("alternation_conflicts", totals.get("cross_boundary_same_angle", "N/A"))
                         lines.append(
-                            self.tr("  Cross-boundary same-angle: {value}").format(value=cross_val)
+                            self.tr("  Alternation conflicts: {value}").format(value=cross_val)
+                        )
+                    if norm_upper == "SAME_ANGLE_ORDER_BREAK":
+                        order_val = totals.get("same_angle_order_conflicts", "N/A")
+                        cross_val = totals.get("alternation_conflicts", totals.get("cross_boundary_same_angle", "N/A"))
+                        lines.append(
+                            self.tr("  Same-angle order conflicts: {value}").format(value=order_val)
+                        )
+                        lines.append(
+                            self.tr("  Alternation conflicts: {value}").format(value=cross_val)
                         )
 
         # Rule report

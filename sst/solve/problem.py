@@ -826,6 +826,9 @@ class SSTProblem:
             base_weight_effective = getattr(rule, "base_weight_effective", None)
             if base_weight_effective is not None:
                 entry["base_weight_effective"] = int(base_weight_effective)
+            same_angle_order_terms = getattr(rule, "same_angle_order_terms", None)
+            if same_angle_order_terms is not None:
+                entry["same_angle_order_terms"] = int(same_angle_order_terms)
             package_terms = getattr(rule, "package_terms", None)
             if package_terms is not None:
                 entry["package_terms"] = int(package_terms)

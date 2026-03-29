@@ -5,7 +5,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from ortools.sat.python import cp_model
 
-from sst.model.helpers import _bool_and, _intvar_ub
+from sst.model.helpers import _bool_and, _intvar_ub, scale_lexicographic_tiers
 from sst.rules.base import Rule
 from sst.rules.dropoff_helpers import ensure_drop_events
 
@@ -14,6 +14,9 @@ class DropOffStrategyId(str, Enum):
     FAST = "FAST"
     SAWTOOTH = "SAWTOOTH"
     SAWTOOTH_ANGLE = "SAWTOOTH_ANGLE"
+    PLY_DROP_ALTERNATION = "PLY_DROP_ALTERNATION"
+    SAME_ANGLE_ORDER_BREAK = "SAME_ANGLE_ORDER_BREAK"
+    # Deprecated alias kept for backwards compatibility.
     SAWTOOTH_CROSS = "SAWTOOTH_CROSS"
 
 
@@ -95,6 +98,32 @@ def normalize_strategy_id(value) -> Tuple[DropOffStrategyId, str, str]:
             DropOffStrategyId.SAWTOOTH_ANGLE.value,
         )
     if text in (
+        DropOffStrategyId.PLY_DROP_ALTERNATION.value,
+        "PLYDROPALTERNATION",
+        "PLY_DROP_ALTERNATE",
+        "PLYDROPALTERNATE",
+        "DROP_ALTERNATION",
+        "PLY_DROP_ALT",
+    ):
+        return (
+            DropOffStrategyId.PLY_DROP_ALTERNATION,
+            "ok",
+            DropOffStrategyId.PLY_DROP_ALTERNATION.value,
+        )
+    if text in (
+        DropOffStrategyId.SAME_ANGLE_ORDER_BREAK.value,
+        "SAMEANGLEORDERBREAK",
+        "SAME_ANGLE_BREAK",
+        "SAMEANGLEBREAK",
+        "ANGLE_ORDER_BREAK",
+        "ORDER_BREAK",
+    ):
+        return (
+            DropOffStrategyId.SAME_ANGLE_ORDER_BREAK,
+            "ok",
+            DropOffStrategyId.SAME_ANGLE_ORDER_BREAK.value,
+        )
+    if text in (
         DropOffStrategyId.SAWTOOTH_CROSS.value,
         "SAWTOOTHCROSS",
         "SAW_TOOTH_CROSS",
@@ -102,9 +131,9 @@ def normalize_strategy_id(value) -> Tuple[DropOffStrategyId, str, str]:
         "CROSSSAWTOOTH",
     ):
         return (
-            DropOffStrategyId.SAWTOOTH_CROSS,
-            "ok",
-            DropOffStrategyId.SAWTOOTH_CROSS.value,
+            DropOffStrategyId.PLY_DROP_ALTERNATION,
+            "deprecated",
+            text,
         )
     if text in _DEPRECATED_TO_SAWTOOTH:
         return DropOffStrategyId.SAWTOOTH, "deprecated", text
@@ -143,6 +172,39 @@ def _scale_penalties(
     return scaled
 
 
+def _flatten_tiers(
+    tiers: Sequence[Sequence[Tuple[cp_model.IntVar, int]]],
+) -> List[Tuple[cp_model.IntVar, int]]:
+    flattened: List[Tuple[cp_model.IntVar, int]] = []
+    for tier in tiers:
+        flattened.extend(tier)
+    return flattened
+
+
+def _apply_base_weight(
+    tiers: Sequence[Sequence[Tuple[cp_model.IntVar, int]]],
+    base_weight: int,
+) -> List[List[Tuple[cp_model.IntVar, int]]]:
+    if base_weight <= 0:
+        return [[(var, 0) for var, _ in tier] for tier in tiers]
+    return [
+        [(var, weight * base_weight) for var, weight in tier]
+        for tier in tiers
+    ]
+
+
+def _bool_gt(
+    model: cp_model.CpModel,
+    left: cp_model.IntVar,
+    right: cp_model.IntVar,
+    name: str,
+) -> cp_model.IntVar:
+    gt = model.NewBoolVar(name)
+    model.Add(left >= right + 1).OnlyEnforceIf(gt)
+    model.Add(left <= right).OnlyEnforceIf(gt.Not())
+    return gt
+
+
 class DropOffStrategyRule(Rule):
     name = "DropOffStrategy"
     supports_hard = False
@@ -150,6 +212,9 @@ class DropOffStrategyRule(Rule):
     def add_soft(self, model: cp_model.CpModel, vars, data):
         params: Dict[str, object] = dict(self.config.params or {})
         self.notes: List[str] = []
+        self.component_penalties = {}
+        self.component_weights = {}
+        self.component_ids = []
 
         # Strategy precedence: config.strategy_id (top-level) overrides params.strategy_id (legacy).
         top_raw = getattr(self.config, "strategy_id_raw", None)
@@ -173,7 +238,7 @@ class DropOffStrategyRule(Rule):
         strategy_id, strategy_status, _ = normalize_strategy_id(strategy_raw)
         if strategy_status == "deprecated":
             self.notes.append(
-                f"Drop-off strategy {strategy_raw} is deprecated; mapped to {DropOffStrategyId.SAWTOOTH.value}."
+                f"Drop-off strategy {strategy_raw} is deprecated; mapped to {strategy_id.value}."
             )
         elif strategy_status == "unknown" and strategy_raw is not None:
             self.notes.append(
@@ -189,6 +254,7 @@ class DropOffStrategyRule(Rule):
 
         if base_weight <= 0:
             self.base_weight_effective = 0
+            self.same_angle_order_terms = 0
             self.package_terms = 0
             self.surface_terms = 0
             self.sawtooth_terms = 0
@@ -201,6 +267,7 @@ class DropOffStrategyRule(Rule):
         P = int(data.get("P", 0))
         if R <= 0 or P <= 1:
             self.base_weight_effective = 0
+            self.same_angle_order_terms = 0
             self.package_terms = 0
             self.surface_terms = 0
             self.sawtooth_terms = 0
@@ -208,7 +275,8 @@ class DropOffStrategyRule(Rule):
             self.cross_boundary_terms = 0
             return []
 
-        # Params: surface_guard_rows (optional; UI uses default) and SAWTOOTH weights.
+        # Params: surface_guard_rows (optional; UI uses default), SAWTOOTH weights,
+        # and SAME_ANGLE_ORDER_BREAK window size.
         surface_guard_rows = _coerce_int(params.get("surface_guard_rows", 2), 2)
         max_surface = max(0, R // 4)
         surface_guard_rows = max(0, min(surface_guard_rows, max_surface))
@@ -223,9 +291,13 @@ class DropOffStrategyRule(Rule):
         angle_valley_depth_weight = max(
             0, _coerce_int(params.get("angle_valley_depth_weight", 1), 1)
         )
-        # SAWTOOTH_CROSS: cross-boundary per-angle penalty weight.
+        # PLY_DROP_ALTERNATION-only: same-angle consecutive-boundary penalty weight.
         cross_boundary_weight = max(
             0, _coerce_int(params.get("cross_boundary_weight", 1), 1)
+        )
+        # SAME_ANGLE_ORDER_BREAK-only: size of the contiguous same-angle row window.
+        same_angle_order_window = max(
+            3, _coerce_int(params.get("same_angle_order_window", 3), 3)
         )
 
         T = data.get("T", [0] * P)
@@ -239,7 +311,7 @@ class DropOffStrategyRule(Rule):
 
         # SAWTOOTH: maximize valley count (primary) and valley depth (secondary) across boundaries.
         saw_bound_sum = 0
-        if strategy_id in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE, DropOffStrategyId.SAWTOOTH_CROSS) and P >= 4:
+        if strategy_id in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE) and P >= 4:
             slots = 0
             depth_ub_total = 0
             for b in range(1, P - 2):
@@ -272,15 +344,32 @@ class DropOffStrategyRule(Rule):
                     depth_ub_total
                 )
 
+        same_angle_order_bound_sum = 0
+        if (
+            strategy_id == DropOffStrategyId.SAME_ANGLE_ORDER_BREAK
+            and R >= same_angle_order_window
+        ):
+            same_angle_order_bound_sum = 8 * (R - same_angle_order_window + 1)
+
         # SAWTOOTH_CROSS: cross-boundary same-angle adjacent-row penalty bound.
         cross_bound_sum = 0
-        if strategy_id == DropOffStrategyId.SAWTOOTH_CROSS and P >= 3:
+        if strategy_id in (
+            DropOffStrategyId.PLY_DROP_ALTERNATION,
+            DropOffStrategyId.SAME_ANGLE_ORDER_BREAK,
+        ) and P >= 3:
             for b in range(P - 2):
                 if td[b] > 0 and td[b + 1] > 0:
                     cross_bound_sum += 2 * min(td[b], td[b + 1])
             cross_bound_sum *= cross_boundary_weight
 
-        bound_sum = package_count + surface_count + saw_bound_sum + angle_saw_bound_sum + cross_bound_sum
+        bound_sum = (
+            package_count
+            + surface_count
+            + saw_bound_sum
+            + angle_saw_bound_sum
+            + same_angle_order_bound_sum
+            + cross_bound_sum
+        )
         if bound_sum > 0:
             max_base = _objective_limit() // bound_sum
             if max_base < base_weight:
@@ -291,11 +380,13 @@ class DropOffStrategyRule(Rule):
 
         # Coefficient cap (weights are base_weight * multiplier). Keep all resulting coefficients <= _MAX_COEFF.
         max_mult = 1
-        if strategy_id in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE, DropOffStrategyId.SAWTOOTH_CROSS):
+        if strategy_id in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE):
             max_mult = max(1, valley_count_weight, valley_depth_weight)
         if strategy_id == DropOffStrategyId.SAWTOOTH_ANGLE:
             max_mult = max(max_mult, angle_valley_count_weight, angle_valley_depth_weight)
-        if strategy_id == DropOffStrategyId.SAWTOOTH_CROSS:
+        if strategy_id == DropOffStrategyId.PLY_DROP_ALTERNATION:
+            max_mult = max(max_mult, cross_boundary_weight)
+        if strategy_id == DropOffStrategyId.SAME_ANGLE_ORDER_BREAK:
             max_mult = max(max_mult, cross_boundary_weight)
         max_base_coeff = _MAX_COEFF // max_mult
         if base_weight > max_base_coeff:
@@ -306,6 +397,7 @@ class DropOffStrategyRule(Rule):
 
         if base_weight <= 0:
             self.base_weight_effective = 0
+            self.same_angle_order_terms = 0
             self.package_terms = 0
             self.surface_terms = 0
             self.sawtooth_terms = 0
@@ -318,10 +410,14 @@ class DropOffStrategyRule(Rule):
         D_by_b = [[drop_event[r][b] for r in range(R)] for b in range(P - 1)]
 
         penalties: List[Tuple[cp_model.IntVar, int]] = []
+        order_terms: List[Tuple[cp_model.IntVar, int]] = []
         package_terms: List[Tuple[cp_model.IntVar, int]] = []
         surface_terms: List[Tuple[cp_model.IntVar, int]] = []
         saw_terms: List[Tuple[cp_model.IntVar, int]] = []
         angle_saw_terms: List[Tuple[cp_model.IntVar, int]] = []
+        cross_terms: List[Tuple[cp_model.IntVar, int]] = []
+        alternation_tiers_raw: List[List[Tuple[cp_model.IntVar, int]]] = []
+        component_mode: Optional[str] = None
 
         # 1) Anti-packaging
         for b in range(P - 1):
@@ -330,7 +426,13 @@ class DropOffStrategyRule(Rule):
             drops = D_by_b[b]
             for r in range(R - 1):
                 pkg = _bool_and(model, [drops[r], drops[r + 1]], f"drop_pkg_{b}_{r}")
-                package_terms.append((pkg, base_weight))
+                if strategy_id in (
+                    DropOffStrategyId.PLY_DROP_ALTERNATION,
+                    DropOffStrategyId.SAME_ANGLE_ORDER_BREAK,
+                ):
+                    package_terms.append((pkg, 1))
+                else:
+                    package_terms.append((pkg, base_weight))
 
         # 2) Optional surface guard
         if surface_guard_rows > 0:
@@ -342,10 +444,15 @@ class DropOffStrategyRule(Rule):
                     continue
                 drops = D_by_b[b]
                 for r in surface_indices:
-                    surface_terms.append((drops[r], base_weight))
+                    if strategy_id == DropOffStrategyId.PLY_DROP_ALTERNATION:
+                        surface_terms.append((drops[r], 1))
+                    elif strategy_id == DropOffStrategyId.SAME_ANGLE_ORDER_BREAK:
+                        surface_terms.append((drops[r], 1))
+                    else:
+                        surface_terms.append((drops[r], base_weight))
 
         # 3) SAWTOOTH: maximize valleys (local minima) in drop-front mean depth across boundaries.
-        if strategy_id in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE, DropOffStrategyId.SAWTOOTH_CROSS) and P >= 4:
+        if strategy_id in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE) and P >= 4:
             sum_idx: List[Optional[cp_model.IntVar]] = [None] * (P - 1)
             for b in range(P - 1):
                 if td[b] == 0:
@@ -511,14 +618,15 @@ class DropOffStrategyRule(Rule):
                     if w_depth > 0:
                         angle_saw_terms.append((pen_depth, w_depth))
 
-        # 5) SAWTOOTH_CROSS: cross-boundary same-angle anti-packaging.
-        cross_terms: List[Tuple[cp_model.IntVar, int]] = []
-        if strategy_id == DropOffStrategyId.SAWTOOTH_CROSS and P >= 3:
+        # 5) PLY_DROP_ALTERNATION: same-angle adjacent-row anti-staircase penalty.
+        if strategy_id in (
+            DropOffStrategyId.PLY_DROP_ALTERNATION,
+            DropOffStrategyId.SAME_ANGLE_ORDER_BREAK,
+        ) and P >= 3:
             angle_is = vars.get("angle_is")
             if angle_is is not None:
                 row_map = data.get("row_map_full_to_model", list(range(R)))
-                w_cross = base_weight * cross_boundary_weight
-                if w_cross > 0:
+                if cross_boundary_weight > 0:
                     for b in range(P - 2):
                         if td[b] == 0 or td[b + 1] == 0:
                             continue
@@ -532,20 +640,156 @@ class DropOffStrategyRule(Rule):
                                      drop_event[r + 1][b + 1], angle_is[r1_m][a]],
                                     f"xpkg_f_{r}_{b}_{a}",
                                 )
-                                cross_terms.append((fwd, w_cross))
+                                cross_terms.append((fwd, cross_boundary_weight))
                                 bwd = _bool_and(
                                     model,
                                     [drop_event[r + 1][b], angle_is[r1_m][a],
                                      drop_event[r][b + 1], angle_is[r_m][a]],
                                     f"xpkg_b_{r}_{b}_{a}",
                                 )
-                                cross_terms.append((bwd, w_cross))
+                                cross_terms.append((bwd, cross_boundary_weight))
 
-        penalties.extend(package_terms)
-        penalties.extend(surface_terms)
-        penalties.extend(saw_terms)
-        penalties.extend(angle_saw_terms)
-        penalties.extend(cross_terms)
+        if (
+            strategy_id == DropOffStrategyId.SAME_ANGLE_ORDER_BREAK
+            and R >= same_angle_order_window
+        ):
+            angle_is = vars.get("angle_is")
+            active = vars.get("active")
+            if angle_is is not None and active is not None:
+                row_map = data.get("row_map_full_to_model", list(range(R)))
+                drop_pos: List[cp_model.IntVar] = []
+                for r in range(R):
+                    r_m = row_map[r]
+                    pos = model.NewIntVar(0, P - 1, f"drop_pos_{r}")
+                    model.Add(
+                        pos
+                        == sum(b * drop_event[r][b] for b in range(P - 1))
+                        + (P - 1) * active[r_m][P - 1]
+                    )
+                    drop_pos.append(pos)
+
+                for r in range(R - same_angle_order_window + 1):
+                    for a in range(4):
+                        window_rows = [r + offset for offset in range(same_angle_order_window)]
+                        window_row_model = [row_map[idx] for idx in window_rows]
+                        same_window = _bool_and(
+                            model,
+                            [angle_is[row_m][a] for row_m in window_row_model],
+                            f"same_angle_window_{r}_{a}",
+                        )
+                        desc_checks = [
+                            _bool_gt(
+                                model,
+                                drop_pos[window_rows[idx]],
+                                drop_pos[window_rows[idx + 1]],
+                                f"drop_desc_{idx}_{idx + 1}_{r}_{a}",
+                            )
+                            for idx in range(same_angle_order_window - 1)
+                        ]
+                        asc_checks = [
+                            _bool_gt(
+                                model,
+                                drop_pos[window_rows[idx + 1]],
+                                drop_pos[window_rows[idx]],
+                                f"drop_asc_{idx}_{idx + 1}_{r}_{a}",
+                            )
+                            for idx in range(same_angle_order_window - 1)
+                        ]
+                        mono_desc = _bool_and(
+                            model,
+                            [same_window, *desc_checks],
+                            f"same_angle_mono_desc_window_{r}_{a}",
+                        )
+                        mono_asc = _bool_and(
+                            model,
+                            [same_window, *asc_checks],
+                            f"same_angle_mono_asc_window_{r}_{a}",
+                        )
+                        order_terms.append((mono_desc, 1))
+                        order_terms.append((mono_asc, 1))
+
+        if strategy_id == DropOffStrategyId.PLY_DROP_ALTERNATION:
+            alternation_tiers_raw = [cross_terms, package_terms, surface_terms]
+            scaled_raw_tiers = scale_lexicographic_tiers(alternation_tiers_raw)
+            raw_penalties = _flatten_tiers(scaled_raw_tiers)
+            raw_bound = _objective_upper_bound(raw_penalties)
+            if raw_bound > 0:
+                max_base = _objective_limit() // raw_bound
+                if max_base < base_weight:
+                    self.notes.append(
+                        f"Drop-off weight scaled from {base_weight} to {max_base} to preserve lexicographic alternation priority."
+                    )
+                    base_weight = max_base
+
+            max_raw_coeff = max((weight for _, weight in raw_penalties), default=1)
+            max_base_coeff = _MAX_COEFF // max_raw_coeff
+            if base_weight > max_base_coeff:
+                self.notes.append(
+                    f"Drop-off weight scaled from {base_weight} to {max_base_coeff} to keep alternation coefficients in range."
+                )
+                base_weight = max_base_coeff
+
+            if base_weight <= 0:
+                self.base_weight_effective = 0
+                self.package_terms = 0
+                self.surface_terms = 0
+                self.sawtooth_terms = 0
+                self.angle_sawtooth_terms = 0
+                self.cross_boundary_terms = 0
+                self.notes.append("Drop-off disabled: scaling/caps reduced base weight to 0.")
+                return []
+
+            scaled_weighted_tiers = _apply_base_weight(scaled_raw_tiers, base_weight)
+            cross_terms = list(scaled_weighted_tiers[0])
+            package_terms = list(scaled_weighted_tiers[1])
+            surface_terms = list(scaled_weighted_tiers[2])
+            penalties = _flatten_tiers(scaled_weighted_tiers)
+            component_mode = "alternation"
+        elif strategy_id == DropOffStrategyId.SAME_ANGLE_ORDER_BREAK:
+            order_tiers_raw = [order_terms, cross_terms, package_terms, surface_terms]
+            scaled_raw_tiers = scale_lexicographic_tiers(order_tiers_raw)
+            raw_penalties = _flatten_tiers(scaled_raw_tiers)
+            raw_bound = _objective_upper_bound(raw_penalties)
+            if raw_bound > 0:
+                max_base = _objective_limit() // raw_bound
+                if max_base < base_weight:
+                    self.notes.append(
+                        f"Drop-off weight scaled from {base_weight} to {max_base} to preserve same-angle order-break priority."
+                    )
+                    base_weight = max_base
+
+            max_raw_coeff = max((weight for _, weight in raw_penalties), default=1)
+            max_base_coeff = _MAX_COEFF // max_raw_coeff
+            if base_weight > max_base_coeff:
+                self.notes.append(
+                    f"Drop-off weight scaled from {base_weight} to {max_base_coeff} to keep order-break coefficients in range."
+                )
+                base_weight = max_base_coeff
+
+            if base_weight <= 0:
+                self.base_weight_effective = 0
+                self.same_angle_order_terms = 0
+                self.package_terms = 0
+                self.surface_terms = 0
+                self.sawtooth_terms = 0
+                self.angle_sawtooth_terms = 0
+                self.cross_boundary_terms = 0
+                self.notes.append("Drop-off disabled: scaling/caps reduced base weight to 0.")
+                return []
+
+            scaled_weighted_tiers = _apply_base_weight(scaled_raw_tiers, base_weight)
+            order_terms = list(scaled_weighted_tiers[0])
+            cross_terms = list(scaled_weighted_tiers[1])
+            package_terms = list(scaled_weighted_tiers[2])
+            surface_terms = list(scaled_weighted_tiers[3])
+            penalties = _flatten_tiers(scaled_weighted_tiers)
+            component_mode = "same_angle_order"
+        else:
+            penalties.extend(package_terms)
+            penalties.extend(surface_terms)
+            penalties.extend(saw_terms)
+            penalties.extend(angle_saw_terms)
+            penalties.extend(cross_terms)
 
         # Final safety scaling against OR-Tools objective validation.
         max_obj = _objective_upper_bound(penalties)
@@ -561,13 +805,50 @@ class DropOffStrategyRule(Rule):
             # Record a single representative "effective" weight for reporting.
             base_weight = max((w for _, w in penalties), default=0)
             self.notes.append("Drop-off weights scaled to avoid objective overflow.")
+            order_terms = _scale_penalties(order_terms, scale_num, scale_den)
 
         self.base_weight_effective = base_weight
+        self.same_angle_order_terms = len(order_terms)
         self.package_terms = len(package_terms)
         self.surface_terms = len(surface_terms)
         self.sawtooth_terms = len(saw_terms)
         self.angle_sawtooth_terms = len(angle_saw_terms)
         self.cross_boundary_terms = len(cross_terms)
+        if component_mode == "alternation":
+            self.component_penalties = {
+                "alternation_conflicts": cross_terms,
+                "anti_packaging": package_terms,
+                "surface_guard": surface_terms,
+            }
+            self.component_weights = {
+                "alternation_conflicts": max((w for _, w in cross_terms), default=0),
+                "anti_packaging": max((w for _, w in package_terms), default=0),
+                "surface_guard": max((w for _, w in surface_terms), default=0),
+            }
+            self.component_ids = [
+                "alternation_conflicts",
+                "anti_packaging",
+                "surface_guard",
+            ]
+        elif component_mode == "same_angle_order":
+            self.component_penalties = {
+                "same_angle_order_conflicts": order_terms,
+                "alternation_conflicts": cross_terms,
+                "anti_packaging": package_terms,
+                "surface_guard": surface_terms,
+            }
+            self.component_weights = {
+                "same_angle_order_conflicts": max((w for _, w in order_terms), default=0),
+                "alternation_conflicts": max((w for _, w in cross_terms), default=0),
+                "anti_packaging": max((w for _, w in package_terms), default=0),
+                "surface_guard": max((w for _, w in surface_terms), default=0),
+            }
+            self.component_ids = [
+                "same_angle_order_conflicts",
+                "alternation_conflicts",
+                "anti_packaging",
+                "surface_guard",
+            ]
         return penalties
 
     def apply_hard(self, model: cp_model.CpModel, vars, data, assumption=None) -> None:

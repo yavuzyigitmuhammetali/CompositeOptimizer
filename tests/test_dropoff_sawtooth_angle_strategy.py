@@ -118,8 +118,8 @@ def test_dropoff_sawtooth_angle_prefers_angle_coherent_valleys():
     assert angle_b.rule_report["DropOffStrategy"]["penalty"] < angle_a.rule_report["DropOffStrategy"]["penalty"]
 
 
-def test_dropoff_sawtooth_cross_penalizes_staircase():
-    """SAWTOOTH_CROSS assigns higher penalty to a staircase (grid_a) than a scrambled pattern (grid_b)."""
+def test_ply_drop_alternation_penalizes_staircase():
+    """PLY_DROP_ALTERNATION assigns higher penalty to a staircase (grid_a) than a scrambled pattern (grid_b)."""
     # grid_a: 90° drops at rows 0,1,2,3 forming a perfect staircase across boundaries.
     grid_a = [
         ["90", "DROP", "DROP", "DROP", "DROP"],  # b0: row0 drops
@@ -154,16 +154,15 @@ def test_dropoff_sawtooth_cross_penalizes_staircase():
     m_a = drop_quality_metrics(grid_a, surface_guard_rows=0)["totals"]
     m_b = drop_quality_metrics(grid_b, surface_guard_rows=0)["totals"]
     assert m_a["cross_boundary_same_angle"] > m_b["cross_boundary_same_angle"]
+    assert m_a["alternation_conflicts"] > m_b["alternation_conflicts"]
 
     cross_rule = DropOffStrategyRule(
         RuleConfig(
             mode="SOFT",
             weight=1,
             params={
-                "strategy_id": "SAWTOOTH_CROSS",
+                "strategy_id": "PLY_DROP_ALTERNATION",
                 "surface_guard_rows": 0,
-                "valley_count_weight": 0,
-                "valley_depth_weight": 0,
                 "cross_boundary_weight": 1,
             },
         )
@@ -173,4 +172,4 @@ def test_dropoff_sawtooth_cross_penalizes_staircase():
     assert cross_a.status in ("OPTIMAL", "FEASIBLE")
     assert cross_b.status in ("OPTIMAL", "FEASIBLE")
     assert cross_a.rule_report["DropOffStrategy"]["penalty"] > cross_b.rule_report["DropOffStrategy"]["penalty"]
-
+    assert cross_a.rule_report["DropOffStrategy"]["strategy_id_normalized"] == "PLY_DROP_ALTERNATION"
