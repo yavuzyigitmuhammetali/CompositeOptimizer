@@ -49,6 +49,7 @@ from sst.ui.panels.solve_mode_panel import SolveModePanel
 from sst.ui.panels.results_panel import ResultsPanel
 from sst.ui.dialogs.settings_dialog import SettingsDialog, SettingsDialogValues
 from sst.ui.dialogs.test_pipeline_dialog import TestPipelineDialog
+from sst.ui.test_pipeline.types import TestStepId
 from sst.ui.adaptive import (
     AdaptiveMetrics,
     ViewportClass,
@@ -1392,12 +1393,13 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
-    def _on_open_test_lab(self) -> None:
-        # Always open a fresh Test Lab session.
+    def _open_test_lab_dialog(self, *, auto_start_step: Optional[TestStepId] = None) -> None:
         self._dispose_test_lab_dialog()
         self._test_lab_dialog = TestPipelineDialog(
             request_builder=self._build_test_lab_request,
             apply_recommendations_handler=self._apply_test_lab_recommendations,
+            apply_layout_suggestion_handler=self._apply_test_lab_layout_suggestion,
+            disable_rules_handler=self._disable_test_lab_rules,
             rule_weight_max=int(self._rule_weight_max),
             parent=self,
         )
@@ -1408,6 +1410,12 @@ class MainWindow(QMainWindow):
         self._test_lab_dialog.show()
         self._test_lab_dialog.raise_()
         self._test_lab_dialog.activateWindow()
+        if auto_start_step is not None:
+            QTimer.singleShot(0, lambda: self._test_lab_dialog.start_step(auto_start_step))
+
+    def _on_open_test_lab(self) -> None:
+        # Always open a fresh Test Lab session.
+        self._open_test_lab_dialog()
 
     def _apply_test_lab_recommendations(self, recommendations: List[Dict[str, Any]]) -> bool:
         if not isinstance(recommendations, list) or not recommendations:
@@ -1473,7 +1481,85 @@ class MainWindow(QMainWindow):
         if not applied:
             return False
 
-        self._log(f"Test Lab applied {changed_count} recommended soft weight updates.")
+        self._log(f"Test Lab applied {changed_count} recommended soft-weight updates.")
+        return True
+
+    def _apply_test_lab_layout_suggestion(self, suggestion: Dict[str, Any]) -> bool:
+        if not isinstance(suggestion, dict):
+            return False
+        panel_counts = suggestion.get("panel_counts")
+        if not isinstance(panel_counts, list) or not panel_counts:
+            return False
+
+        current_panels = self._basic_mode_panel.get_panels()
+        if len(panel_counts) != len(current_panels):
+            return False
+
+        updated_panels: List[Dict[str, Any]] = []
+        changed_count = 0
+        for idx, current_panel in enumerate(current_panels):
+            item = panel_counts[idx]
+            if not isinstance(item, dict):
+                return False
+            updated_panel = dict(current_panel)
+            for field in ("count0", "count90", "count45", "countm45"):
+                try:
+                    value = int(item.get(field, 0) or 0)
+                except Exception:
+                    value = 0
+                if int(updated_panel.get(field, 0) or 0) != max(0, value):
+                    changed_count += 1
+                updated_panel[field] = max(0, value)
+            updated_panels.append(updated_panel)
+
+        if changed_count <= 0:
+            return False
+
+        applied = self._basic_mode_panel.set_panels(updated_panels, emit_changed=True)
+        if not applied:
+            return False
+
+        self._go_to_step(int(WorkflowStep.INPUTS), source="layout_suggestion_applied")
+        self._log(
+            f"Test Lab applied the selected count suggestion: deviation={suggestion.get('total_deviation', 'N/A')}."
+        )
+        return True
+
+    def _disable_test_lab_rules(self, rule_names: List[str]) -> bool:
+        normalized_names = {
+            str(name).strip() for name in (rule_names or []) if str(name).strip()
+        }
+        if not normalized_names:
+            return False
+
+        rules = self._rule_panel.get_rules_config()
+        drop_off = self._rule_panel.get_drop_off_config()
+        changed = 0
+        updated_rules: List[Dict[str, Any]] = []
+        for config in rules:
+            if not isinstance(config, dict):
+                continue
+            item = dict(config)
+            name = str(item.get("name", "")).strip()
+            if name in normalized_names and bool(item.get("enabled", True)):
+                item["enabled"] = False
+                changed += 1
+            updated_rules.append(item)
+
+        if changed <= 0:
+            return False
+
+        applied = self._rule_panel.set_profile_config(
+            rules=updated_rules,
+            drop_off=dict(drop_off) if isinstance(drop_off, dict) else {},
+            emit_changed=True,
+        )
+        if not applied:
+            return False
+
+        self._go_to_step(int(WorkflowStep.RULES), source="infeasible_rule_relaxed")
+        joined = ", ".join(sorted(normalized_names))
+        self._log(f"Test Lab disabled selected rules: {joined}.")
         return True
 
     def _sync_header_solve_actions(self) -> None:
@@ -2643,17 +2729,41 @@ class MainWindow(QMainWindow):
         ):
             self._request_stop(job_id=self._current_job_id)
 
+    def _ask_infeasible_resolution_choice(self) -> Optional[str]:
+        dialog = QMessageBox(self)
+        dialog.setIcon(QMessageBox.Icon.Warning)
+        dialog.setWindowTitle(self.tr("Infeasible Result"))
+        dialog.setText(
+            self.tr(
+                "The current model is infeasible.\n\n"
+                "Do you want to relax rules or relax counts?"
+            )
+        )
+        dialog.setInformativeText(
+            self.tr(
+                "Rule relaxation runs the existing infeasibility analysis. "
+                "Count relaxation starts Layout Advisor and streams feasible count suggestions."
+            )
+        )
+        rules_button = dialog.addButton(self.tr("Relax Rules"), QMessageBox.ButtonRole.AcceptRole)
+        layout_button = dialog.addButton(self.tr("Relax Counts"), QMessageBox.ButtonRole.ActionRole)
+        dialog.addButton(QMessageBox.StandardButton.Cancel)
+        dialog.exec()
+        clicked = dialog.clickedButton()
+        if clicked == rules_button:
+            return "rules"
+        if clicked == layout_button:
+            return "layout"
+        return None
+
     def _on_infeasible_solve_detected(self) -> None:
         self._request_stop_for_infeasible_if_needed()
         self._go_to_step(int(WorkflowStep.RULES), source="infeasible")
-        QMessageBox.warning(
-            self,
-            self.tr("Infeasible Result"),
-            self.tr(
-                "Imkansizlik durumu var, lutfen kurallari gevsetmeyi ya da kapatmayi deneyin.\n\n"
-                "Ayrica Test Lab ile otomatik tavsiye de alabilirsiniz."
-            ),
-        )
+        choice = self._ask_infeasible_resolution_choice()
+        if choice == "rules":
+            self._open_test_lab_dialog(auto_start_step=TestStepId.INFEASIBILITY_ANALYSIS)
+        elif choice == "layout":
+            self._open_test_lab_dialog(auto_start_step=TestStepId.LAYOUT_ADVISOR)
 
     def _persist_solve_config_to_settings(self) -> None:
         try:

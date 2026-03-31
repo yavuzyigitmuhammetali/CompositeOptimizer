@@ -18,7 +18,16 @@ from sst.ui.test_pipeline.types import (
     TestRecommendation,
     TestStepId,
 )
+from sst.validation import (
+    evaluate_orientation_percentage_panels,
+    format_orientation_percentage_message,
+    normalize_orientation_pct_params,
+)
 from sst.worker_main import _build_problem_for_streaming
+
+
+_LAYOUT_OVERRIDE_RULE_NAMES = {"Balance", "OrientationPercentage"}
+_LAYOUT_OVERRIDE_SOFT_WEIGHT = 1
 
 
 def _clone_request(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -35,7 +44,7 @@ def _clone_request(payload: Dict[str, Any]) -> Dict[str, Any]:
 def _split_error_messages(exc: Exception) -> List[str]:
     text = str(exc or "").strip()
     if not text:
-        return ["Bilinmeyen hata."]
+        return ["Unknown error."]
     parts = [chunk.strip() for chunk in text.split(";")]
     return [chunk for chunk in parts if chunk]
 
@@ -235,6 +244,268 @@ def _with_hard_rules_only(request: Dict[str, Any]) -> Dict[str, Any]:
     return cloned
 
 
+def _layout_override_mode(request: Dict[str, Any], key: str) -> str:
+    overrides = request.get("test_lab_overrides")
+    if not isinstance(overrides, dict):
+        return "none"
+    normalized = str(overrides.get(key, "none") or "none").strip().lower()
+    if normalized in {"soft", "hard"}:
+        return normalized
+    return "none"
+
+
+def _without_layout_override_rules(request: Dict[str, Any]) -> Dict[str, Any]:
+    cloned = _clone_request(request)
+    rules = cloned.get("rules")
+    if not isinstance(rules, list):
+        return cloned
+    cloned["rules"] = [
+        dict(entry)
+        for entry in rules
+        if isinstance(entry, dict)
+        and str(entry.get("name", "")).strip() not in _LAYOUT_OVERRIDE_RULE_NAMES
+    ]
+    return cloned
+
+
+def _append_layout_override_rules(request: Dict[str, Any]) -> Dict[str, Any]:
+    cloned = _without_layout_override_rules(request)
+    rules = cloned.get("rules")
+    if not isinstance(rules, list):
+        rules = []
+    else:
+        rules = [dict(entry) for entry in rules if isinstance(entry, dict)]
+
+    balance_mode = _layout_override_mode(cloned, "balance_mode")
+    orientation_mode = _layout_override_mode(cloned, "orientation_percentage_mode")
+
+    if balance_mode in {"soft", "hard"}:
+        balance_entry: Dict[str, Any] = {
+            "name": "Balance",
+            "enabled": True,
+            "mode": balance_mode.upper(),
+        }
+        if balance_mode == "soft":
+            balance_entry["weight"] = int(_LAYOUT_OVERRIDE_SOFT_WEIGHT)
+        rules.append(balance_entry)
+
+    if orientation_mode in {"soft", "hard"}:
+        orientation_entry: Dict[str, Any] = {
+            "name": "OrientationPercentage",
+            "enabled": True,
+            "mode": orientation_mode.upper(),
+            "params": normalize_orientation_pct_params(None),
+        }
+        if orientation_mode == "soft":
+            orientation_entry["weight"] = int(_LAYOUT_OVERRIDE_SOFT_WEIGHT)
+        rules.append(orientation_entry)
+
+    cloned["rules"] = rules
+    return cloned
+
+
+def _with_layout_advisor_mode(request: Dict[str, Any]) -> Dict[str, Any]:
+    cloned = _with_hard_rules_only(request)
+    solve_cfg = cloned.get("solve")
+    if not isinstance(solve_cfg, dict):
+        solve_cfg = {}
+    else:
+        solve_cfg = dict(solve_cfg)
+    solve_cfg["mode"] = "layout_advisor"
+    solve_cfg["deterministic"] = False
+    solve_cfg["num_search_workers"] = _max_cpu_workers()
+    solve_cfg.setdefault("top_n", 50)
+    cloned["solve"] = solve_cfg
+
+    artifacts_cfg = cloned.get("artifacts")
+    if not isinstance(artifacts_cfg, dict):
+        artifacts_cfg = {}
+    else:
+        artifacts_cfg = dict(artifacts_cfg)
+    artifacts_cfg["render"] = False
+    artifacts_cfg["include_json"] = False
+    artifacts_cfg["include_all_solutions"] = False
+    cloned["artifacts"] = artifacts_cfg
+    return _append_layout_override_rules(cloned)
+
+
+def _panel_counts_from_grid(
+    grid: Any,
+    *,
+    reference_panels: Sequence[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    if not isinstance(grid, list) or not grid:
+        return []
+    panel_count = len(reference_panels)
+    if panel_count <= 0:
+        return []
+    counts: List[Dict[str, Any]] = []
+    for idx, panel in enumerate(reference_panels):
+        counts.append(
+            {
+                "name": str(panel.get("name") or f"P{idx + 1}"),
+                "count0": 0,
+                "count90": 0,
+                "count45": 0,
+                "countm45": 0,
+            }
+        )
+    for row in grid:
+        if not isinstance(row, list):
+            return []
+        if len(row) != panel_count:
+            return []
+        for panel_index, raw_value in enumerate(row):
+            value = str(raw_value or "").strip()
+            if value == "0":
+                counts[panel_index]["count0"] += 1
+            elif value == "90":
+                counts[panel_index]["count90"] += 1
+            elif value == "+45":
+                counts[panel_index]["count45"] += 1
+            elif value == "-45":
+                counts[panel_index]["countm45"] += 1
+    return counts
+
+
+def _layout_count_signature(panel_counts: Sequence[Dict[str, Any]]) -> str:
+    compact = []
+    for panel in panel_counts:
+        compact.append(
+            [
+                int(panel.get("count0", 0) or 0),
+                int(panel.get("count90", 0) or 0),
+                int(panel.get("count45", 0) or 0),
+                int(panel.get("countm45", 0) or 0),
+            ]
+        )
+    return json.dumps(compact, sort_keys=True, separators=(",", ":"))
+
+
+def _layout_deviation_stats(
+    panel_counts: Sequence[Dict[str, Any]],
+    *,
+    reference_panels: Sequence[Dict[str, Any]],
+) -> Tuple[int, int]:
+    total_deviation = 0
+    changed_panels = 0
+    for idx, panel in enumerate(panel_counts):
+        ref = reference_panels[idx] if idx < len(reference_panels) else {}
+        panel_deviation = 0
+        for field in ("count0", "count90", "count45", "countm45"):
+            current = int(panel.get(field, 0) or 0)
+            baseline = int(ref.get(field, 0) or 0)
+            panel_deviation += abs(current - baseline)
+        total_deviation += panel_deviation
+        if panel_deviation > 0:
+            changed_panels += 1
+    return int(total_deviation), int(changed_panels)
+
+
+def _layout_validation_messages(panel_counts: Sequence[Dict[str, Any]]) -> Tuple[bool, bool, List[str]]:
+    messages: List[str] = []
+    balance_ok = True
+    for idx, panel in enumerate(panel_counts):
+        plus = int(panel.get("count45", 0) or 0)
+        minus = int(panel.get("countm45", 0) or 0)
+        if plus == minus:
+            continue
+        balance_ok = False
+        messages.append(
+            f"Panel {idx + 1} ({panel.get('name') or f'P{idx + 1}'}): "
+            f"+45 and -45 counts are not balanced (+45={plus}, -45={minus})."
+        )
+
+    bounds, orientation_results = evaluate_orientation_percentage_panels(panel_counts, None)
+    orientation_ok = True
+    for result in orientation_results:
+        if result.ok:
+            continue
+        orientation_ok = False
+        messages.append(format_orientation_percentage_message(result, bounds))
+
+    return bool(balance_ok), bool(orientation_ok), messages
+
+
+def _layout_validation_tier(*, balance_ok: bool, orientation_ok: bool) -> str:
+    passed = int(bool(balance_ok)) + int(bool(orientation_ok))
+    if passed >= 2:
+        return "both_pass"
+    if passed == 1:
+        return "one_pass"
+    return "none_pass"
+
+
+def _layout_validation_sort_key(tier: str) -> int:
+    normalized = str(tier or "").strip().lower()
+    if normalized == "both_pass":
+        return 0
+    if normalized == "one_pass":
+        return 1
+    return 2
+
+
+def _layout_summary(
+    *,
+    total_deviation: int,
+    changed_panels: int,
+    balance_ok: bool,
+    orientation_ok: bool,
+) -> str:
+    balance_label = "OK" if balance_ok else "WARN"
+    orientation_label = "OK" if orientation_ok else "WARN"
+    return (
+        f"Δ={int(total_deviation)}, "
+        f"changed panels={int(changed_panels)}, "
+        f"Balance={balance_label}, Orientation={orientation_label}"
+    )
+
+
+def _build_layout_suggestion(
+    *,
+    payload: Dict[str, Any],
+    request_snapshot: Dict[str, Any],
+    arrival_order: int,
+) -> Optional[Dict[str, Any]]:
+    reference_panels = request_snapshot.get("panels")
+    if not isinstance(reference_panels, list) or not reference_panels:
+        return None
+    panel_counts = _panel_counts_from_grid(
+        payload.get("grid"),
+        reference_panels=reference_panels,
+    )
+    if not panel_counts:
+        return None
+    total_deviation, changed_panels = _layout_deviation_stats(
+        panel_counts,
+        reference_panels=reference_panels,
+    )
+    balance_ok, orientation_ok, validation_messages = _layout_validation_messages(panel_counts)
+    validation_tier = _layout_validation_tier(
+        balance_ok=balance_ok,
+        orientation_ok=orientation_ok,
+    )
+    signature = _layout_count_signature(panel_counts)
+    return {
+        "count_signature": signature,
+        "panel_counts": [dict(item) for item in panel_counts],
+        "total_deviation": int(total_deviation),
+        "changed_panels": int(changed_panels),
+        "balance_ok": bool(balance_ok),
+        "orientation_ok": bool(orientation_ok),
+        "validation_tier": validation_tier,
+        "validation_messages": [str(item) for item in validation_messages],
+        "summary": _layout_summary(
+            total_deviation=total_deviation,
+            changed_panels=changed_panels,
+            balance_ok=balance_ok,
+            orientation_ok=orientation_ok,
+        ),
+        "found_elapsed_ms": payload.get("found_elapsed_ms"),
+        "_arrival_order": int(arrival_order),
+    }
+
+
 def _max_cpu_workers() -> int:
     return max(1, int(os.cpu_count() or 1))
 
@@ -356,15 +627,15 @@ def run_static_consistency_check(request: Dict[str, Any]) -> StepResult:
         return StepResult(
             step_id=TestStepId.STATIC_CONSISTENCY,
             status=StepStatus.ERROR,
-            summary="Statik tutarlilik testinde celiski bulundu.",
+            summary="Static consistency check found a conflict.",
             messages=messages,
             is_final=True,
         )
     return StepResult(
         step_id=TestStepId.STATIC_CONSISTENCY,
         status=StepStatus.SUCCESS,
-        summary="Statik tutarlilik testi basarili.",
-        messages=["Panel/lock/target/rule konfigurasyonu tutarli gorunuyor."],
+        summary="Static consistency check passed.",
+        messages=["Panel, lock, target, and rule configuration looks consistent."],
         is_final=True,
     )
 
@@ -376,8 +647,8 @@ def _normalize_infeasibility_labels(labels: Sequence[str]) -> List[str]:
         if not text:
             continue
         if text.startswith("hard_rule:"):
-            rule_name = text.split(":", 1)[1].strip() or "Bilinmeyen kural"
-            messages.append(f"{rule_name} (HARD) nedeniyle imkansizlik olusuyor olabilir.")
+            rule_name = text.split(":", 1)[1].strip() or "Unknown rule"
+            messages.append(f"{rule_name} (HARD) may be contributing to infeasibility.")
             continue
         messages.append(text)
     return messages
@@ -424,7 +695,7 @@ def run_infeasibility_analysis(
         return StepResult(
             step_id=TestStepId.INFEASIBILITY_ANALYSIS,
             status=StepStatus.STOPPED,
-            summary="Imkansizlik analizi kullanici tarafindan durduruldu.",
+            summary="Infeasibility analysis was stopped by the user.",
             messages=[],
             is_final=True,
         )
@@ -445,29 +716,29 @@ def run_infeasibility_analysis(
     )
 
     messages: List[str] = [
-        "Soft kurallar gecici olarak devre disi birakildi; yalnizca HARD kurallar analiz edildi.",
-        f"Tum denemelerde maksimum donanim kullaniliyor (workers={workers}).",
-        f"Her kombinasyon icin sure limiti: {int(probe_limit_s)}sn.",
+        "Soft rules were temporarily disabled; only HARD rules were analyzed.",
+        f"Maximum hardware parallelism is enabled for every attempt (workers={workers}).",
+        f"Time limit per combination: {int(probe_limit_s)}s.",
     ]
     if depth == "FAST":
-        messages.append("FAST mod: yalnizca tekli (1'li) hard-kural kapatma denemeleri yapildi.")
+        messages.append("FAST mode: only single-rule disable attempts were checked.")
     else:
-        messages.append("DEEP mod: tum hard-kural kombinasyon seviyeleri tarandi.")
+        messages.append("DEEP mode: every hard-rule combination depth was scanned.")
 
     if not hard_rules:
-        messages.append("Aktif HARD kural bulunamadigi icin kombinasyonlu analiz yapilamadi.")
+        messages.append("No active HARD rules were found, so no combination analysis could be run.")
         _progress_event("analysis_done", status="NO_HARD_RULE")
         return StepResult(
             step_id=TestStepId.INFEASIBILITY_ANALYSIS,
             status=StepStatus.WARNING,
-            summary="Infeasibility Analysis tamamlandi (HARD kural yok).",
+            summary="Infeasibility analysis completed with no HARD rules to inspect.",
             messages=messages,
             is_final=True,
             data={"mode": depth, "workers": workers, "hard_rules": []},
         )
 
     _progress(
-        f"Infeasibility Analysis basladi: {len(hard_rules)} HARD kural, workers={workers}, timeout={int(probe_limit_s)}sn."
+        f"Infeasibility analysis started: {len(hard_rules)} HARD rules, workers={workers}, timeout={int(probe_limit_s)}s."
     )
 
     baseline_status, baseline_solution = _solve_request_status(
@@ -482,7 +753,7 @@ def run_infeasibility_analysis(
         return StepResult(
             step_id=TestStepId.INFEASIBILITY_ANALYSIS,
             status=StepStatus.STOPPED,
-            summary="Infeasibility Analysis kullanici tarafindan durduruldu.",
+            summary="Infeasibility analysis was stopped by the user.",
             messages=messages,
             is_final=True,
             data={"mode": depth, "workers": workers},
@@ -502,35 +773,35 @@ def run_infeasibility_analysis(
     )
 
     if baseline_status == "FEASIBLE":
-        messages.append("Tum HARD kurallar aktifken en az bir feasible cozum bulundu.")
+        messages.append("At least one feasible solution exists with all HARD rules enabled.")
         _progress_event("analysis_done", status="FEASIBLE")
         return StepResult(
             step_id=TestStepId.INFEASIBILITY_ANALYSIS,
             status=StepStatus.SUCCESS,
-            summary="Hard-kural seti feasible gorunuyor.",
+            summary="The active HARD-rule set appears feasible.",
             messages=messages,
             is_final=True,
             data={"mode": depth, "status": "FEASIBLE", "workers": workers},
         )
 
     if baseline_status == "ERROR":
-        messages.append("Hard-only model kurulumu/solve adimi basarisiz oldu.")
+        messages.append("Hard-only model setup or solve failed.")
         _progress_event("analysis_done", status="ERROR")
         return StepResult(
             step_id=TestStepId.INFEASIBILITY_ANALYSIS,
             status=StepStatus.ERROR,
-            summary="Imkansizlik analizi baslatilamadi.",
+            summary="Infeasibility analysis could not be started.",
             messages=messages,
             is_final=True,
             data={"mode": depth, "status": "ERROR", "workers": workers},
         )
 
     if baseline_status == "UNKNOWN":
-        messages.append("Tum HARD kurallar aktifken 60sn icinde karar verilemedi (UNKNOWN).")
+        messages.append("The hard-only model did not resolve within 60s (UNKNOWN).")
     elif baseline_status == "INFEASIBLE":
-        messages.append("Tum HARD kurallar aktifken model INFEASIBLE.")
+        messages.append("The hard-only model is INFEASIBLE.")
     elif baseline_status == "MODEL_INVALID":
-        messages.append("Hard-only model MODEL_INVALID dondu; yine de kombinasyon taramasi devam ediyor.")
+        messages.append("The hard-only model returned MODEL_INVALID; combination scanning will still continue.")
 
     feasible_hits: List[Tuple[str, ...]] = []
     feasible_hit_sets: List[Set[str]] = []
@@ -540,7 +811,7 @@ def run_infeasibility_analysis(
 
     for group_size in range(1, max_group_size + 1):
         combo_total = int(math.comb(len(hard_rules), group_size))
-        _progress(f"Asama {group_size}: {combo_total} kombinasyon taraniyor.")
+        _progress(f"Stage {group_size}: scanning {combo_total} combinations.")
         _progress_event("stage_start", stage=group_size, total=combo_total)
         stage_tested = 0
         stage_skipped = 0
@@ -567,7 +838,7 @@ def run_infeasibility_analysis(
                 return StepResult(
                     step_id=TestStepId.INFEASIBILITY_ANALYSIS,
                     status=StepStatus.STOPPED,
-                    summary="Infeasibility Analysis durduruldu (kismi sonuc).",
+                    summary="Infeasibility analysis stopped with partial results.",
                     messages=messages,
                     is_final=True,
                     data=data,
@@ -588,7 +859,7 @@ def run_infeasibility_analysis(
 
             combo_label = " + ".join(combo)
             _progress(
-                f"Asama {group_size} ({combo_index}/{combo_total}): {combo_label} kapatilarak deneniyor."
+                f"Stage {group_size} ({combo_index}/{combo_total}): trying with {combo_label} disabled."
             )
             _progress_event(
                 "combo_try",
@@ -626,7 +897,7 @@ def run_infeasibility_analysis(
                 return StepResult(
                     step_id=TestStepId.INFEASIBILITY_ANALYSIS,
                     status=StepStatus.STOPPED,
-                    summary="Infeasibility Analysis durduruldu (kismi sonuc).",
+                    summary="Infeasibility analysis stopped with partial results.",
                     messages=messages,
                     is_final=True,
                     data=data,
@@ -637,7 +908,7 @@ def run_infeasibility_analysis(
             if candidate_status == "FEASIBLE":
                 feasible_hits.append(tuple(combo))
                 feasible_hit_sets.append(set(combo))
-                _progress(f"Cozum bulundu: {combo_label} kapatildiginda model feasible.")
+                _progress(f"Feasible result found: the model becomes feasible when {combo_label} is disabled.")
                 _progress_event(
                     "combo_result",
                     stage=group_size,
@@ -648,7 +919,7 @@ def run_infeasibility_analysis(
             elif candidate_status in {"UNKNOWN", "MODEL_INVALID", "ERROR"}:
                 unknown_hits.append(tuple(combo))
                 _progress(
-                    f"Belirsiz sonuc: {combo_label} kombinasyonunda {candidate_status} (60sn)."
+                    f"Indeterminate result: {combo_label} returned {candidate_status} within 60s."
                 )
                 _progress_event(
                     "combo_result",
@@ -666,7 +937,7 @@ def run_infeasibility_analysis(
                     status="INFEASIBLE",
                 )
         _progress(
-            f"Asama {group_size} tamamlandi: denenen={stage_tested}, atlanan_superset={stage_skipped}."
+            f"Stage {group_size} complete: tested={stage_tested}, skipped supersets={stage_skipped}."
         )
         _progress_event(
             "stage_done",
@@ -679,28 +950,22 @@ def run_infeasibility_analysis(
         for combo in feasible_hits:
             combo_label = " + ".join(combo)
             if len(combo) == 1:
-                messages.append(f"{combo_label} kurali kapatildiginda imkansizlik giderildi.")
+                messages.append(f"Disabling {combo_label} resolves the infeasibility.")
             else:
-                messages.append(
-                    f"{combo_label} kurallari birlikte kapatildiginda imkansizlik giderildi."
-                )
+                messages.append(f"Disabling {combo_label} together resolves the infeasibility.")
     else:
-        messages.append("Tarama sonunda imkansizligi gideren bir HARD-kural kombinasyonu bulunamadi.")
+        messages.append("No HARD-rule combination resolved the infeasibility during the scan.")
 
     if unknown_hits:
         for combo in unknown_hits:
             combo_label = " + ".join(combo)
-            messages.append(
-                f"{combo_label} kombinasyonunda 60sn icinde karar verilemedi (UNKNOWN)."
-            )
+            messages.append(f"{combo_label} did not resolve within 60s (UNKNOWN).")
     if skipped_count > 0:
-        messages.append(
-            f"Daha once cozum acan kombinasyonlarin supersetleri tekrar denenmedi (atlanan: {skipped_count})."
-        )
+        messages.append(f"Supersets of already-feasible combinations were skipped ({skipped_count}).")
 
     summary = (
-        "Infeasibility Analysis tamamlandi: "
-        f"{len(feasible_hits)} cozum acan kombinasyon, {len(unknown_hits)} UNKNOWN, {skipped_count} atlanan superset."
+        "Infeasibility analysis complete: "
+        f"{len(feasible_hits)} resolving combinations, {len(unknown_hits)} UNKNOWN, {skipped_count} skipped supersets."
     )
     _progress_event(
         "analysis_done",
@@ -872,35 +1137,34 @@ def compute_weight_recommendations(
         if positive_penalties:
             if penalty_value <= 0:
                 reason = (
-                    f"Esit agirlik testinde {name} cezasi 0 gorundu. "
-                    f"Toplu ters-oran agirlik setinde {name} icin korumali yuksek oncelik onerildi."
+                    f"The uniform-weight test produced zero penalty for {name}. "
+                    f"A conservative high-priority weight is recommended in the inverse-ratio batch."
                 )
             else:
                 if used_compression:
                     reason = (
-                        f"Esit agirlik test cezasi {penalty_value} (pay %{share * 100.0:.1f}); "
-                        f"max ceza {max_penalty}. EKOK tabanli ters-oran seti Rule Weight Max={effective_max_weight} ile "
-                        "sikistirilarak tam sayiya yuvarlandi."
+                        f"Uniform-weight penalty {penalty_value} (share %{share * 100.0:.1f}); "
+                        f"max penalty {max_penalty}. The inverse-ratio set was compressed to fit Rule Weight Max={effective_max_weight}."
                     )
                 else:
                     reason = (
-                        f"Esit agirlik test cezasi {penalty_value} (pay %{share * 100.0:.1f}); "
-                        f"max ceza {max_penalty}. EKOK tabanli ters-oran agirlik seti hesaplandi."
+                        f"Uniform-weight penalty {penalty_value} (share %{share * 100.0:.1f}); "
+                        f"max penalty {max_penalty}. An inverse-ratio weight set was computed."
                     )
         else:
             reason = (
-                "Esit agirlik testinde tum soft ceza puanlari 0 goruldu; "
-                "tum soft agirliklar 1 olarak onerildi."
+                "All soft penalties were zero in the uniform-weight test; "
+                "every soft weight is recommended as 1."
             )
         relative_delta = abs(float(suggested_weight - current_weight) / float(max(1, current_weight)))
-        impact = "Yuksek" if relative_delta >= 0.50 else "Orta"
+        impact = "High" if relative_delta >= 0.50 else "Medium"
         recommendations.append(
             TestRecommendation(
                 rule_name=name,
                 current_weight=int(current_weight),
                 suggested_weight=int(suggested_weight),
                 reason=reason,
-                confidence="Yuksek",
+                confidence="High",
                 impact=impact,
             )
         )
@@ -919,8 +1183,8 @@ def run_weight_advisor(
         return StepResult(
             step_id=TestStepId.WEIGHT_ADVISOR,
             status=StepStatus.WARNING,
-            summary="Aktif SOFT kural bulunamadi.",
-            messages=["Agirlik onerisi uretilmesi icin en az bir aktif SOFT kural gereklidir."],
+            summary="No active SOFT rules were found.",
+            messages=["At least one active SOFT rule is required to generate weight recommendations."],
             is_final=True,
         )
 
@@ -965,10 +1229,10 @@ def run_weight_advisor(
         return StepResult(
             step_id=TestStepId.WEIGHT_ADVISOR,
             status=StepStatus.WARNING,
-            summary="Agirlik analizi icin ceza dagilimi bulunamadi.",
+            summary="No penalty distribution was available for weight analysis.",
             messages=[
-                "Esit agirlik test solve'i ile ceza dagilimi uretilmedi.",
-                "Once Feasibility Probe adiminda en az bir cozum bulun veya mevcut kural setiyle cozum uretilebilir oldugunu dogrulayin.",
+                "The uniform-weight probe did not produce a penalty distribution.",
+                "Find at least one feasible solution in Feasibility Probe first, or verify that the current rule set can produce solutions.",
             ],
             is_final=True,
         )
@@ -1013,25 +1277,25 @@ def run_weight_advisor(
     )
     source_line = (
         (
-            f"Soft Advisor modu: esit soft agirlik testi (N={uniform_weight}) ile toplu tavsiye uretildi."
+            f"Soft Advisor used a uniform soft-weight test (N={uniform_weight}) to generate batch recommendations."
         )
         if report_source == "uniform_equal_weight_test"
         else (
-            "Soft Advisor modu: esit agirlik testi basarisiz; mevcut probe ceza dagilimi ile toplu tavsiye uretildi."
+            "Soft Advisor could not use the uniform-weight probe, so it fell back to the latest feasibility-probe penalty distribution."
         )
     )
     if not recommendations:
         return StepResult(
             step_id=TestStepId.WEIGHT_ADVISOR,
             status=StepStatus.SUCCESS,
-            summary="Agirliklar dengeli gorunuyor.",
+            summary="Soft weights already look balanced.",
             messages=[
                 source_line,
-                "Belirgin dominant veya asiri dusuk payli bir SOFT kural tespit edilmedi.",
+                "No dominant or abnormally weak SOFT rule was detected.",
                 (
-                    f"Analiz edilen soft kurallar: {analysis_line}"
+                    f"Analyzed soft rules: {analysis_line}"
                     if analysis_line
-                    else "Analiz edilen aktif soft kural bulunamadi."
+                    else "No active soft rules were analyzed."
                 ),
             ],
             is_final=True,
@@ -1041,16 +1305,16 @@ def run_weight_advisor(
     messages = [
         source_line,
         (
-            f"Analiz edilen soft kurallar: {analysis_line}"
+            f"Analyzed soft rules: {analysis_line}"
             if analysis_line
-            else "Analiz edilen aktif soft kural bulunamadi."
+            else "No active soft rules were analyzed."
         )
     ]
     messages.extend(
         [
             (
                 f"{rec.rule_name}: {rec.reason} "
-                f"Oneri agirlik: {rec.current_weight} -> {rec.suggested_weight} ({rec.confidence})"
+                f"Suggested weight: {rec.current_weight} -> {rec.suggested_weight} ({rec.confidence})"
             )
             for rec in recommendations
         ]
@@ -1058,7 +1322,7 @@ def run_weight_advisor(
     return StepResult(
         step_id=TestStepId.WEIGHT_ADVISOR,
         status=StepStatus.SUCCESS,
-        summary=f"{len(recommendations)} agirlik onerisi uretildi.",
+        summary=f"{len(recommendations)} weight recommendations generated.",
         messages=messages,
         is_final=True,
         data={"recommendations": [item.to_dict() for item in recommendations]},
@@ -1086,6 +1350,8 @@ class TestPipelineController(QObject):
         self._stop_event = threading.Event()
         self._worker_process: Optional[QProcess] = None
         self._current_job_id: Optional[str] = None
+        self._current_stream_step: Optional[TestStepId] = None
+        self._current_stream_request: Dict[str, Any] = {}
         self._pending_worker_output: str = ""
         self._feasibility_probe_ready_for_pipeline: bool = False
         self._feasibility_probe_user_stop_requested: bool = False
@@ -1103,6 +1369,9 @@ class TestPipelineController(QObject):
         self._run_all_waiting_step: Optional[TestStepId] = None
         self._step_thread: Optional[threading.Thread] = None
         self._non_stream_step_running: bool = False
+        self._layout_suggestions: List[Dict[str, Any]] = []
+        self._layout_suggestion_signatures: Set[str] = set()
+        self._layout_arrival_counter: int = 0
         self._advance_run_all_requested.connect(self._start_next_run_all_step)
         self._running_state_refresh_requested.connect(self._emit_running_state)
 
@@ -1115,10 +1384,15 @@ class TestPipelineController(QObject):
             self._penalty_history_sum = {}
             self._penalty_history_samples = 0
             self._first_solution_seconds = None
+            self._current_stream_request = {}
+            self._current_stream_step = None
             self._feasibility_probe_ready_for_pipeline = False
             self._feasibility_probe_user_stop_requested = False
             self._feasibility_probe_auto_stop_reason = None
             self._feasibility_probe_stop_sent = False
+            self._layout_suggestions = []
+            self._layout_suggestion_signatures = set()
+            self._layout_arrival_counter = 0
 
     def set_rule_weight_max(self, maximum: int) -> None:
         with self._lock:
@@ -1148,6 +1422,41 @@ class TestPipelineController(QObject):
             return aggregated
         return latest
 
+    def _layout_suggestions_snapshot(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            ordered = [dict(item) for item in self._layout_suggestions]
+        ordered.sort(
+            key=lambda item: (
+                int(item.get("total_deviation", 0) or 0),
+                _layout_validation_sort_key(str(item.get("validation_tier", ""))),
+                int(item.get("_arrival_order", 0) or 0),
+            )
+        )
+        return ordered
+
+    def _record_layout_suggestion(self, payload: Dict[str, Any]) -> bool:
+        with self._lock:
+            request_snapshot = _clone_request(self._current_stream_request)
+            arrival_order = int(self._layout_arrival_counter) + 1
+            self._layout_arrival_counter = arrival_order
+        suggestion = _build_layout_suggestion(
+            payload=payload,
+            request_snapshot=request_snapshot,
+            arrival_order=arrival_order,
+        )
+        if suggestion is None:
+            return False
+        signature = str(suggestion.get("count_signature", "")).strip()
+        if not signature:
+            return False
+        with self._lock:
+            if signature in self._layout_suggestion_signatures:
+                return False
+            self._layout_suggestion_signatures.add(signature)
+            self._layout_suggestions.append(dict(suggestion))
+        self.recommendations_changed.emit(self._layout_suggestions_snapshot())
+        return True
+
     def start_step(self, step_id: TestStepId, *, depth_mode: str) -> None:
         with self._lock:
             request = _clone_request(self._request)
@@ -1157,25 +1466,28 @@ class TestPipelineController(QObject):
             result = StepResult(
                 step_id=step_id,
                 status=StepStatus.ERROR,
-                summary="Test istegi hazir degil.",
-                messages=["Panel/rule ayarlari okunamadi."],
+                summary="Test request is not ready.",
+                messages=["Panel and rule settings could not be read."],
                 is_final=True,
             )
             self.step_result.emit(result)
             return
         if busy_now:
-            self.log_message.emit("Calisan bir test adimi varken yenisi baslatilamaz.")
+            self.log_message.emit("A test step is already running.")
             return
 
         self._stop_event.clear()
         if step_id == TestStepId.FEASIBILITY_PROBE:
             self._start_feasibility_probe(request=request)
             return
+        if step_id == TestStepId.LAYOUT_ADVISOR:
+            self._start_layout_advisor(request=request)
+            return
 
         running_result = StepResult(
             step_id=step_id,
             status=StepStatus.RUNNING,
-            summary="Calisiyor...",
+            summary="Running...",
             messages=[],
             is_final=False,
         )
@@ -1199,11 +1511,11 @@ class TestPipelineController(QObject):
     def start_run_all(self, *, depth_mode: str) -> None:
         with self._lock:
             if self._run_all_active:
-                self.log_message.emit("Run All zaten aktif.")
+                self.log_message.emit("Run All is already active.")
                 return
             if self._non_stream_step_running or self._current_job_id:
                 self.log_message.emit(
-                    "Calisan bir adim varken Run All baslatilamaz. Once mevcut islemi tamamlayin."
+                    "Run All cannot start while another step is active."
                 )
                 return
             self._run_all_active = True
@@ -1214,7 +1526,7 @@ class TestPipelineController(QObject):
             ]
             self._run_all_waiting_step = None
         self.log_message.emit(
-            "Run All baslatildi. Feasibility Probe tamamlaninca akista otomatik dallanma yapilacak."
+            "Run All started. The flow will branch automatically after Feasibility Probe finishes."
         )
         self._start_next_run_all_step()
 
@@ -1227,10 +1539,12 @@ class TestPipelineController(QObject):
                 self._run_all_active = False
                 self._run_all_queue = []
                 self._run_all_waiting_step = None
-        self._request_probe_stop(
-            reason="Kullanici STOP istedi. Feasibility Probe sonlandiriliyor.",
-            user_requested=True,
-        )
+            stream_step = self._current_stream_step
+        if stream_step == TestStepId.LAYOUT_ADVISOR:
+            stop_reason = "User requested STOP. Layout Advisor is shutting down."
+        else:
+            stop_reason = "User requested STOP. Feasibility Probe is shutting down."
+        self._request_probe_stop(reason=stop_reason, user_requested=True)
         self.running_changed.emit(self.is_busy())
         if emit_run_all_finished:
             self.run_all_finished.emit()
@@ -1251,11 +1565,14 @@ class TestPipelineController(QObject):
                 pass
         self._worker_process = None
         self._current_job_id = None
+        self._current_stream_step = None
+        self._current_stream_request = {}
 
     def _request_probe_stop(self, *, reason: str, user_requested: bool) -> None:
         with self._lock:
             process = self._worker_process
             job_id = self._current_job_id
+            stream_step = self._current_stream_step
             if process is None or not job_id:
                 if user_requested:
                     self._feasibility_probe_user_stop_requested = True
@@ -1281,11 +1598,14 @@ class TestPipelineController(QObject):
             stop_message = {"type": "STOP", "job_id": job_id}
             process.write((json.dumps(stop_message) + "\n").encode("utf-8"))
             if user_requested:
-                self.log_message.emit("Feasibility Probe icin STOP gonderildi.")
+                if stream_step == TestStepId.LAYOUT_ADVISOR:
+                    self.log_message.emit("STOP sent to Layout Advisor.")
+                else:
+                    self.log_message.emit("STOP sent to Feasibility Probe.")
             else:
                 self.log_message.emit(str(reason))
         except Exception as exc:
-            self.log_message.emit(f"STOP gonderilemedi: {exc}")
+            self.log_message.emit(f"Failed to send STOP: {exc}")
 
     def _start_next_run_all_step(self) -> None:
         with self._lock:
@@ -1296,7 +1616,7 @@ class TestPipelineController(QObject):
                 waiting = self._current_job_id is not None
                 if waiting:
                     self.log_message.emit(
-                        "Run All kuyrugu bitti, ancak aktif bir probe hala calisiyor."
+                        "Run All queue finished, but an active probe is still running."
                     )
                 self.run_all_finished.emit()
                 return
@@ -1319,11 +1639,11 @@ class TestPipelineController(QObject):
             self._run_all_queue = [chosen_step]
         if chosen_step == TestStepId.WEIGHT_ADVISOR:
             self.log_message.emit(
-                "Run All dallanmasi: ilk cozum bulundu, Soft Weight Advisor adimina geciliyor."
+                "Run All branch: first solution found, moving to Soft Weight Advisor."
             )
         elif chosen_step == TestStepId.INFEASIBILITY_ANALYSIS:
             self.log_message.emit(
-                "Run All dallanmasi: cozum bulunamadi, Infeasibility Analysis adimina geciliyor."
+                "Run All branch: no solution found, moving to Infeasibility Analysis."
             )
 
     def _notify_pipeline_step_ready(self, step_id: TestStepId) -> None:
@@ -1350,7 +1670,7 @@ class TestPipelineController(QObject):
                 result = StepResult(
                     step_id=step_id,
                     status=StepStatus.STOPPED,
-                    summary="Kullanici tarafindan durduruldu.",
+                    summary="Stopped by user.",
                     messages=[],
                     is_final=True,
                 )
@@ -1374,15 +1694,15 @@ class TestPipelineController(QObject):
                 result = StepResult(
                     step_id=step_id,
                     status=StepStatus.ERROR,
-                    summary="Bilinmeyen test adimi.",
-                    messages=[f"Adim taninmiyor: {step_id.value}"],
+                    summary="Unknown test step.",
+                    messages=[f"Unrecognized step: {step_id.value}"],
                     is_final=True,
                 )
         except Exception as exc:
             result = StepResult(
                 step_id=step_id,
                 status=StepStatus.ERROR,
-                summary="Test adimi beklenmeyen bir hatayla sonlandi.",
+                summary="The test step ended with an unexpected error.",
                 messages=[str(exc)],
                 is_final=True,
             )
@@ -1394,7 +1714,7 @@ class TestPipelineController(QObject):
                     self.recommendations_changed.emit(recommendations)
                 self._notify_pipeline_step_ready(step_id)
             else:
-                self.log_message.emit("Test adimi sonucu uretilmeden sonlandi.")
+                self.log_message.emit("The test step ended without producing a result.")
             with self._lock:
                 self._non_stream_step_running = False
                 self._step_thread = None
@@ -1428,8 +1748,8 @@ class TestPipelineController(QObject):
             result = StepResult(
                 step_id=TestStepId.FEASIBILITY_PROBE,
                 status=StepStatus.ERROR,
-                summary="Test worker baslatilamadi.",
-                messages=["Feasibility Probe icin ayri worker process acilamadi."],
+                summary="Test worker could not be started.",
+                messages=["A dedicated worker process could not be started for Feasibility Probe."],
                 is_final=True,
             )
             self.step_result.emit(result)
@@ -1455,6 +1775,8 @@ class TestPipelineController(QObject):
 
         with self._lock:
             self._current_job_id = job_id
+            self._current_stream_step = TestStepId.FEASIBILITY_PROBE
+            self._current_stream_request = _clone_request(request)
             self._pending_worker_output = ""
             self._first_solution_seconds = None
             self._penalty_history_sum = {}
@@ -1467,15 +1789,67 @@ class TestPipelineController(QObject):
         message = {"type": "JOB", "job_id": job_id, "payload": request}
         self._worker_process.write((json.dumps(message) + "\n").encode("utf-8"))
         self.log_message.emit(
-            f"Feasibility Probe baslatildi (LIVE stream, workers={workers})."
+            f"Feasibility Probe started (LIVE stream, workers={workers})."
         )
         self.step_result.emit(
             StepResult(
                 step_id=TestStepId.FEASIBILITY_PROBE,
                 status=StepStatus.RUNNING,
-                summary="Feasibility Probe calisiyor...",
+                summary="Feasibility Probe is running...",
                 messages=[
-                    "Ilk cozum bulundugunda veya solver IDLE oldugunda adim otomatik sonlandirilir."
+                    "The step stops automatically when the first solution is found or the solver goes IDLE."
+                ],
+                is_final=False,
+            )
+        )
+        self._running_state_refresh_requested.emit()
+
+    def _start_layout_advisor(self, *, request: Dict[str, Any]) -> None:
+        if not self._ensure_worker_running():
+            result = StepResult(
+                step_id=TestStepId.LAYOUT_ADVISOR,
+                status=StepStatus.ERROR,
+                summary="Test worker could not be started.",
+                messages=["A dedicated worker process could not be started for Layout Advisor."],
+                is_final=True,
+            )
+            self.step_result.emit(result)
+            self._running_state_refresh_requested.emit()
+            return
+
+        job_request = _with_layout_advisor_mode(request)
+        job_id = str(uuid.uuid4())[:8]
+        solve_cfg = job_request.get("solve") if isinstance(job_request.get("solve"), dict) else {}
+        try:
+            workers = int(solve_cfg.get("num_search_workers", _max_cpu_workers()) or _max_cpu_workers())
+        except Exception:
+            workers = _max_cpu_workers()
+
+        with self._lock:
+            self._current_job_id = job_id
+            self._current_stream_step = TestStepId.LAYOUT_ADVISOR
+            self._current_stream_request = _clone_request(job_request)
+            self._pending_worker_output = ""
+            self._feasibility_probe_user_stop_requested = False
+            self._feasibility_probe_auto_stop_reason = None
+            self._feasibility_probe_stop_sent = False
+            self._layout_suggestions = []
+            self._layout_suggestion_signatures = set()
+            self._layout_arrival_counter = 0
+
+        self.recommendations_changed.emit([])
+        message = {"type": "JOB", "job_id": job_id, "payload": job_request}
+        self._worker_process.write((json.dumps(message) + "\n").encode("utf-8"))
+        self.log_message.emit(
+            f"Layout Advisor started (streaming, workers={workers})."
+        )
+        self.step_result.emit(
+            StepResult(
+                step_id=TestStepId.LAYOUT_ADVISOR,
+                status=StepStatus.RUNNING,
+                summary="Layout Advisor is collecting suggestions...",
+                messages=[
+                    "Panel angle counts are being explored with a minimum-deviation objective instead of exact hard equality."
                 ],
                 is_final=False,
             )
@@ -1495,7 +1869,7 @@ class TestPipelineController(QObject):
             try:
                 message = json.loads(line)
             except Exception:
-                self.log_message.emit(f"Gecersiz worker JSON: {line}")
+                self.log_message.emit(f"Invalid worker JSON: {line}")
                 continue
             self._handle_worker_message(message)
 
@@ -1509,21 +1883,31 @@ class TestPipelineController(QObject):
     def _on_worker_finished(self, _exit_code: int, _exit_status: QProcess.ExitStatus) -> None:
         with self._lock:
             had_active_job = bool(self._current_job_id)
+            active_step = self._current_stream_step
             self._current_job_id = None
+            self._current_stream_step = None
+            self._current_stream_request = {}
             self._feasibility_probe_stop_sent = False
             run_all_active = bool(self._run_all_active)
             waiting_step = self._run_all_waiting_step
         if had_active_job:
+            step_id = active_step or TestStepId.FEASIBILITY_PROBE
+            step_label = "Layout Advisor" if step_id == TestStepId.LAYOUT_ADVISOR else "Feasibility Probe"
             self.step_result.emit(
                 StepResult(
-                    step_id=TestStepId.FEASIBILITY_PROBE,
+                    step_id=step_id,
                     status=StepStatus.ERROR,
-                    summary="Test worker beklenmedik sekilde sonlandi.",
-                    messages=["Feasibility Probe tamamlanmadan worker prosesi kapandi."],
+                    summary="The test worker terminated unexpectedly.",
+                    messages=[f"The worker process exited before {step_label} finished."],
                     is_final=True,
                 )
             )
-        if had_active_job and run_all_active and waiting_step == TestStepId.FEASIBILITY_PROBE:
+        if (
+            had_active_job
+            and active_step == TestStepId.FEASIBILITY_PROBE
+            and run_all_active
+            and waiting_step == TestStepId.FEASIBILITY_PROBE
+        ):
             self._plan_run_all_after_feasibility_probe()
             self._notify_pipeline_step_ready(TestStepId.FEASIBILITY_PROBE)
         self._running_state_refresh_requested.emit()
@@ -1533,11 +1917,141 @@ class TestPipelineController(QObject):
         job_id = str(message.get("job_id", ""))
         with self._lock:
             current_job_id = self._current_job_id
+            current_step = self._current_stream_step
         if not current_job_id or job_id != current_job_id:
             return
 
         if msg_type == "ACK":
             return
+        if current_step == TestStepId.LAYOUT_ADVISOR:
+            if msg_type == "SOLUTION":
+                payload = message.get("payload")
+                if not isinstance(payload, dict):
+                    payload = {}
+                if self._record_layout_suggestion(payload):
+                    suggestions = self._layout_suggestions_snapshot()
+                    self.step_result.emit(
+                        StepResult(
+                            step_id=TestStepId.LAYOUT_ADVISOR,
+                            status=StepStatus.RUNNING,
+                            summary=f"{len(suggestions)} layout suggestions collected.",
+                            messages=[],
+                            is_final=False,
+                        )
+                    )
+                return
+
+            if msg_type == "IDLE":
+                suggestions = self._layout_suggestions_snapshot()
+                if suggestions:
+                    self.step_result.emit(
+                        StepResult(
+                            step_id=TestStepId.LAYOUT_ADVISOR,
+                            status=StepStatus.WARNING,
+                            summary=f"Solver IDLE: search stopped after {len(suggestions)} suggestions.",
+                            messages=[],
+                            is_final=False,
+                        )
+                    )
+                else:
+                    self.step_result.emit(
+                        StepResult(
+                            step_id=TestStepId.LAYOUT_ADVISOR,
+                            status=StepStatus.WARNING,
+                            summary="No solution was found; no count suggestion was generated.",
+                            messages=["The solver went IDLE before it could produce a count suggestion."],
+                            is_final=False,
+                        )
+                    )
+                self._request_probe_stop(
+                    reason="The solver went IDLE. Layout Advisor is stopping automatically.",
+                    user_requested=False,
+                )
+                return
+
+            if msg_type == "DONE":
+                with self._lock:
+                    self._current_job_id = None
+                    self._current_stream_step = None
+                    self._current_stream_request = {}
+                    user_stop_requested = self._feasibility_probe_user_stop_requested
+                    auto_stop_reason = self._feasibility_probe_auto_stop_reason
+                    self._feasibility_probe_user_stop_requested = False
+                    self._feasibility_probe_auto_stop_reason = None
+                    self._feasibility_probe_stop_sent = False
+                suggestions = self._layout_suggestions_snapshot()
+                self.recommendations_changed.emit(suggestions)
+                if user_stop_requested:
+                    messages: List[str] = []
+                    if suggestions:
+                        messages.append(f"Partial results were preserved: you can choose from {len(suggestions)} suggestions.")
+                    else:
+                        messages.append("The run was stopped before any count suggestion was generated.")
+                    self.step_result.emit(
+                        StepResult(
+                            step_id=TestStepId.LAYOUT_ADVISOR,
+                            status=StepStatus.STOPPED,
+                            summary="Layout Advisor was stopped by the user.",
+                            messages=messages,
+                            is_final=True,
+                            data={"recommendations": suggestions},
+                        )
+                    )
+                elif suggestions:
+                    messages = [str(auto_stop_reason)] if auto_stop_reason else []
+                    self.step_result.emit(
+                        StepResult(
+                            step_id=TestStepId.LAYOUT_ADVISOR,
+                            status=StepStatus.SUCCESS,
+                            summary=f"Layout Advisor completed with {len(suggestions)} suggestions.",
+                            messages=messages,
+                            is_final=True,
+                            data={"recommendations": suggestions},
+                        )
+                    )
+                elif auto_stop_reason:
+                    self.step_result.emit(
+                        StepResult(
+                            step_id=TestStepId.LAYOUT_ADVISOR,
+                            status=StepStatus.WARNING,
+                            summary="No count suggestion was found; Layout Advisor stopped automatically.",
+                            messages=[str(auto_stop_reason)],
+                            is_final=True,
+                            data={"recommendations": []},
+                        )
+                    )
+                else:
+                    self.step_result.emit(
+                        StepResult(
+                            step_id=TestStepId.LAYOUT_ADVISOR,
+                            status=StepStatus.WARNING,
+                            summary="Layout Advisor finished without a count suggestion.",
+                            messages=["No nearby feasible count set was found for the active hard-rule set."],
+                            is_final=True,
+                            data={"recommendations": []},
+                        )
+                    )
+                self._running_state_refresh_requested.emit()
+                return
+
+            if msg_type == "ERROR":
+                with self._lock:
+                    self._current_job_id = None
+                    self._current_stream_step = None
+                    self._current_stream_request = {}
+                    self._feasibility_probe_stop_sent = False
+                self.step_result.emit(
+                    StepResult(
+                        step_id=TestStepId.LAYOUT_ADVISOR,
+                        status=StepStatus.ERROR,
+                        summary="Layout Advisor error.",
+                        messages=[str(message.get("message") or "Unknown worker error.")],
+                        is_final=True,
+                    )
+                )
+                self._running_state_refresh_requested.emit()
+                return
+
         if msg_type == "SOLUTION":
             payload = message.get("payload")
             if not isinstance(payload, dict):
@@ -1585,21 +2099,21 @@ class TestPipelineController(QObject):
                 self._first_solution_seconds = float(first_solution)
                 self.first_solution_time_changed.emit(self._first_solution_seconds)
                 self.log_message.emit(
-                    f"Ilk cozum {self._first_solution_seconds:.3f}s icinde bulundu."
+                    f"First solution found in {self._first_solution_seconds:.3f}s."
                 )
                 self.step_result.emit(
                     StepResult(
                         step_id=TestStepId.FEASIBILITY_PROBE,
                         status=StepStatus.SUCCESS,
-                        summary=f"Ilk cozum {self._first_solution_seconds:.3f}s icinde bulundu.",
+                        summary=f"First solution found in {self._first_solution_seconds:.3f}s.",
                         messages=[
-                            "Arama kullanici durdurana kadar devam ediyor."
+                            "Search continues until it is stopped."
                         ],
                         is_final=False,
                     )
                 )
                 self._request_probe_stop(
-                    reason="Ilk cozum bulundu. Feasibility Probe otomatik sonlandiriliyor.",
+                    reason="The first solution was found. Feasibility Probe is stopping automatically.",
                     user_requested=False,
                 )
             return
@@ -1610,9 +2124,9 @@ class TestPipelineController(QObject):
                     StepResult(
                         step_id=TestStepId.FEASIBILITY_PROBE,
                         status=StepStatus.WARNING,
-                        summary="Cozum bulunamadi; model imkansiz olabilir.",
+                        summary="No solution was found; the model may be infeasible.",
                         messages=[
-                            "Solver IDLE durumuna gecti ve ilk feasible cozum uretemedi."
+                            "The solver went IDLE before it could produce a first feasible solution."
                         ],
                         is_final=False,
                     )
@@ -1622,13 +2136,13 @@ class TestPipelineController(QObject):
                     StepResult(
                         step_id=TestStepId.FEASIBILITY_PROBE,
                         status=StepStatus.WARNING,
-                        summary="Solver IDLE: Stop/Devam karari kullanicida.",
+                        summary="Solver IDLE: further action is up to the user.",
                         messages=[],
                         is_final=False,
                     )
                 )
             self._request_probe_stop(
-                reason="Solver IDLE durumuna gecti. Feasibility Probe otomatik sonlandiriliyor.",
+                reason="The solver went IDLE. Feasibility Probe is stopping automatically.",
                 user_requested=False,
             )
             return
@@ -1636,6 +2150,8 @@ class TestPipelineController(QObject):
         if msg_type == "DONE":
             with self._lock:
                 self._current_job_id = None
+                self._current_stream_step = None
+                self._current_stream_request = {}
                 user_stop_requested = self._feasibility_probe_user_stop_requested
                 auto_stop_reason = self._feasibility_probe_auto_stop_reason
                 self._feasibility_probe_user_stop_requested = False
@@ -1645,17 +2161,17 @@ class TestPipelineController(QObject):
                 stopped_messages: List[str] = []
                 if self._first_solution_seconds is None:
                     stopped_messages.append(
-                        "Kullanici erken durdurdugu icin imkansizlik kesin kanitlanamadi."
+                        "Infeasibility cannot be confirmed because the user stopped the probe early."
                     )
                 else:
                     stopped_messages.append(
-                        f"Ilk cozum {self._first_solution_seconds:.3f}s icinde bulundu."
+                        f"First solution found in {self._first_solution_seconds:.3f}s."
                     )
                 self.step_result.emit(
                     StepResult(
                         step_id=TestStepId.FEASIBILITY_PROBE,
                         status=StepStatus.STOPPED,
-                        summary="Feasibility Probe kullanici tarafindan durduruldu.",
+                        summary="Feasibility Probe was stopped by the user.",
                         messages=stopped_messages,
                         is_final=True,
                     )
@@ -1669,8 +2185,8 @@ class TestPipelineController(QObject):
                         step_id=TestStepId.FEASIBILITY_PROBE,
                         status=StepStatus.SUCCESS,
                         summary=(
-                            f"Feasibility Probe tamamlandi. "
-                            f"Ilk cozum {self._first_solution_seconds:.3f}s icinde bulundu."
+                            f"Feasibility Probe completed. "
+                            f"First solution found in {self._first_solution_seconds:.3f}s."
                         ),
                         messages=done_messages,
                         is_final=True,
@@ -1681,7 +2197,7 @@ class TestPipelineController(QObject):
                     StepResult(
                         step_id=TestStepId.FEASIBILITY_PROBE,
                         status=StepStatus.WARNING,
-                        summary="Cozum bulunamadi; Feasibility Probe otomatik sonlandirildi.",
+                        summary="No solution was found; Feasibility Probe stopped automatically.",
                         messages=[str(auto_stop_reason)],
                         is_final=True,
                     )
@@ -1691,9 +2207,9 @@ class TestPipelineController(QObject):
                     StepResult(
                         step_id=TestStepId.FEASIBILITY_PROBE,
                         status=StepStatus.WARNING,
-                        summary="Cozum bulunamadan tamamlandi.",
+                        summary="Feasibility Probe finished without a solution.",
                         messages=[
-                            "Kisa surede cozum uretilmedi. Imkansizlik analizi adimini calistirin."
+                            "No solution was produced quickly. Run Infeasibility Analysis next."
                         ],
                         is_final=True,
                     )
@@ -1708,13 +2224,15 @@ class TestPipelineController(QObject):
         if msg_type == "ERROR":
             with self._lock:
                 self._current_job_id = None
+                self._current_stream_step = None
+                self._current_stream_request = {}
                 self._feasibility_probe_stop_sent = False
             self.step_result.emit(
                 StepResult(
                     step_id=TestStepId.FEASIBILITY_PROBE,
                     status=StepStatus.ERROR,
-                    summary="Feasibility Probe hatasi.",
-                    messages=[str(message.get("message") or "Bilinmeyen worker hatasi.")],
+                    summary="Feasibility Probe error.",
+                    messages=[str(message.get("message") or "Unknown worker error.")],
                     is_final=True,
                 )
             )

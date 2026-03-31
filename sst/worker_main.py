@@ -101,6 +101,7 @@ def _build_problem_for_streaming(request: Dict[str, Any]) -> SSTProblem:
         _parse_rules,
         _panel_targets,
         _validate_balance,
+        _validate_no_near_midplane_drop,
         _validate_no_surface_drop,
         _validate_orientation_percentages,
         _validate_panel_order,
@@ -115,6 +116,9 @@ def _build_problem_for_streaming(request: Dict[str, Any]) -> SSTProblem:
 
     errors: List[ValidationIssue] = []
     warnings: List[ValidationIssue] = []
+    solve_cfg = request.get("solve") if isinstance(request.get("solve"), dict) else {}
+    solve_mode = str((solve_cfg.get("mode") or "")).strip().lower()
+    layout_advisor_mode = solve_mode == "layout_advisor"
 
     panels = _parse_panels(request.get("panels"), errors)
     _validate_panel_order(panels, errors)
@@ -151,7 +155,11 @@ def _build_problem_for_streaming(request: Dict[str, Any]) -> SSTProblem:
                 rules.append(drop_rule)
 
     counts_semantics = request.get("counts_semantics")
-    if counts_semantics is not None and str(counts_semantics).upper() != "EXACT":
+    if (
+        not layout_advisor_mode
+        and counts_semantics is not None
+        and str(counts_semantics).upper() != "EXACT"
+    ):
         errors.append(
             ValidationIssue(
                 code="COUNTS_SEMANTICS_UNSUPPORTED",
@@ -173,38 +181,39 @@ def _build_problem_for_streaming(request: Dict[str, Any]) -> SSTProblem:
         if isinstance(rule, OrientationPercentageRule) and rule.config.enabled:
             orientation_params = rule.config.params
             break
-    _validate_balance(panels, warnings)
     _validate_surface_plies(panels, rules, errors)
     _validate_no_surface_drop(panels, rules, errors)
-    _validate_orientation_percentages(panels, warnings, orientation_params)
-
-    rules = [
-        rule
-        for rule in rules
-        if not isinstance(rule, (BalanceRule, OrientationPercentageRule))
-    ]
+    _validate_no_near_midplane_drop(panels, rules, errors)
+    if not layout_advisor_mode:
+        _validate_balance(panels, warnings)
+        _validate_orientation_percentages(panels, warnings, orientation_params)
+        rules = [
+            rule
+            for rule in rules
+            if not isinstance(rule, (BalanceRule, OrientationPercentageRule))
+        ]
 
     targets = _panel_targets(panels)
     T = [panel["thickness"] for panel in panels]
-    extra_errors = InputValidator.validate_feasibility(
-        T=T,
-        locks=locks,
-        targets=targets,
-        rules=rules,
-        counts_semantics=CountsSemantics.EXACT,
-    )
-    for message in extra_errors:
-        errors.append(
-            ValidationIssue(
-                code="CONSTRAINT_INFEASIBLE",
-                message=message,
-            )
+    if not layout_advisor_mode:
+        extra_errors = InputValidator.validate_feasibility(
+            T=T,
+            locks=locks,
+            targets=targets,
+            rules=rules,
+            counts_semantics=CountsSemantics.EXACT,
         )
+        for message in extra_errors:
+            errors.append(
+                ValidationIssue(
+                    code="CONSTRAINT_INFEASIBLE",
+                    message=message,
+                )
+            )
 
     if errors:
         raise ValueError("; ".join(issue.message for issue in errors))
 
-    solve_cfg = request.get("solve") or {}
     seed = _parse_int(solve_cfg.get("random_seed"), default=1, min_value=0)
     workers = _parse_int(solve_cfg.get("num_search_workers"), default=8, min_value=1)
     deterministic = bool(solve_cfg.get("deterministic", False))
@@ -389,7 +398,7 @@ class _JobRunner:
         mode = str((solve_cfg.get("mode") or "")).strip().lower()
 
         try:
-            if mode in {"test", "live", "live_diversified", "live_smart"}:
+            if mode in {"test", "live", "live_diversified", "live_smart", "layout_advisor"}:
                 # OR-Tools CP-SAT enumerate_all_solutions requires num_search_workers=1.
                 if mode == "test" and isinstance(solve_cfg, dict):
                     requested_workers = solve_cfg.get("num_search_workers")
@@ -400,7 +409,8 @@ class _JobRunner:
                 problem = _build_problem_for_streaming(self.request)
                 seed = int(problem.random_seed)
                 report_improvements_only = mode in {"live", "live_diversified", "live_smart"}
-                enable_objective = mode in {"live", "live_diversified", "live_smart"}
+                enable_objective = mode in {"live", "live_diversified", "live_smart", "layout_advisor"}
+                layout_advisor_mode = mode == "layout_advisor"
                 enumerate_all = mode == "test"
                 perf_start = time.perf_counter()
                 callback_holder: Dict[str, _StreamingCallback] = {}
@@ -436,6 +446,9 @@ class _JobRunner:
                     enumerate_all_solutions=enumerate_all,
                     on_solver_created=self._set_solver,
                     bans=bans_list,
+                    validate_inputs=not layout_advisor_mode,
+                    enforce_target_counts=not layout_advisor_mode,
+                    count_deviation_targets=problem.targets if layout_advisor_mode else None,
                 )
                 elapsed = time.monotonic() - start_time
                 final_status = "STOPPED" if self.stop_event.is_set() else sol.status

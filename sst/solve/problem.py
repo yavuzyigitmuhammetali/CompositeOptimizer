@@ -440,8 +440,11 @@ class SSTProblem:
         enumerate_all_solutions: bool = False,
         on_solver_created: Optional[Callable[[cp_model.CpSolver], None]] = None,
         bans: Optional[List[Dict[str, Any]]] = None,
+        enforce_target_counts: bool = True,
+        count_deviation_targets: Optional[Sequence[object]] = None,
+        count_deviation_weight: int = 1,
     ) -> SSTSolution:
-        if validate_inputs:
+        if validate_inputs and enforce_target_counts:
             errors = InputValidator.validate_feasibility(
                 T=self.T,
                 locks=self.locks,
@@ -504,6 +507,7 @@ class SSTProblem:
             "targets": self.targets,
             "target_counts": self.targets,
             "counts_semantics": self.counts_semantics,
+            "enforce_target_counts": bool(enforce_target_counts),
         }
         vars = self._build_variables(model, data)
         adjacency_full = any(
@@ -652,6 +656,23 @@ class SSTProblem:
         if symmetry_elided:
             notes["Symmetry"] = "Enforced by half-laminate formulation."
             penalty_map.setdefault("Symmetry", [])
+
+        if count_deviation_targets is not None:
+            normalized_targets = self._normalize_targets(count_deviation_targets)
+            deviation_weight = max(1, int(count_deviation_weight))
+            deviation_penalties: List[Tuple[cp_model.IntVar, int]] = []
+            count_theta = vars["count_theta"]
+            for p in range(self.P):
+                for a in range(4):
+                    target = int(normalized_targets[p][a])
+                    diff = model.NewIntVar(
+                        0,
+                        int(self.T[p]),
+                        f"panel_count_deviation_{p}_{a}",
+                    )
+                    model.AddAbsEquality(diff, count_theta[p][a] - target)
+                    deviation_penalties.append((diff, deviation_weight))
+            penalty_map["PanelCountDeviation"] = deviation_penalties
 
         if (
             (objective_rule_names and "InterlaminarShearTotal" in objective_rule_names)
@@ -849,8 +870,12 @@ class SSTProblem:
                 entry["notes"] = list(rule_notes)
             rule_report[rule.name] = entry
 
-        if "InterlaminarShearTotal" in penalty_map and "InterlaminarShearTotal" not in rule_report:
-            penalties = penalty_map.get("InterlaminarShearTotal", [])
+        if symmetry_elided and "Symmetry" not in rule_report:
+            rule_report["Symmetry"] = {"penalty": 0, "count": 0}
+
+        for name, penalties in penalty_map.items():
+            if name in rule_report:
+                continue
             penalty_sum = 0
             count_sum = 0
             if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
@@ -858,13 +883,10 @@ class SSTProblem:
                     val = int(solver.Value(var))
                     penalty_sum += val * weight
                     count_sum += val
-            rule_report["InterlaminarShearTotal"] = {
+            rule_report[name] = {
                 "penalty": penalty_sum,
                 "count": count_sum,
             }
-
-        if symmetry_elided and "Symmetry" not in rule_report:
-            rule_report["Symmetry"] = {"penalty": 0, "count": 0}
 
         return SSTSolution(
             status=status_name,

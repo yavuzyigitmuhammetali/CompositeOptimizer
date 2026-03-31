@@ -20,6 +20,7 @@ def add_core_constraints(
     count_theta = vars["count_theta"]
     targets = data["targets"]
     counts_semantics = data.get("counts_semantics", CountsSemantics.EXACT)
+    enforce_target_counts = bool(data.get("enforce_target_counts", True))
     R = data["R"]
     row_weights = data["row_weights"]
     row_map = data["row_map_full_to_model"]
@@ -45,16 +46,17 @@ def add_core_constraints(
         else:
             enforce_if(model.Add(active[r_model][p] == 1), assumption)
             enforce_if(model.Add(angle[r_model] == idx), assumption)
-    for p in range(P):
-        for a in range(4):
-            target = targets[p][a]
-            if counts_semantics == CountsSemantics.SPARSE and target <= 0:
-                continue
-            assumption = None
-            if assumption_fn is not None:
-                label = f"target[{p},{angle_to_str(a)}]={target}"
-                assumption = assumption_fn(label)
-            enforce_if(model.Add(count_theta[p][a] == target), assumption)
+    if enforce_target_counts:
+        for p in range(P):
+            for a in range(4):
+                target = targets[p][a]
+                if counts_semantics == CountsSemantics.SPARSE and target <= 0:
+                    continue
+                assumption = None
+                if assumption_fn is not None:
+                    label = f"target[{p},{angle_to_str(a)}]={target}"
+                    assumption = assumption_fn(label)
+                enforce_if(model.Add(count_theta[p][a] == target), assumption)
 
 
 __all__ = ["add_core_constraints"]

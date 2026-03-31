@@ -38,19 +38,19 @@ class TranslationManager(QObject):
         self._settings = QSettings()
         self._app_translator: QTranslator | None = None
         self._qt_translator: QTranslator | None = None
-        self._current_language: str = LANGUAGE_SYSTEM
+        self._current_language: str = LANGUAGE_EN_US
         self._effective_locale: str = QLocale.system().name()
 
     def supported_languages(self) -> Dict[str, str]:
         return {opt.code: opt.label for opt in LANGUAGE_OPTIONS}
 
     def saved_language(self) -> str:
-        value = self._settings.value("ui/language", LANGUAGE_SYSTEM)
+        value = self._settings.value("ui/language", LANGUAGE_EN_US)
         if isinstance(value, bytes):
             value = value.decode("utf-8", errors="ignore")
-        code = str(value or LANGUAGE_SYSTEM)
+        code = str(value or LANGUAGE_EN_US)
         if code not in self.supported_languages():
-            return LANGUAGE_SYSTEM
+            return LANGUAGE_EN_US
         return code
 
     def current_language(self) -> str:
