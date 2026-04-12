@@ -43,6 +43,7 @@ from sst.ui.adaptive import ViewportClass
 from sst.ui.dialogs.abd_report_dialog import AbdReportDialog
 from sst.ui.leaderboard_state import leaderboard_fingerprint
 from sst.ui.platform import open_path_in_file_manager
+from sst.ui.xlsx_export import WorkbookCell, WorksheetSpec, write_workbook
 
 
 @dataclass
@@ -326,6 +327,11 @@ class ResultsPanel(QWidget):
         self._export_png_button.setEnabled(False)
         actions_row.addWidget(self._export_png_button)
 
+        self._export_excel_button = QPushButton(self.tr("Export Excel"))
+        self._export_excel_button.clicked.connect(self._on_export_excel)
+        self._export_excel_button.setEnabled(False)
+        actions_row.addWidget(self._export_excel_button)
+
         self._export_detailed_pdf_button = QPushButton(self.tr("Export Detailed PDF"))
         self._export_detailed_pdf_button.clicked.connect(self._on_export_detailed_pdf)
         self._export_detailed_pdf_button.setEnabled(False)
@@ -493,6 +499,7 @@ class ResultsPanel(QWidget):
         self._details_text.setText("")
         self._export_json_button.setEnabled(False)
         self._export_png_button.setEnabled(False)
+        self._export_excel_button.setEnabled(False)
         self._open_folder_button.setEnabled(False)
         self._set_detailed_export_available(False)
         self._set_abd_available(False, self.tr("Select a solution first."))
@@ -562,6 +569,7 @@ class ResultsPanel(QWidget):
             self._selected_leaderboard_entry = None
             self._export_json_button.setEnabled(False)
             self._export_png_button.setEnabled(False)
+            self._export_excel_button.setEnabled(False)
             self._open_folder_button.setEnabled(False)
             self._set_detailed_export_available(False)
             self._update_abd_button_state()
@@ -581,6 +589,7 @@ class ResultsPanel(QWidget):
         self._selected_leaderboard_entry = None
         self._export_json_button.setEnabled(False)
         self._export_png_button.setEnabled(False)
+        self._export_excel_button.setEnabled(False)
         self._open_folder_button.setEnabled(False)
         self._set_detailed_export_available(False)
         self._update_abd_button_state()
@@ -763,6 +772,7 @@ class ResultsPanel(QWidget):
         self._details_text.setText("")
         self._export_json_button.setEnabled(False)
         self._export_png_button.setEnabled(False)
+        self._export_excel_button.setEnabled(False)
         self._open_folder_button.setEnabled(False)
         self._set_detailed_export_available(False)
         self._set_abd_available(False, self.tr("Select a solution first."))
@@ -894,6 +904,7 @@ class ResultsPanel(QWidget):
         self._render_streaming_solution(entry, rank=row + 1)
         self._export_json_button.setEnabled(True)
         self._export_png_button.setEnabled(True)
+        self._export_excel_button.setEnabled(True)
         self._open_folder_button.setEnabled(True)
         self._set_detailed_export_available(True)
         self._update_abd_button_state()
@@ -905,6 +916,7 @@ class ResultsPanel(QWidget):
         self._selected_signature_by_run.pop(view_key, None)
         self._export_json_button.setEnabled(False)
         self._export_png_button.setEnabled(False)
+        self._export_excel_button.setEnabled(False)
         self._open_folder_button.setEnabled(False)
         self._set_detailed_export_available(False)
         self._update_abd_button_state()
@@ -1130,7 +1142,10 @@ class ResultsPanel(QWidget):
                 self._streaming_preview_pixmap = pixmap
                 self._set_preview_pixmap(pixmap)
             else:
-                self._render_grid(grid_norm)
+                self._render_grid(
+                    grid_norm,
+                    headers=self._resolve_visual_panel_headers(payload=payload, grid=grid_norm),
+                )
         else:
             self._preview_stack.setCurrentWidget(self._preview_label)
             self._preview_label.setText(self.tr("No grid payload available for this solution."))
@@ -1179,24 +1194,7 @@ class ResultsPanel(QWidget):
         except Exception:
             return None
 
-        panel_names: List[str] = []
-        raw_panels = payload.get("panel_names")
-        if isinstance(raw_panels, list) and all(isinstance(p, str) for p in raw_panels):
-            panel_names = [str(p) for p in raw_panels]
-        elif isinstance(payload.get("panels"), list):
-            candidates = payload.get("panels") or []
-            if all(isinstance(p, str) for p in candidates):
-                panel_names = [str(p) for p in candidates]
-            elif all(isinstance(p, dict) for p in candidates):
-                panel_names = [
-                    str(p.get("name") or f"P{i + 1}") for i, p in enumerate(candidates)
-                ]
-
-        if not panel_names and grid and isinstance(grid[0], list):
-            panel_names = [f"P{i + 1}" for i in range(len(grid[0]))]
-        if grid and panel_names and len(panel_names) != len(grid[0]):
-            # Fall back to generic panel labels to satisfy renderer contract.
-            panel_names = [f"P{i + 1}" for i in range(len(grid[0]))]
+        panel_names = self._resolve_visual_panel_headers(payload=payload, grid=grid)
 
         symmetry_line = bool(payload.get("symmetry_line", True))
 
@@ -1238,12 +1236,357 @@ class ResultsPanel(QWidget):
         self._preview_label.resize(display.size())
         self._preview_stack.setCurrentWidget(self._preview_label)
 
-    def _render_grid(self, grid: List[List[str]]) -> None:
+    @staticmethod
+    def _panel_ply_counts(grid: List[List[str]]) -> List[int]:
+        if not grid or not isinstance(grid[0], list):
+            return []
+        width = len(grid[0])
+        counts = [0] * width
+        for row in grid:
+            for idx in range(min(width, len(row))):
+                cell_value = str(row[idx]).strip()
+                if cell_value and cell_value.upper() != "DROP":
+                    counts[idx] += 1
+        return counts
+
+    @staticmethod
+    def _format_visual_panel_header(panel_name: str, ply_count: int) -> str:
+        return f"{max(0, int(ply_count))} PLY\n({str(panel_name)})"
+
+    @classmethod
+    def _visual_panel_headers_from_names(
+        cls, panel_names: List[str], grid: List[List[str]]
+    ) -> List[str]:
+        counts = cls._panel_ply_counts(grid)
+        if len(panel_names) != len(counts):
+            panel_names = [f"P{i + 1}" for i in range(len(counts))]
+        return [
+            cls._format_visual_panel_header(panel_names[idx], counts[idx])
+            for idx in range(len(counts))
+        ]
+
+    @staticmethod
+    def _resolve_payload_panel_names(payload: Dict[str, Any], width: int) -> List[str]:
+        panel_names: List[str] = []
+        raw_panels = payload.get("panel_names")
+        if isinstance(raw_panels, list) and all(isinstance(p, str) for p in raw_panels):
+            panel_names = [str(p) for p in raw_panels]
+        elif isinstance(payload.get("panels"), list):
+            candidates = payload.get("panels") or []
+            if all(isinstance(p, str) for p in candidates):
+                panel_names = [str(p) for p in candidates]
+            elif all(isinstance(p, dict) for p in candidates):
+                panel_names = [
+                    str(p.get("name") or f"P{i + 1}") for i, p in enumerate(candidates)
+                ]
+        if len(panel_names) != int(width):
+            panel_names = [f"P{i + 1}" for i in range(int(width))]
+        return panel_names
+
+    def _resolve_visual_panel_headers(
+        self, *, payload: Dict[str, Any], grid: List[List[str]]
+    ) -> List[str]:
+        width = len(grid[0]) if grid and isinstance(grid[0], list) else 0
+        panel_names = self._resolve_payload_panel_names(payload, width)
+        return self._visual_panel_headers_from_names(panel_names, grid)
+
+    @staticmethod
+    def _normalize_export_grid(raw_grid: Any) -> List[List[str]]:
+        if not isinstance(raw_grid, list) or not raw_grid or not all(isinstance(row, list) for row in raw_grid):
+            return []
+        width = max((len(row) for row in raw_grid), default=0)
+        if width <= 0:
+            return []
+        return [
+            [str(row[col]) if col < len(row) else "" for col in range(width)]
+            for row in raw_grid
+        ]
+
+    @staticmethod
+    def _format_elapsed_seconds(raw_value: Any) -> str:
+        if raw_value in (None, ""):
+            return ""
+        try:
+            return f"{int(raw_value) / 1000.0:.3f}"
+        except Exception:
+            return str(raw_value)
+
+    @staticmethod
+    def _excel_grid_style_for_value(value: Any) -> str:
+        normalized = str(value or "").strip().upper()
+        if normalized == "0":
+            return "grid_cell_0"
+        if normalized == "90":
+            return "grid_cell_90"
+        if normalized == "+45":
+            return "grid_cell_p45"
+        if normalized == "-45":
+            return "grid_cell_m45"
+        if normalized == "DROP":
+            return "grid_cell_drop"
+        return "grid_cell"
+
+    def _selected_entry_rank(self, entry: Dict[str, Any]) -> Optional[int]:
+        signature = str(entry.get("signature", "") or "")
+        for index, candidate in enumerate(self._leaderboard_entries, start=1):
+            if candidate is entry:
+                return index
+            if signature and str(candidate.get("signature", "") or "") == signature:
+                return index
+        return None
+
+    @staticmethod
+    def _rule_rows_for_export(
+        *,
+        breakdown: Any,
+        rule_report: Any,
+    ) -> List[Tuple[str, int, Any]]:
+        penalties: Dict[str, int] = {}
+        counts: Dict[str, Any] = {}
+        all_names: set[str] = set()
+
+        if isinstance(breakdown, dict):
+            for rule_name, penalty in breakdown.items():
+                if not isinstance(rule_name, str):
+                    continue
+                all_names.add(rule_name)
+                try:
+                    penalties[rule_name] = int(penalty or 0)
+                except Exception:
+                    penalties[rule_name] = 0
+
+        if isinstance(rule_report, dict):
+            for rule_name, report in rule_report.items():
+                if not isinstance(rule_name, str):
+                    continue
+                all_names.add(rule_name)
+                penalty_value: Any = report
+                count_value: Any = ""
+                if isinstance(report, dict):
+                    penalty_value = report.get("penalty", penalties.get(rule_name, 0))
+                    count_value = report.get("count", "")
+                try:
+                    penalties[rule_name] = int(penalty_value or 0)
+                except Exception:
+                    penalties.setdefault(rule_name, 0)
+                if count_value not in (None, ""):
+                    try:
+                        counts[rule_name] = int(count_value)
+                    except Exception:
+                        counts[rule_name] = str(count_value)
+
+        return [
+            (rule_name, penalties.get(rule_name, 0), counts.get(rule_name, ""))
+            for rule_name in sorted(all_names, key=lambda name: (-penalties.get(name, 0), name.lower()))
+        ]
+
+    def _build_excel_grid_sheet(
+        self,
+        *,
+        sheet_name: str,
+        grid: List[List[str]],
+        headers: List[str],
+    ) -> WorksheetSpec:
+        if not grid:
+            rows = [
+                [
+                    WorkbookCell(self.tr("Row"), "bold_center"),
+                ]
+            ]
+            return WorksheetSpec(name=sheet_name, rows=rows, freeze_top_row=True, column_widths=[8])
+
+        width = max((len(row) for row in grid), default=0)
+        if len(headers) != width:
+            headers = [f"P{i + 1}" for i in range(width)]
+
+        rows: List[List[WorkbookCell]] = [
+            [WorkbookCell(self.tr("Row"), "grid_header")]
+            + [WorkbookCell(header, "grid_header") for header in headers]
+        ]
+        for row_index, row in enumerate(grid, start=1):
+            normalized_row = [row[col] if col < len(row) else "" for col in range(width)]
+            rows.append(
+                [WorkbookCell(row_index, "grid_index")]
+                + [
+                    WorkbookCell(value, self._excel_grid_style_for_value(value))
+                    for value in normalized_row
+                ]
+            )
+
+        header_height = 34 if any("\n" in header for header in headers) else 22
+        return WorksheetSpec(
+            name=sheet_name,
+            rows=rows,
+            freeze_top_row=True,
+            column_widths=[8] + [14] * width,
+            row_heights={1: header_height},
+        )
+
+    def _selected_entry_workbook_sheets(self, entry: Dict[str, Any]) -> List[WorksheetSpec]:
+        payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+        grid = self._normalize_export_grid(payload.get("grid"))
+        headers = self._resolve_visual_panel_headers(payload=payload, grid=grid) if grid else []
+        rank = self._selected_entry_rank(entry)
+        status = entry.get("status")
+        if not status and isinstance(payload.get("summary"), dict):
+            status = payload.get("summary", {}).get("status")
+
+        summary_rows: List[List[Any | WorkbookCell]] = [
+            [WorkbookCell(self.tr("Field"), "bold"), WorkbookCell(self.tr("Value"), "bold")],
+        ]
+        if rank is not None:
+            summary_rows.append([self.tr("Rank"), rank])
+        summary_rows.extend(
+            [
+                [self.tr("Run ID"), payload.get("run_id", entry.get("run_id", ""))],
+                [self.tr("Seed"), payload.get("seed", entry.get("seed", ""))],
+                [self.tr("Mode"), payload.get("mode", entry.get("mode", ""))],
+                [self.tr("Solution ID"), entry.get("solution_id", payload.get("solution_id", ""))],
+                [self.tr("Status"), status or ""],
+                [self.tr("Soft penalty"), entry.get("soft_penalty_total", "")],
+                [
+                    self.tr("Found (s)"),
+                    self._format_elapsed_seconds(entry.get("found_elapsed_ms", payload.get("found_elapsed_ms"))),
+                ],
+                [self.tr("Signature"), entry.get("signature", "")],
+                [self.tr("Rows"), len(grid)],
+                [self.tr("Panels"), len(grid[0]) if grid else 0],
+            ]
+        )
+
+        sheets = [
+            WorksheetSpec(
+                name=self.tr("Summary"),
+                rows=summary_rows,
+                column_widths=[18, 28],
+            )
+        ]
+        if grid:
+            sheets.append(self._build_excel_grid_sheet(sheet_name=self.tr("Grid"), grid=grid, headers=headers))
+
+        rule_rows = self._rule_rows_for_export(
+            breakdown=entry.get("soft_breakdown"),
+            rule_report=payload.get("rule_report"),
+        )
+        if rule_rows:
+            rule_sheet_rows: List[List[Any | WorkbookCell]] = [
+                [
+                    WorkbookCell(self.tr("Rule"), "bold"),
+                    WorkbookCell(self.tr("Penalty"), "bold"),
+                    WorkbookCell(self.tr("Violations"), "bold"),
+                ]
+            ]
+            for rule_name, penalty, count in rule_rows:
+                rule_sheet_rows.append([rule_name, penalty, count])
+            sheets.append(
+                WorksheetSpec(
+                    name=self.tr("Rule Penalties"),
+                    rows=rule_sheet_rows,
+                    freeze_top_row=True,
+                    column_widths=[28, 12, 12],
+                )
+            )
+        return sheets
+
+    def _results_workbook_sheets(self) -> List[WorksheetSpec]:
+        if self._results is None:
+            raise ValueError(self.tr("No results available for Excel export."))
+
+        raw_solutions = self._results.get("solutions")
+        solutions = [solution for solution in raw_solutions if isinstance(solution, dict)] if isinstance(
+            raw_solutions, list
+        ) else []
+
+        result_rows: List[List[Any | WorkbookCell]] = [
+            [
+                WorkbookCell("#", "bold_center"),
+                WorkbookCell(self.tr("Solution ID"), "bold"),
+                WorkbookCell(self.tr("Status"), "bold"),
+                WorkbookCell(self.tr("Objective"), "bold"),
+                WorkbookCell(self.tr("Found (s)"), "bold"),
+                WorkbookCell(self.tr("Rows"), "bold"),
+                WorkbookCell(self.tr("Panels"), "bold"),
+            ]
+        ]
+
+        sheets: List[WorksheetSpec] = []
+        for index, solution in enumerate(solutions, start=1):
+            grid = self._normalize_export_grid(solution.get("grid"))
+            payload = dict(solution)
+            headers = self._resolve_visual_panel_headers(payload=payload, grid=grid) if grid else []
+
+            status = solution.get("status")
+            if not status and isinstance(solution.get("summary"), dict):
+                status = solution.get("summary", {}).get("status")
+
+            objective = (
+                solution.get("objective")
+                if solution.get("objective") not in (None, "")
+                else solution.get("soft_penalty_total")
+            )
+            if objective in (None, "") and isinstance(solution.get("summary"), dict):
+                objective = solution.get("summary", {}).get("objective_value", "")
+
+            result_rows.append(
+                [
+                    index,
+                    solution.get("solution_id", ""),
+                    status or "",
+                    objective if objective not in (None, "") else "",
+                    self._format_elapsed_seconds(solution.get("found_elapsed_ms")),
+                    len(grid),
+                    len(grid[0]) if grid else 0,
+                ]
+            )
+
+            if grid:
+                sheets.append(
+                    self._build_excel_grid_sheet(
+                        sheet_name=self.tr("Solution {index}").format(index=index),
+                        grid=grid,
+                        headers=headers,
+                    )
+                )
+
+        workbook_sheets: List[WorksheetSpec] = [
+            WorksheetSpec(
+                name=self.tr("Results"),
+                rows=result_rows,
+                freeze_top_row=True,
+                column_widths=[6, 12, 14, 14, 12, 10, 10],
+            )
+        ]
+        warnings = self._results.get("warnings")
+        if isinstance(warnings, list) and warnings:
+            warning_rows: List[List[Any | WorkbookCell]] = [
+                [WorkbookCell(self.tr("Code"), "bold"), WorkbookCell(self.tr("Message"), "bold_wrap")]
+            ]
+            for warning in warnings:
+                if not isinstance(warning, dict):
+                    continue
+                warning_rows.append([warning.get("code", ""), warning.get("message", "")])
+            if len(warning_rows) > 1:
+                workbook_sheets.append(
+                    WorksheetSpec(
+                        name=self.tr("Warnings"),
+                        rows=warning_rows,
+                        freeze_top_row=True,
+                        column_widths=[14, 60],
+                    )
+                )
+        workbook_sheets.extend(sheets)
+        return workbook_sheets
+
+    def _render_grid(self, grid: List[List[str]], *, headers: Optional[List[str]] = None) -> None:
         rows = len(grid)
         cols = max((len(r) for r in grid), default=0)
         self._grid_table.clear()
         self._grid_table.setRowCount(rows)
         self._grid_table.setColumnCount(cols)
+        if headers and len(headers) == cols:
+            self._grid_table.setHorizontalHeaderLabels([str(header) for header in headers])
+        else:
+            self._grid_table.setHorizontalHeaderLabels([f"P{i + 1}" for i in range(cols)])
         for r, row in enumerate(grid):
             for c in range(cols):
                 value = row[c] if c < len(row) else ""
@@ -1445,6 +1788,7 @@ class ResultsPanel(QWidget):
         self._results = results
         self._artifacts_dir = artifacts_dir
         self._export_json_button.setEnabled(True)
+        self._export_excel_button.setEnabled(True)
         self._open_folder_button.setEnabled(True)
         self._set_detailed_export_available(False)
         self._update_abd_button_state()
@@ -1607,6 +1951,7 @@ class ResultsPanel(QWidget):
             self._current_index = 0
             self._thumbnails_list.setCurrentRow(0)
             self._export_png_button.setEnabled(True)
+            self._export_excel_button.setEnabled(self._results is not None)
             self._set_detailed_export_available(False)
             self._update_preview()
             self._update_details()
@@ -1676,6 +2021,58 @@ class ResultsPanel(QWidget):
                     self.tr("Export Failed"),
                     self.tr("Failed to export: {error}").format(error=e),
                 )
+
+    def _on_export_excel(self) -> None:
+        if self._selected_leaderboard_entry is not None:
+            entry = self._selected_leaderboard_entry
+            payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+            file_path, _ = QFileDialog.getSaveFileName(
+                self,
+                self.tr("Export Solution Workbook"),
+                f"solution_run{payload.get('run_id', '')}_id{payload.get('solution_id', '')}.xlsx",
+                self.tr("Excel Files (*.xlsx)"),
+            )
+            if not file_path:
+                return
+            try:
+                write_workbook(file_path, self._selected_entry_workbook_sheets(entry))
+                QMessageBox.information(
+                    self,
+                    self.tr("Export Successful"),
+                    self.tr("Excel exported to {path}").format(path=file_path),
+                )
+            except Exception as exc:
+                QMessageBox.warning(
+                    self,
+                    self.tr("Export Failed"),
+                    self.tr("Failed to export Excel: {error}").format(error=exc),
+                )
+            return
+
+        if self._results is None:
+            return
+
+        file_path, _ = QFileDialog.getSaveFileName(
+            self,
+            self.tr("Export Results Workbook"),
+            "results.xlsx",
+            self.tr("Excel Files (*.xlsx)"),
+        )
+        if not file_path:
+            return
+        try:
+            write_workbook(file_path, self._results_workbook_sheets())
+            QMessageBox.information(
+                self,
+                self.tr("Export Successful"),
+                self.tr("Excel exported to {path}").format(path=file_path),
+            )
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                self.tr("Export Failed"),
+                self.tr("Failed to export Excel: {error}").format(error=exc),
+            )
 
     def _selected_run_snapshot(self) -> Optional[RunSnapshot]:
         if not self._live_session_active or self._live_run_id is None:
@@ -1897,12 +2294,7 @@ class ResultsPanel(QWidget):
 
         from sst.visualization.render_sst import render_sst
 
-        panel_names: List[str] = []
-        raw_panels = payload.get("panel_names")
-        if isinstance(raw_panels, list) and all(isinstance(p, str) for p in raw_panels):
-            panel_names = [str(p) for p in raw_panels]
-        if not panel_names and grid_norm and isinstance(grid_norm[0], list):
-            panel_names = [f"P{i + 1}" for i in range(len(grid_norm[0]))]
+        panel_names = self._resolve_visual_panel_headers(payload=payload, grid=grid_norm)
 
         symmetry_line = bool(payload.get("symmetry_line", True))
         render_sst(
@@ -2119,12 +2511,7 @@ class ResultsPanel(QWidget):
             try:
                 from sst.visualization.render_sst import render_sst
 
-                panel_names: List[str] = []
-                raw_panels = payload.get("panel_names")
-                if isinstance(raw_panels, list) and all(isinstance(p, str) for p in raw_panels):
-                    panel_names = [str(p) for p in raw_panels]
-                if not panel_names and grid_norm and isinstance(grid_norm[0], list):
-                    panel_names = [f"P{i + 1}" for i in range(len(grid_norm[0]))]
+                panel_names = self._resolve_visual_panel_headers(payload=payload, grid=grid_norm)
 
                 symmetry_line = bool(payload.get("symmetry_line", True))
                 render_sst(
@@ -2267,6 +2654,7 @@ class ResultsPanel(QWidget):
         self._calculate_abd_button.setText(self.tr("Calculate ABD"))
         self._export_json_button.setText(self.tr("Export JSON"))
         self._export_png_button.setText(self.tr("Export PNG"))
+        self._export_excel_button.setText(self.tr("Export Excel"))
         self._export_detailed_pdf_button.setText(self.tr("Export Detailed PDF"))
         self._open_folder_button.setText(self.tr("Open Folder"))
         self._save_run_button.setText(self.tr("Save Run…"))
@@ -2288,6 +2676,7 @@ class ResultsPanel(QWidget):
         self._details_text.setText("")
         self._export_json_button.setEnabled(False)
         self._export_png_button.setEnabled(False)
+        self._export_excel_button.setEnabled(False)
         self._open_folder_button.setEnabled(False)
         self._set_detailed_export_available(False)
         self._set_abd_available(False, self.tr("Select a solution first."))

@@ -1819,532 +1819,691 @@ Do you want to relax rules or relax counts?</source>
 <context>
     <name>ResultsPanel</name>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="256"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2231"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="257"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2600"/>
         <source>Top-N Live Leaderboard</source>
         <translation>Top-N Live Leaderboard</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="200"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2232"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="201"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2601"/>
         <source>Run:</source>
         <translation>Run:</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="202"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2233"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="203"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2602"/>
         <source>Go to Live</source>
         <translation>Go to Live</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="210"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2235"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="211"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2604"/>
         <source>Viewing history — live updates continue in background</source>
         <translation>Viewing history — live updates continue in background</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="228"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="409"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2237"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="229"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="415"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2606"/>
         <source>Live (current run)</source>
         <translation>Live (current run)</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="235"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2254"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="236"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1420"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2623"/>
         <source>Rank</source>
         <translation>Rank</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="236"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2255"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="237"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1457"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2624"/>
         <source>Penalty</source>
         <translation>Penalty</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="237"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2256"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="238"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1430"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1488"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2625"/>
         <source>Found (s)</source>
         <translation>Found (s)</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="238"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2257"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="239"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1426"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1485"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2626"/>
         <source>Solution ID</source>
         <translation>Solution ID</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="239"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2258"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="240"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1433"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2627"/>
         <source>Signature</source>
         <translation>Signature</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="284"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2261"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="285"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2630"/>
         <source>Preview</source>
         <translation>Preview</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="290"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="291"/>
         <source>Zoom:</source>
         <translation>Zoom:</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="304"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2263"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="305"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2632"/>
         <source>Fit</source>
         <translation>Fit</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="319"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2268"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="320"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2637"/>
         <source>Export JSON</source>
         <translation>Export JSON</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="324"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2269"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="325"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2638"/>
         <source>Export PNG</source>
         <translation>Export PNG</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="334"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2271"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="340"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2641"/>
         <source>Open Folder</source>
         <translation>Open Folder</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="339"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2272"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="345"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2642"/>
         <source>Save Run…</source>
         <translation>Save Run…</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="344"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2273"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="350"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2643"/>
         <source>Save Session…</source>
         <translation>Save Session…</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="515"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2249"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="522"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2618"/>
         <source>Seed {seed} (Run {run_id})</source>
         <translation>Seed {seed} (Run {run_id})</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="703"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="712"/>
         <source>Diversified: {stats}</source>
         <translation>Diversified: {stats}</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1113"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1136"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1125"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1151"/>
         <source>No grid payload available for this solution.</source>
         <translation>No grid payload available for this solution.</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1139"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1154"/>
         <source>Rank: {rank}</source>
         <translation>Rank: {rank}</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1141"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1156"/>
         <source>Solution ID: {solution_id}</source>
         <translation>Solution ID: {solution_id}</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1146"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1161"/>
         <source>Soft penalty: {penalty}</source>
         <translation>Soft penalty: {penalty}</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1155"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1332"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1170"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1657"/>
         <source>Status: {status}</source>
         <translation>Status: {status}</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1160"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1175"/>
         <source>Signature: {signature}…</source>
         <translation>Signature: {signature}…</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1037"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1166"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1419"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1049"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1181"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1744"/>
         <source>Rule Penalties:</source>
         <translation>Rule Penalties:</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1293"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1618"/>
         <source>Image not found</source>
         <translation>Image not found</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1299"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1624"/>
         <source>Failed to load image</source>
         <translation>Failed to load image</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1331"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1656"/>
         <source>Solution #{index}</source>
         <translation>Solution #{index}</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1334"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1659"/>
         <source>Objective: {objective}</source>
         <translation>Objective: {objective}</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1336"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1661"/>
         <source>Time: {seconds:.2f}s</source>
         <translation>Time: {seconds:.2f}s</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1337"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1662"/>
         <source>Seed: {seed}</source>
         <translation>Seed: {seed}</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1095"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1343"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1107"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1668"/>
         <source>Metrics:</source>
         <translation>Metrics:</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="314"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2267"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="315"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2636"/>
         <source>Calculate ABD</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="329"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1767"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2270"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="330"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2639"/>
+        <source>Export Excel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="335"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2146"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2640"/>
         <source>Export Detailed PDF</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="423"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="498"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="768"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1496"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1501"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2293"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2294"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="429"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="505"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="778"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1822"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1827"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2664"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2665"/>
         <source>Select a solution first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1344"/>
-        <source>  Symmetric: {value}</source>
-        <translation>  Symmetric: {value}</translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1345"/>
-        <source>  Balanced: {value}</source>
-        <translation>  Balanced: {value}</translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1347"/>
-        <source>  Max Contiguity: {value}</source>
-        <translation>  Max Contiguity: {value}</translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1350"/>
-        <source>  Drop Monotonic: {value}</source>
-        <translation>  Drop Monotonic: {value}</translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1357"/>
-        <source>  Drop Strategy: {raw} -&gt; {norm}</source>
-        <translation>  Drop Strategy: {raw} -&gt; {norm}</translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1359"/>
-        <source>  Drop Strategy: {norm}</source>
-        <translation>  Drop Strategy: {norm}</translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1361"/>
-        <source>  Drop Adjacent Pairs: {value}</source>
-        <translation>  Drop Adjacent Pairs: {value}</translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1366"/>
-        <source>  Drop Max Consecutive: {value}</source>
-        <translation>  Drop Max Consecutive: {value}</translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1371"/>
-        <source>  Drop Surface Count: {value}</source>
-        <translation>  Drop Surface Count: {value}</translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1380"/>
-        <source>  Valleys: {value}</source>
-        <translation>  Valleys: {value}</translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1383"/>
-        <source>  Valley depth total: {value}</source>
-        <translation>  Valley depth total: {value}</translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1391"/>
-        <source>  Angle valleys: {value}</source>
-        <translation>  Angle valleys: {value}</translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1396"/>
-        <source>  Angle valley depth total: {value}</source>
-        <translation>  Angle valley depth total: {value}</translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1403"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1412"/>
-        <source>  Alternation conflicts: {value}</source>
+        <location filename="../sst/ui/panels/results_panel.py" line="1378"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1388"/>
+        <source>Row</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1409"/>
-        <source>  Same-angle order conflicts: {value}</source>
+        <location filename="../sst/ui/panels/results_panel.py" line="1417"/>
+        <source>Field</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1417"/>
+        <source>Value</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1423"/>
+        <source>Run ID</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1424"/>
+        <source>Seed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1425"/>
+        <source>Mode</source>
+        <translation type="unfinished">Mode</translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1427"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1486"/>
+        <source>Status</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/results_panel.py" line="1428"/>
-        <source>Notes:</source>
-        <translation>Notes:</translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1435"/>
-        <source>Warnings:</source>
-        <translation>Warnings:</translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1458"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1863"/>
-        <source>ABD calculation in progress.</source>
+        <source>Soft penalty</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1462"/>
-        <source>Compute ply-by-ply and panel ABD matrices.</source>
+        <location filename="../sst/ui/panels/results_panel.py" line="1434"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1489"/>
+        <source>Rows</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1435"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1490"/>
+        <source>Panels</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1441"/>
+        <source>Summary</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1447"/>
+        <source>Grid</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1456"/>
+        <source>Rule</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1458"/>
+        <source>Violations</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/results_panel.py" line="1465"/>
+        <source>Rule Penalties</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1475"/>
+        <source>No results available for Excel export.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1487"/>
+        <source>Objective</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1527"/>
+        <source>Solution {index}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1535"/>
+        <source>Results</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1544"/>
+        <source>Code</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1544"/>
+        <source>Message</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1553"/>
+        <source>Warnings</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1669"/>
+        <source>  Symmetric: {value}</source>
+        <translation>  Symmetric: {value}</translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1670"/>
+        <source>  Balanced: {value}</source>
+        <translation>  Balanced: {value}</translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1672"/>
+        <source>  Max Contiguity: {value}</source>
+        <translation>  Max Contiguity: {value}</translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1675"/>
+        <source>  Drop Monotonic: {value}</source>
+        <translation>  Drop Monotonic: {value}</translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1682"/>
+        <source>  Drop Strategy: {raw} -&gt; {norm}</source>
+        <translation>  Drop Strategy: {raw} -&gt; {norm}</translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1684"/>
+        <source>  Drop Strategy: {norm}</source>
+        <translation>  Drop Strategy: {norm}</translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1686"/>
+        <source>  Drop Adjacent Pairs: {value}</source>
+        <translation>  Drop Adjacent Pairs: {value}</translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1691"/>
+        <source>  Drop Max Consecutive: {value}</source>
+        <translation>  Drop Max Consecutive: {value}</translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1696"/>
+        <source>  Drop Surface Count: {value}</source>
+        <translation>  Drop Surface Count: {value}</translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1705"/>
+        <source>  Valleys: {value}</source>
+        <translation>  Valleys: {value}</translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1708"/>
+        <source>  Valley depth total: {value}</source>
+        <translation>  Valley depth total: {value}</translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1716"/>
+        <source>  Angle valleys: {value}</source>
+        <translation>  Angle valleys: {value}</translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1721"/>
+        <source>  Angle valley depth total: {value}</source>
+        <translation>  Angle valley depth total: {value}</translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1728"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1737"/>
+        <source>  Alternation conflicts: {value}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1734"/>
+        <source>  Same-angle order conflicts: {value}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1753"/>
+        <source>Notes:</source>
+        <translation>Notes:</translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1760"/>
+        <source>Warnings:</source>
+        <translation>Warnings:</translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1784"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2242"/>
+        <source>ABD calculation in progress.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1788"/>
+        <source>Compute ply-by-ply and panel ABD matrices.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="1791"/>
         <source>ABD calculation unavailable.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1499"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1825"/>
         <source>No solved result is available for ABD calculation.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1504"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1830"/>
         <source>Selected solution payload is invalid.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1529"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1855"/>
         <source>No grid data available for ABD calculation.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1533"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1859"/>
         <source>Selected solution grid has inconsistent width.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1632"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1959"/>
         <source>Export Solution</source>
         <translation>Export Solution</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1634"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1661"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1961"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1988"/>
         <source>JSON Files (*.json)</source>
         <translation>JSON Files (*.json)</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1643"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1670"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1807"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1981"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2096"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2139"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2170"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1970"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1997"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2023"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2049"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2186"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2355"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2470"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2508"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2539"/>
         <source>Export Successful</source>
         <translation>Export Successful</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1644"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1971"/>
         <source>Solution exported to {path}</source>
         <translation>Solution exported to {path}</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1649"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1676"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1746"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1756"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1822"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2107"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2145"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2176"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1976"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2003"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2029"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2055"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2125"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2135"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2201"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2481"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2514"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2545"/>
         <source>Export Failed</source>
         <translation>Export Failed</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1650"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1677"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2146"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2177"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1977"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2004"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2515"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2546"/>
         <source>Failed to export: {error}</source>
         <translation>Failed to export: {error}</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1659"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1986"/>
         <source>Export Results</source>
         <translation>Export Results</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1671"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1998"/>
         <source>Results exported to {path}</source>
         <translation>Results exported to {path}</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1747"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2013"/>
+        <source>Export Solution Workbook</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="2015"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2041"/>
+        <source>Excel Files (*.xlsx)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="2024"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2050"/>
+        <source>Excel exported to {path}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="2030"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2056"/>
+        <source>Failed to export Excel: {error}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="2039"/>
+        <source>Export Results Workbook</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/results_panel.py" line="2126"/>
         <source>Select a leaderboard solution first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1757"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2136"/>
         <source>Failed to prepare detailed report input: {error}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1769"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2148"/>
         <source>PDF Files (*.pdf)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1808"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2187"/>
         <source>Detailed PDF exported to {path}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1823"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2202"/>
         <source>Failed to export detailed PDF: {error}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1841"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2220"/>
         <source>ABD Calculation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1842"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2221"/>
         <source>Cannot prepare ABD input: {error}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1881"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2260"/>
         <source>ABD Calculation Failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1882"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2261"/>
         <source>Failed to compute ABD report: {error}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1921"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2295"/>
         <source>Save Run Export</source>
         <translation>Save Run Export</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1982"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2356"/>
         <source>Run exported to {path}</source>
         <translation>Run exported to {path}</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1989"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2363"/>
         <source>Save Session Export</source>
         <translation>Save Session Export</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="2097"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2471"/>
         <source>Session exported to {path}</source>
         <translation>Session exported to {path}</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="2107"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2481"/>
         <source>No grid data for this solution.</source>
         <translation>No grid data for this solution.</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="2113"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2159"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2487"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2528"/>
         <source>Export Image</source>
         <translation>Export Image</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="2115"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2161"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2489"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2530"/>
         <source>PNG Files (*.png)</source>
         <translation>PNG Files (*.png)</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="2140"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2171"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2509"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2540"/>
         <source>Image exported to {path}</source>
         <translation>Image exported to {path}</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="2209"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2578"/>
         <source>Error</source>
         <translation>Error</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="2210"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2579"/>
         <source>Failed to open folder: {error}</source>
         <translation>Failed to open folder: {error}</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="361"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="490"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="760"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1286"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2265"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="2285"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="367"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="496"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="769"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1611"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2634"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="2655"/>
         <source>No solution to display</source>
         <translation>No solution to display</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="867"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="877"/>
         <source>Soft penalties: none</source>
         <translation>Soft penalties: none</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="869"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="879"/>
         <source>Soft penalties (total {total}):</source>
         <translation>Soft penalties (total {total}):</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="875"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="885"/>
         <source>... and {count} more</source>
         <translation>... and {count} more</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="920"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="932"/>
         <source>Solution Report - Rank {rank}</source>
         <translation>Solution Report - Rank {rank}</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="981"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="993"/>
         <source>Solution Report</source>
         <translation>Solution Report</translation>
     </message>
@@ -2365,14 +2524,14 @@ Do you want to relax rules or relax counts?</source>
         <translation type="vanished">Signature: {signature}</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1025"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1037"/>
         <source>Soft Rule Penalties:</source>
         <translation>Soft Rule Penalties:</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1033"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1088"/>
-        <location filename="../sst/ui/panels/results_panel.py" line="1101"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1045"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1100"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1113"/>
         <source>  none</source>
         <translation>  none</translation>
     </message>
@@ -2381,12 +2540,12 @@ Do you want to relax rules or relax counts?</source>
         <translation type="vanished">Rule Report Details:</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="986"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="998"/>
         <source>Summary:</source>
         <translation>Summary:</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1109"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1121"/>
         <source>Grid ({rows}x{cols}):</source>
         <translation>Grid ({rows}x{cols}):</translation>
     </message>
@@ -2399,17 +2558,17 @@ Do you want to relax rules or relax counts?</source>
         <translation type="vanished">Raw Payload JSON:</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1064"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1076"/>
         <source>{rule}: {penalty} points, {count} violations</source>
         <translation>{rule}: {penalty} points, {count} violations</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1073"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1085"/>
         <source>{rule}: {penalty} points</source>
         <translation>{rule}: {penalty} points</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/results_panel.py" line="1081"/>
+        <location filename="../sst/ui/panels/results_panel.py" line="1093"/>
         <source>{rule}: {count} violations</source>
         <translation>{rule}: {count} violations</translation>
     </message>
@@ -2544,8 +2703,23 @@ Do you want to relax rules or relax counts?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="560"/>
+        <source>Caps how many consecutive plies may use the same angle.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="561"/>
+        <source>Adds penalty when the same angle appears in adjacent plies.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="562"/>
         <source>Steers the stacking sequence toward lower interlaminar shear stress.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="563"/>
+        <source>Prefers neighboring +45/-45 twin pairs to reduce coupling effects.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2561,6 +2735,11 @@ Do you want to relax rules or relax counts?</source>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="566"/>
         <source>Keeps selected angles closer to the surfaces to steer lateral bending behavior.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="567"/>
+        <source>Scores ply-drop patterns so the laminate avoids undesirable drop-front shapes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2629,6 +2808,11 @@ Do you want to relax rules or relax counts?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="581"/>
+        <source>This rule rewards nearby +45/-45 twins because that pairing usually reduces extension-bending coupling.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="582"/>
         <source>Use this to stop one orientation from dominating too much of the laminate.</source>
         <translation type="unfinished"></translation>
@@ -2686,61 +2870,6 @@ Do you want to relax rules or relax counts?</source>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="593"/>
         <source>Allow +45 / -45 pair</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="606"/>
-        <source>Maximum same-angle run length</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="607"/>
-        <source>Largest number of consecutive plies allowed to use the same orientation.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="608"/>
-        <source>Penalty method</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="610"/>
-        <source>Maximum tracked run length</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="616"/>
-        <source>Preferred surface orientations</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="617"/>
-        <source>Orientations selected here are preferred near the surfaces; the rule penalizes them when they move inward.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="560"/>
-        <source>Caps how many consecutive plies may use the same angle.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="561"/>
-        <source>Adds penalty when the same angle appears in adjacent plies.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="563"/>
-        <source>Prefers neighboring +45/-45 twin pairs to reduce coupling effects.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="567"/>
-        <source>Scores ply-drop patterns so the laminate avoids undesirable drop-front shapes.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="581"/>
-        <source>This rule rewards nearby +45/-45 twins because that pairing usually reduces extension-bending coupling.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2804,8 +2933,28 @@ Do you want to relax rules or relax counts?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="606"/>
+        <source>Maximum same-angle run length</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="607"/>
+        <source>Largest number of consecutive plies allowed to use the same orientation.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="608"/>
+        <source>Penalty method</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="609"/>
         <source>Selects which internal scoring method is used for the same-angle adjacency penalty.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="610"/>
+        <source>Maximum tracked run length</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2831,6 +2980,16 @@ Do you want to relax rules or relax counts?</source>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="615"/>
         <source>Skips the first N surface layers when applying the buckling placement penalty.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="616"/>
+        <source>Preferred surface orientations</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="617"/>
+        <source>Orientations selected here are preferred near the surfaces; the rule penalizes them when they move inward.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2999,135 +3158,6 @@ Do you want to relax rules or relax counts?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2044"/>
-        <source>{label} ({key}): This parameter changes how aggressively the rule is applied.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2062"/>
-        <source>Available choices: {options}</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2195"/>
-        <source>{desc} Click for a plain-language explanation, parameter meanings, and the active setting.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2201"/>
-        <source>This help explains the intent of the selected rule, how Hard and Soft modes behave, what each parameter changes, and which values are active right now.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2205"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2270"/>
-        <source>Purpose:</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2207"/>
-        <source>Hard / Soft behavior:</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2212"/>
-        <source>Practical notes:</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2224"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2300"/>
-        <source>Current selection:</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2227"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2321"/>
-        <source>Technical keys:</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2241"/>
-        <source>Turn the rule on or off, choose Hard or Soft behavior, then tune its parameters if needed.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2244"/>
-        <source>Hover shows a short summary. Click opens the full explanation together with the technical keys used by the configuration.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2251"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2345"/>
-        <source>At a glance</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2260"/>
-        <source>{desc} Click for strategy meanings, parameter effects, and the active setting.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2266"/>
-        <source>This help explains what each Drop-Off strategy tries to improve, how the weights affect scoring, and which strategy is selected right now.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2338"/>
-        <source>Hover shows a short summary. Click opens the full strategy explanation with the technical keys used by the configuration.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2871"/>
-        <source>FAST: Basic anti-packaging guard</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2872"/>
-        <source>Lightweight option that mainly discourages adjacent drops, with optional surface protection.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2875"/>
-        <source>SAWTOOTH: Anti-staircase distribution</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2876"/>
-        <source>Discourages staircase-shaped drop fronts across boundaries while also checking packaging and surface protection.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2879"/>
-        <source>SAWTOOTH_ANGLE: Per-angle anti-staircase (recommended)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2880"/>
-        <source>Builds on SAWTOOTH and also prefers jagged valleys inside each angle family (0/90/+45/-45).</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2883"/>
-        <source>PLY_DROP_ALTERNATION: Alternate same-angle drops</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2884"/>
-        <source>Prioritizes alternating drop positions for the same angle across neighboring boundaries.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2887"/>
-        <source>SAME_ANGLE_ORDER_BREAK: Break monotonic same-angle order</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2888"/>
-        <source>Breaks repeated row ordering for the same angle inside a configurable window, then applies same-angle alternation and surface protection.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="2018"/>
         <source>This rule has no user parameters.</source>
         <translation type="unfinished"></translation>
@@ -3135,6 +3165,16 @@ Do you want to relax rules or relax counts?</source>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="2036"/>
         <source>{label} ({key}): {detail}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2044"/>
+        <source>{label} ({key}): This parameter changes how aggressively the rule is applied.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2062"/>
+        <source>Available choices: {options}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3160,6 +3200,11 @@ Do you want to relax rules or relax counts?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2195"/>
+        <source>{desc} Click for a plain-language explanation, parameter meanings, and the active setting.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="2197"/>
         <source>Open the full rule explanation.</source>
         <translation type="unfinished"></translation>
@@ -3170,8 +3215,41 @@ Do you want to relax rules or relax counts?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2201"/>
+        <source>This help explains the intent of the selected rule, how Hard and Soft modes behave, what each parameter changes, and which values are active right now.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2205"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2270"/>
+        <source>Purpose:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2207"/>
+        <source>Hard / Soft behavior:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2212"/>
+        <source>Practical notes:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="2216"/>
         <source>Parameters:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2224"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2300"/>
+        <source>Current selection:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2227"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2321"/>
+        <source>Technical keys:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3190,6 +3268,27 @@ Do you want to relax rules or relax counts?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2241"/>
+        <source>Turn the rule on or off, choose Hard or Soft behavior, then tune its parameters if needed.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2244"/>
+        <source>Hover shows a short summary. Click opens the full explanation together with the technical keys used by the configuration.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2251"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2345"/>
+        <source>At a glance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2260"/>
+        <source>{desc} Click for strategy meanings, parameter effects, and the active setting.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="2262"/>
         <source>Open the Drop-Off strategy explanation.</source>
         <translation type="unfinished"></translation>
@@ -3197,6 +3296,11 @@ Do you want to relax rules or relax counts?</source>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="2264"/>
         <source>Drop-Off Strategy - Rule Details</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2266"/>
+        <source>This help explains what each Drop-Off strategy tries to improve, how the weights affect scoring, and which strategy is selected right now.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3257,6 +3361,61 @@ Do you want to relax rules or relax counts?</source>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="2335"/>
         <source>Choose the strategy that best matches the drop-front pattern you want to avoid, then tune the overall weight and sub-weights.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2338"/>
+        <source>Hover shows a short summary. Click opens the full strategy explanation with the technical keys used by the configuration.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2871"/>
+        <source>FAST: Basic anti-packaging guard</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2872"/>
+        <source>Lightweight option that mainly discourages adjacent drops, with optional surface protection.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2875"/>
+        <source>SAWTOOTH: Anti-staircase distribution</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2876"/>
+        <source>Discourages staircase-shaped drop fronts across boundaries while also checking packaging and surface protection.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2879"/>
+        <source>SAWTOOTH_ANGLE: Per-angle anti-staircase (recommended)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2880"/>
+        <source>Builds on SAWTOOTH and also prefers jagged valleys inside each angle family (0/90/+45/-45).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2883"/>
+        <source>PLY_DROP_ALTERNATION: Alternate same-angle drops</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2884"/>
+        <source>Prioritizes alternating drop positions for the same angle across neighboring boundaries.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2887"/>
+        <source>SAME_ANGLE_ORDER_BREAK: Break monotonic same-angle order</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2888"/>
+        <source>Breaks repeated row ordering for the same angle inside a configurable window, then applies same-angle alternation and surface protection.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

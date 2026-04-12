@@ -47,6 +47,53 @@ def _symmetry_line_y(row_count: int, header_h: float) -> float:
     return header_h + row_count / 2
 
 
+def _split_panel_label(label: str) -> tuple[str, str]:
+    text = str(label or "").strip()
+    if "\n" not in text:
+        return text, ""
+    top, bottom = text.split("\n", maxsplit=1)
+    return top.strip(), bottom.strip()
+
+
+def _fit_text_font_size(
+    fig,
+    ax,
+    *,
+    text: str,
+    max_width_px: float,
+    max_height_px: float,
+    initial_size: float,
+    min_size: float = 6.0,
+    weight: str = "normal",
+) -> float:
+    content = str(text or "").strip()
+    if not content:
+        return float(initial_size)
+
+    renderer = fig.canvas.get_renderer()
+    probe = ax.text(
+        0,
+        0,
+        content,
+        ha="center",
+        va="center",
+        fontsize=float(initial_size),
+        fontweight=weight,
+        alpha=0.0,
+    )
+    try:
+        size = float(initial_size)
+        while size > float(min_size):
+            probe.set_fontsize(size)
+            bounds = probe.get_window_extent(renderer=renderer)
+            if bounds.width <= float(max_width_px) and bounds.height <= float(max_height_px):
+                return size
+            size -= 0.5
+        return float(min_size)
+    finally:
+        probe.remove()
+
+
 def render_sst(
     *,
     panels: Iterable[str],
@@ -64,7 +111,8 @@ def render_sst(
 
     cell_w_px = 60
     cell_h_px = 32
-    header_h_px = 36
+    has_multiline_headers = any("\n" in str(label) for label in panel_labels)
+    header_h_px = 54 if has_multiline_headers else 36
     header_h = header_h_px / cell_h_px
 
     width_px = max(1, cols * cell_w_px)
@@ -79,6 +127,7 @@ def render_sst(
     ax.invert_yaxis()
     ax.axis("off")
     fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
+    fig.canvas.draw()
 
     edge_color = "#2E2E2E"
     grid_lw = 0.6
@@ -96,16 +145,69 @@ def render_sst(
             linewidth=grid_lw,
         )
         ax.add_patch(rect)
-        ax.text(
-            c + 0.5,
-            header_h / 2,
-            label,
-            ha="center",
-            va="center",
-            fontsize=header_font_size,
-            fontweight="bold",
-            color="#1A1A1A",
-        )
+        top_line, bottom_line = _split_panel_label(label)
+        if bottom_line:
+            top_font_size = _fit_text_font_size(
+                fig,
+                ax,
+                text=top_line,
+                max_width_px=cell_w_px * 0.9,
+                max_height_px=header_h_px * 0.42,
+                initial_size=max(header_font_size, 10),
+                min_size=7.0,
+                weight="bold",
+            )
+            bottom_font_size = _fit_text_font_size(
+                fig,
+                ax,
+                text=bottom_line,
+                max_width_px=cell_w_px * 0.9,
+                max_height_px=header_h_px * 0.26,
+                initial_size=max(top_font_size * 0.7, 8),
+                min_size=6.0,
+                weight="normal",
+            )
+            ax.text(
+                c + 0.5,
+                header_h * 0.38,
+                top_line,
+                ha="center",
+                va="center",
+                fontsize=top_font_size,
+                fontweight="bold",
+                color="#1A1A1A",
+            )
+            ax.text(
+                c + 0.5,
+                header_h * 0.77,
+                bottom_line,
+                ha="center",
+                va="center",
+                fontsize=bottom_font_size,
+                fontweight="normal",
+                color="#4A5568",
+            )
+        else:
+            single_font_size = _fit_text_font_size(
+                fig,
+                ax,
+                text=top_line,
+                max_width_px=cell_w_px * 0.9,
+                max_height_px=header_h_px * 0.6,
+                initial_size=header_font_size,
+                min_size=7.0,
+                weight="bold",
+            )
+            ax.text(
+                c + 0.5,
+                header_h / 2,
+                top_line,
+                ha="center",
+                va="center",
+                fontsize=single_font_size,
+                fontweight="bold",
+                color="#1A1A1A",
+            )
 
     # Cells
     for r in range(rows):
