@@ -1,6 +1,8 @@
 """Centralized theme tokens and stylesheet helpers for the desktop UI."""
 from __future__ import annotations
 
+import sys
+from pathlib import Path
 from dataclasses import dataclass, field, replace
 
 THEME_LIGHT = "light"
@@ -9,6 +11,22 @@ THEME_NIGHT = "night"
 THEME_OBSIDIAN = "obsidian"
 THEME_EMBER = "ember"
 DEFAULT_THEME = THEME_LIGHT
+
+
+def _default_ui_family() -> str:
+    if sys.platform == "darwin":
+        return '"Helvetica Neue", Arial'
+    if sys.platform.startswith("win"):
+        return '"Segoe UI", Arial'
+    return '"DejaVu Sans", "Helvetica Neue", Arial'
+
+
+def _default_mono_family() -> str:
+    if sys.platform == "darwin":
+        return 'Menlo, Monaco, "Courier New"'
+    if sys.platform.startswith("win"):
+        return 'Consolas, "Courier New"'
+    return '"DejaVu Sans Mono", "Liberation Mono", Consolas'
 
 
 @dataclass(frozen=True)
@@ -43,8 +61,8 @@ class SpacingTokens:
 
 @dataclass(frozen=True)
 class TypographyTokens:
-    ui_family: str = '"Helvetica Neue", "Segoe UI", Arial, Sans-Serif'
-    mono_family: str = '"JetBrains Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace'
+    ui_family: str = field(default_factory=_default_ui_family)
+    mono_family: str = field(default_factory=_default_mono_family)
     body_px: int = 12
     small_px: int = 11
     title_px: int = 13
@@ -72,6 +90,11 @@ def normalize_theme_id(theme_id: str | None) -> str:
     if candidate in available_theme_ids():
         return candidate
     return DEFAULT_THEME
+
+
+def is_dark_theme(theme_id: str | None) -> bool:
+    normalized = normalize_theme_id(theme_id)
+    return normalized in {THEME_NIGHT, THEME_OBSIDIAN, THEME_EMBER}
 
 
 def tokens_for_theme(theme_id: str | None) -> ThemeTokens:
@@ -175,12 +198,137 @@ def tokens_for_theme(theme_id: str | None) -> ThemeTokens:
     return base
 
 
+def _asset_uri(filename: str) -> str:
+    return (Path(__file__).resolve().parent / "assets" / filename).as_posix()
+
+
+def _arrow_asset_uris(theme_id: str | None) -> dict[str, str]:
+    variant = "light" if is_dark_theme(theme_id) else "dark"
+    return {
+        "spin_up": _asset_uri(f"spin_up_{variant}.svg"),
+        "spin_down": _asset_uri(f"spin_down_{variant}.svg"),
+        "combo_down": _asset_uri(f"spin_down_{variant}.svg"),
+    }
+
+
+def _font_candidates(fonts: str) -> list[str]:
+    candidates: list[str] = []
+    for part in str(fonts or "").split(","):
+        candidate = part.strip().strip('"').strip("'")
+        if candidate:
+            candidates.append(candidate)
+    return candidates
+
+
+def _build_ui_font(tokens: ThemeTokens):
+    from PySide6.QtGui import QFont, QFontDatabase
+
+    families = {str(name).casefold(): str(name) for name in QFontDatabase.families()}
+    for candidate in _font_candidates(tokens.typography.ui_family):
+        resolved = families.get(candidate.casefold())
+        if resolved:
+            font = QFont(resolved)
+            font.setPointSize(tokens.typography.body_px)
+            return font
+    font = QFont()
+    font.setPointSize(tokens.typography.body_px)
+    return font
+
+
+def build_palette(theme_id: str | None = None, tokens: ThemeTokens | None = None):
+    """Build a Qt palette so native controls match the selected theme."""
+    from PySide6.QtGui import QColor, QPalette
+
+    t = tokens or tokens_for_theme(theme_id)
+    c = t.colors
+
+    def _qcolor(value: str) -> QColor:
+        return QColor(str(value))
+
+    window = _qcolor(c.background)
+    surface = _qcolor(c.surface)
+    surface_alt = _qcolor(c.surface_alt)
+    border = _qcolor(c.border)
+    border_strong = _qcolor(c.border_strong)
+    text_primary = _qcolor(c.text_primary)
+    text_muted = _qcolor(c.text_muted)
+    accent = _qcolor(c.accent)
+    info = _qcolor(c.info)
+    disabled = _qcolor(c.disabled)
+    white = QColor("#ffffff")
+
+    palette = QPalette()
+    for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive):
+        palette.setColor(group, QPalette.ColorRole.Window, window)
+        palette.setColor(group, QPalette.ColorRole.WindowText, text_primary)
+        palette.setColor(group, QPalette.ColorRole.Base, surface)
+        palette.setColor(group, QPalette.ColorRole.AlternateBase, surface_alt)
+        palette.setColor(group, QPalette.ColorRole.ToolTipBase, surface)
+        palette.setColor(group, QPalette.ColorRole.ToolTipText, text_primary)
+        palette.setColor(group, QPalette.ColorRole.Text, text_primary)
+        palette.setColor(group, QPalette.ColorRole.Button, surface)
+        palette.setColor(group, QPalette.ColorRole.ButtonText, text_primary)
+        palette.setColor(group, QPalette.ColorRole.BrightText, white)
+        palette.setColor(group, QPalette.ColorRole.Highlight, accent)
+        palette.setColor(group, QPalette.ColorRole.HighlightedText, white)
+        palette.setColor(group, QPalette.ColorRole.Light, surface_alt)
+        palette.setColor(group, QPalette.ColorRole.Midlight, border)
+        palette.setColor(group, QPalette.ColorRole.Mid, border)
+        palette.setColor(group, QPalette.ColorRole.Dark, border_strong)
+        palette.setColor(group, QPalette.ColorRole.Shadow, border_strong)
+        palette.setColor(group, QPalette.ColorRole.Link, info)
+        palette.setColor(group, QPalette.ColorRole.LinkVisited, accent)
+        palette.setColor(group, QPalette.ColorRole.PlaceholderText, text_muted)
+
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Window, window)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText, disabled)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Base, surface_alt)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.AlternateBase, surface_alt)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ToolTipBase, surface_alt)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ToolTipText, disabled)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, disabled)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Button, surface_alt)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, disabled)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.BrightText, white)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Highlight, border)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.HighlightedText, white)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Light, surface_alt)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Midlight, border)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Mid, border)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Dark, border_strong)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Shadow, border_strong)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Link, info)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.LinkVisited, accent)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.PlaceholderText, disabled)
+    return palette
+
+
+def apply_theme_to_app(app, theme_id: str | None) -> str:
+    """Apply Fusion style, palette, and stylesheet for the selected theme."""
+    normalized = normalize_theme_id(theme_id)
+    if app is None:
+        return normalized
+    tokens = tokens_for_theme(normalized)
+    try:
+        style_name = str(app.style().objectName() or "").strip().lower()
+    except Exception:
+        style_name = ""
+    if style_name != "fusion":
+        app.setStyle("Fusion")
+    app.setFont(_build_ui_font(tokens))
+    app.setPalette(build_palette(normalized, tokens))
+    app.setStyleSheet(build_stylesheet(normalized, tokens))
+    return normalized
+
+
 def build_stylesheet(theme_id: str | None = None, tokens: ThemeTokens | None = None) -> str:
     """Build application-wide QSS from semantic tokens."""
-    t = tokens or tokens_for_theme(theme_id)
+    normalized = normalize_theme_id(theme_id)
+    t = tokens or tokens_for_theme(normalized)
     c = t.colors
     s = t.spacing
     f = t.typography
+    icons = _arrow_asset_uris(normalized)
     return f"""
 QMainWindow {{
     color: {c.text_primary};
@@ -462,10 +610,13 @@ QAbstractSpinBox:disabled, QComboBox:disabled, QLineEdit:disabled, QTextEdit:dis
 
 QTableWidget, QListWidget {{
     color: {c.text_primary};
-    background-color: {c.surface_alt};
+    background-color: {c.surface};
+    alternate-background-color: {c.surface_alt};
     border: 1px solid {c.border_strong};
     border-radius: 6px;
     padding: 2px 4px;
+    selection-background-color: {c.accent};
+    selection-color: #ffffff;
 }}
 
 QComboBox::drop-down {{
@@ -478,6 +629,12 @@ QComboBox::drop-down:hover {{
     border-left-color: {c.text_muted};
 }}
 
+QComboBox::down-arrow {{
+    image: url("{icons["combo_down"]}");
+    width: 10px;
+    height: 10px;
+}}
+
 QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
     background-color: transparent;
     border-left: 1px solid {c.border_strong};
@@ -486,6 +643,18 @@ QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
 
 QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {{
     border-left-color: {c.text_muted};
+}}
+
+QAbstractSpinBox::up-arrow {{
+    image: url("{icons["spin_up"]}");
+    width: 10px;
+    height: 10px;
+}}
+
+QAbstractSpinBox::down-arrow {{
+    image: url("{icons["spin_down"]}");
+    width: 10px;
+    height: 10px;
 }}
 
 QComboBox QAbstractItemView {{
@@ -578,6 +747,10 @@ QHeaderView::section {{
 
 QTableWidget {{
     gridline-color: {c.border};
+}}
+
+QTableWidget::item {{
+    color: {c.text_primary};
 }}
 
 QTableWidget::item:selected, QListWidget::item:selected {{

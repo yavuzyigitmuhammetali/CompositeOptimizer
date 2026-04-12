@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QPoint, QRect, QSize, Signal, QTimer, Qt
+from PySide6.QtCore import QCoreApplication, QPoint, QRect, QSize, Signal, QTimer, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -538,6 +538,337 @@ DROP_OFF_CARD_DEFINITION: Dict[str, Any] = {
     "params": [],
 }
 
+_RULE_TRANSLATION_SOURCES = (
+    QCoreApplication.translate("RuleLocalization", "Mid-Plane Symmetry"),
+    QCoreApplication.translate("RuleLocalization", "Adjacent Angle Change"),
+    QCoreApplication.translate("RuleLocalization", "Outer Ply Orientation"),
+    QCoreApplication.translate("RuleLocalization", "Surface Drop Protection"),
+    QCoreApplication.translate("RuleLocalization", "Mid-Plane Drop Protection"),
+    QCoreApplication.translate("RuleLocalization", "Same-Angle Run Limit"),
+    QCoreApplication.translate("RuleLocalization", "Same-Angle Adjacency"),
+    QCoreApplication.translate("RuleLocalization", "Interlaminar Shear"),
+    QCoreApplication.translate("RuleLocalization", "+45/-45 Pairing"),
+    QCoreApplication.translate("RuleLocalization", "Angle Distribution"),
+    QCoreApplication.translate("RuleLocalization", "Buckling Placement"),
+    QCoreApplication.translate("RuleLocalization", "Surface Angle Preference"),
+    QCoreApplication.translate("RuleLocalization", "Drop-Off Strategy"),
+    QCoreApplication.translate("RuleLocalization", "Keeps the laminate mirrored about the mid-plane so the plies above and below the center stay symmetric."),
+    QCoreApplication.translate("RuleLocalization", "Limits how much the angle may change between neighboring plies."),
+    QCoreApplication.translate("RuleLocalization", "Controls the orientation order of the first two outer plies on each laminate face."),
+    QCoreApplication.translate("RuleLocalization", "Protects the surface zone from ply drops in the first N rows."),
+    QCoreApplication.translate("RuleLocalization", "Protects the rows closest to the mid-plane from ply drops."),
+    QCoreApplication.translate("RuleLocalization", "Caps how many consecutive plies may use the same angle."),
+    QCoreApplication.translate("RuleLocalization", "Adds penalty when the same angle appears in adjacent plies."),
+    QCoreApplication.translate("RuleLocalization", "Pushes the stack toward lower interlaminar shear stress."),
+    QCoreApplication.translate("RuleLocalization", "Prefers neighboring +45/-45 twin pairs to reduce coupling effects."),
+    QCoreApplication.translate("RuleLocalization", "Encourages a more even distribution of angles through the laminate."),
+    QCoreApplication.translate("RuleLocalization", "Places plies with buckling sensitivity in positions that improve surface support."),
+    QCoreApplication.translate("RuleLocalization", "Prefers selected angles near the surfaces to steer lateral bending behavior."),
+    QCoreApplication.translate("RuleLocalization", "Scores ply-drop patterns so the laminate avoids undesirable drop-front shapes."),
+    QCoreApplication.translate("RuleLocalization", "Use HARD when the laminate must remain exactly mirrored around the center line."),
+    QCoreApplication.translate("RuleLocalization", "Use SOFT only when small symmetry violations may be tolerated in exchange for a better overall solution."),
+    QCoreApplication.translate("RuleLocalization", "Lower maximum angle values make the laminate more conservative and block sharper orientation jumps."),
+    QCoreApplication.translate("RuleLocalization", "Allowing +45/-45 adjacency keeps the common twin pair available even though it creates a 90 degree jump."),
+    QCoreApplication.translate("RuleLocalization", "This rule looks only at the outermost two plies on each face, not the full laminate."),
+    QCoreApplication.translate("RuleLocalization", "Keep at least one allowed order enabled so the rule always has a feasible surface pattern."),
+    QCoreApplication.translate("RuleLocalization", "Use this when the outer surface should stay visually and structurally clean."),
+    QCoreApplication.translate("RuleLocalization", "Increase the protected row count when drops must stay deeper inside the laminate."),
+    QCoreApplication.translate("RuleLocalization", "Use this when the core region must stay uninterrupted near the symmetry line."),
+    QCoreApplication.translate("RuleLocalization", "Linear profile penalizes drops closer to the mid-plane more strongly than drops farther away."),
+    QCoreApplication.translate("RuleLocalization", "A smaller limit forces more angle mixing; a larger limit allows longer same-angle blocks."),
+    QCoreApplication.translate("RuleLocalization", "This is a SOFT preference, useful when repeated neighboring angles should be discouraged rather than forbidden."),
+    QCoreApplication.translate("RuleLocalization", "Useful when through-thickness shear behavior matters and you want the solver to prefer gentler stress transitions."),
+    QCoreApplication.translate("RuleLocalization", "This rule rewards nearby +45/-45 twins because that pairing usually reduces extension-bending coupling."),
+    QCoreApplication.translate("RuleLocalization", "Use this to avoid one angle dominating too much of the stack."),
+    QCoreApplication.translate("RuleLocalization", "Higher distance power makes the solver care more strongly about how far a ply moves from the surface."),
+    QCoreApplication.translate("RuleLocalization", "Select the angles that should stay close to the surface; the rule penalizes those angles when they drift inward."),
+    QCoreApplication.translate("RuleLocalization", "Choose a strategy based on which drop-front patterns you want to discourage most strongly."),
+    QCoreApplication.translate("RuleLocalization", "Weight controls overall importance; sub-weights control how each strategy scores its specific pattern."),
+    QCoreApplication.translate("RuleLocalization", "Only when both rows are active"),
+    QCoreApplication.translate("RuleLocalization", "Gate"),
+    QCoreApplication.translate("RuleLocalization", "If enabled, the symmetry angle penalty is applied only when the mirrored rows are active in at least one panel."),
+    QCoreApplication.translate("RuleLocalization", "Maximum angle change (deg)"),
+    QCoreApplication.translate("RuleLocalization", "Maximum allowed angle jump between neighboring plies. Example: 45 blocks 0 to 90 jumps and is stricter than 90."),
+    QCoreApplication.translate("RuleLocalization", "Allow +45/-45 neighbors"),
+    QCoreApplication.translate("RuleLocalization", "Allow +45 / -45"),
+    QCoreApplication.translate("RuleLocalization", "Allows adjacent +45 and -45 plies even when the maximum angle change is 45 degrees."),
+    QCoreApplication.translate("RuleLocalization", "Allow +45 then -45"),
+    QCoreApplication.translate("RuleLocalization", "Allows the first outer ply to be +45 and the second outer ply to be -45."),
+    QCoreApplication.translate("RuleLocalization", "Allow -45 then +45"),
+    QCoreApplication.translate("RuleLocalization", "Allows the first outer ply to be -45 and the second outer ply to be +45."),
+    QCoreApplication.translate("RuleLocalization", "Protected surface rows"),
+    QCoreApplication.translate("RuleLocalization", "Number of rows counted inward from each surface where ply drops should be avoided."),
+    QCoreApplication.translate("RuleLocalization", "Penalty profile"),
+    QCoreApplication.translate("RuleLocalization", "Linear penalizes rows near the surface more strongly. Flat gives the same penalty to every protected row."),
+    QCoreApplication.translate("RuleLocalization", "Protected mid-plane rows"),
+    QCoreApplication.translate("RuleLocalization", "Number of rows nearest the mid-plane where ply drops should be avoided."),
+    QCoreApplication.translate("RuleLocalization", "Linear penalizes rows closest to the mid-plane more strongly. Flat keeps the penalty uniform."),
+    QCoreApplication.translate("RuleLocalization", "Maximum same-angle run"),
+    QCoreApplication.translate("RuleLocalization", "Largest number of consecutive plies allowed to use the same angle."),
+    QCoreApplication.translate("RuleLocalization", "Scoring implementation"),
+    QCoreApplication.translate("RuleLocalization", "Selects which internal scoring method is used for the same-angle adjacency penalty."),
+    QCoreApplication.translate("RuleLocalization", "Maximum tracked run"),
+    QCoreApplication.translate("RuleLocalization", "Higher values track longer same-angle runs but can increase objective size and solve cost."),
+    QCoreApplication.translate("RuleLocalization", "Distance power"),
+    QCoreApplication.translate("RuleLocalization", "Controls how quickly the penalty grows as a targeted ply moves away from the surface."),
+    QCoreApplication.translate("RuleLocalization", "Ignore first surface layers"),
+    QCoreApplication.translate("RuleLocalization", "Skips the first N surface layers when applying the buckling placement penalty."),
+    QCoreApplication.translate("RuleLocalization", "Preferred surface angles"),
+    QCoreApplication.translate("RuleLocalization", "Angles selected here are preferred near the surfaces; the rule penalizes them when they move inward."),
+    QCoreApplication.translate("RuleLocalization", "Linear"),
+    QCoreApplication.translate("RuleLocalization", "Flat"),
+    QCoreApplication.translate("RuleLocalization", "Legacy"),
+    QCoreApplication.translate("RuleLocalization", "Banded Lexi"),
+)
+
+
+def _rule_tr(source: str) -> str:
+    return QCoreApplication.translate("RuleLocalization", source)
+
+
+def _localized_rule_name(rule_name: str) -> str:
+    labels = {
+        "Symmetry": _rule_tr("Mid-Plane Symmetry"),
+        "GeneralDisorientation": _rule_tr("Adjacent Angle Change"),
+        "ExternalPlies": _rule_tr("Outer Ply Orientation"),
+        "NoSurfaceDrop": _rule_tr("Surface Drop Protection"),
+        "NoNearMidplaneDrop": _rule_tr("Mid-Plane Drop Protection"),
+        "MaxGrouping": _rule_tr("Same-Angle Run Limit"),
+        "SameAngleAdjacency": _rule_tr("Same-Angle Adjacency"),
+        "InterlaminarShear": _rule_tr("Interlaminar Shear"),
+        "Coupling": _rule_tr("+45/-45 Pairing"),
+        "RegularDistribution": _rule_tr("Angle Distribution"),
+        "BucklingPlacement": _rule_tr("Buckling Placement"),
+        "LateralBending": _rule_tr("Surface Angle Preference"),
+        "Drop-Off Strategy": _rule_tr("Drop-Off Strategy"),
+    }
+    return labels.get(str(rule_name), str(rule_name))
+
+
+def _localized_rule_description(rule_name: str) -> str:
+    descriptions = {
+        "Symmetry": _rule_tr(
+            "Keeps the laminate mirrored about the mid-plane so the plies above and below the center stay symmetric."
+        ),
+        "GeneralDisorientation": _rule_tr(
+            "Limits how much the angle may change between neighboring plies."
+        ),
+        "ExternalPlies": _rule_tr(
+            "Controls the orientation order of the first two outer plies on each laminate face."
+        ),
+        "NoSurfaceDrop": _rule_tr(
+            "Protects the surface zone from ply drops in the first N rows."
+        ),
+        "NoNearMidplaneDrop": _rule_tr(
+            "Protects the rows closest to the mid-plane from ply drops."
+        ),
+        "MaxGrouping": _rule_tr(
+            "Caps how many consecutive plies may use the same angle."
+        ),
+        "SameAngleAdjacency": _rule_tr(
+            "Adds penalty when the same angle appears in adjacent plies."
+        ),
+        "InterlaminarShear": _rule_tr(
+            "Pushes the stack toward lower interlaminar shear stress."
+        ),
+        "Coupling": _rule_tr(
+            "Prefers neighboring +45/-45 twin pairs to reduce coupling effects."
+        ),
+        "RegularDistribution": _rule_tr(
+            "Encourages a more even distribution of angles through the laminate."
+        ),
+        "BucklingPlacement": _rule_tr(
+            "Places plies with buckling sensitivity in positions that improve surface support."
+        ),
+        "LateralBending": _rule_tr(
+            "Prefers selected angles near the surfaces to steer lateral bending behavior."
+        ),
+        "Drop-Off Strategy": _rule_tr(
+            "Scores ply-drop patterns so the laminate avoids undesirable drop-front shapes."
+        ),
+    }
+    return descriptions.get(str(rule_name), "")
+
+
+def _localized_rule_help_lines(rule_name: str) -> tuple[str, ...]:
+    lines = {
+        "Symmetry": (
+            _rule_tr("Use HARD when the laminate must remain exactly mirrored around the center line."),
+            _rule_tr("Use SOFT only when small symmetry violations may be tolerated in exchange for a better overall solution."),
+        ),
+        "GeneralDisorientation": (
+            _rule_tr("Lower maximum angle values make the laminate more conservative and block sharper orientation jumps."),
+            _rule_tr("Allowing +45/-45 adjacency keeps the common twin pair available even though it creates a 90 degree jump."),
+        ),
+        "ExternalPlies": (
+            _rule_tr("This rule looks only at the outermost two plies on each face, not the full laminate."),
+            _rule_tr("Keep at least one allowed order enabled so the rule always has a feasible surface pattern."),
+        ),
+        "NoSurfaceDrop": (
+            _rule_tr("Use this when the outer surface should stay visually and structurally clean."),
+            _rule_tr("Increase the protected row count when drops must stay deeper inside the laminate."),
+        ),
+        "NoNearMidplaneDrop": (
+            _rule_tr("Use this when the core region must stay uninterrupted near the symmetry line."),
+            _rule_tr("Linear profile penalizes drops closer to the mid-plane more strongly than drops farther away."),
+        ),
+        "MaxGrouping": (
+            _rule_tr("A smaller limit forces more angle mixing; a larger limit allows longer same-angle blocks."),
+        ),
+        "SameAngleAdjacency": (
+            _rule_tr("This is a SOFT preference, useful when repeated neighboring angles should be discouraged rather than forbidden."),
+        ),
+        "InterlaminarShear": (
+            _rule_tr("Useful when through-thickness shear behavior matters and you want the solver to prefer gentler stress transitions."),
+        ),
+        "Coupling": (
+            _rule_tr("This rule rewards nearby +45/-45 twins because that pairing usually reduces extension-bending coupling."),
+        ),
+        "RegularDistribution": (
+            _rule_tr("Use this to avoid one angle dominating too much of the stack."),
+        ),
+        "BucklingPlacement": (
+            _rule_tr("Higher distance power makes the solver care more strongly about how far a ply moves from the surface."),
+        ),
+        "LateralBending": (
+            _rule_tr("Select the angles that should stay close to the surface; the rule penalizes those angles when they drift inward."),
+        ),
+        "Drop-Off Strategy": (
+            _rule_tr("Choose a strategy based on which drop-front patterns you want to discourage most strongly."),
+            _rule_tr("Weight controls overall importance; sub-weights control how each strategy scores its specific pattern."),
+        ),
+    }
+    return lines.get(str(rule_name), ())
+
+
+def _localized_param_metadata(
+    rule_name: str,
+    param_name: str,
+    *,
+    fallback_label: str = "",
+    fallback_checkbox_label: str = "",
+    fallback_tooltip: str = "",
+) -> Dict[str, str]:
+    metadata: Dict[tuple[str, str], Dict[str, str]] = {
+        ("Symmetry", "gate_angle_on_joint_activity"): {
+            "label": _rule_tr("Only when both rows are active"),
+            "checkbox_label": _rule_tr("Gate"),
+            "tooltip": _rule_tr(
+                "If enabled, the symmetry angle penalty is applied only when the mirrored rows are active in at least one panel."
+            ),
+        },
+        ("GeneralDisorientation", "max_delta_deg"): {
+            "label": _rule_tr("Maximum angle change (deg)"),
+            "tooltip": _rule_tr(
+                "Maximum allowed angle jump between neighboring plies. Example: 45 blocks 0 to 90 jumps and is stricter than 90."
+            ),
+        },
+        ("GeneralDisorientation", "allow_pm45_adjacency"): {
+            "label": _rule_tr("Allow +45/-45 neighbors"),
+            "checkbox_label": _rule_tr("Allow +45 / -45"),
+            "tooltip": _rule_tr(
+                "Allows adjacent +45 and -45 plies even when the maximum angle change is 45 degrees."
+            ),
+        },
+        ("ExternalPlies", "order_plus_minus"): {
+            "label": _rule_tr("Allow +45 then -45"),
+            "checkbox_label": _rule_tr("+45 / -45"),
+            "tooltip": _rule_tr(
+                "Allows the first outer ply to be +45 and the second outer ply to be -45."
+            ),
+        },
+        ("ExternalPlies", "order_minus_plus"): {
+            "label": _rule_tr("Allow -45 then +45"),
+            "checkbox_label": _rule_tr("-45 / +45"),
+            "tooltip": _rule_tr(
+                "Allows the first outer ply to be -45 and the second outer ply to be +45."
+            ),
+        },
+        ("NoSurfaceDrop", "n_surface"): {
+            "label": _rule_tr("Protected surface rows"),
+            "tooltip": _rule_tr(
+                "Number of rows counted inward from each surface where ply drops should be avoided."
+            ),
+        },
+        ("NoSurfaceDrop", "profile"): {
+            "label": _rule_tr("Penalty profile"),
+            "tooltip": _rule_tr(
+                "Linear penalizes rows near the surface more strongly. Flat gives the same penalty to every protected row."
+            ),
+        },
+        ("NoNearMidplaneDrop", "n_core"): {
+            "label": _rule_tr("Protected mid-plane rows"),
+            "tooltip": _rule_tr(
+                "Number of rows nearest the mid-plane where ply drops should be avoided."
+            ),
+        },
+        ("NoNearMidplaneDrop", "profile"): {
+            "label": _rule_tr("Penalty profile"),
+            "tooltip": _rule_tr(
+                "Linear penalizes rows closest to the mid-plane more strongly. Flat keeps the penalty uniform."
+            ),
+        },
+        ("MaxGrouping", "max_group"): {
+            "label": _rule_tr("Maximum same-angle run"),
+            "tooltip": _rule_tr(
+                "Largest number of consecutive plies allowed to use the same angle."
+            ),
+        },
+        ("SameAngleAdjacency", "impl"): {
+            "label": _rule_tr("Scoring implementation"),
+            "tooltip": _rule_tr(
+                "Selects which internal scoring method is used for the same-angle adjacency penalty."
+            ),
+        },
+        ("SameAngleAdjacency", "max_len_track"): {
+            "label": _rule_tr("Maximum tracked run"),
+            "tooltip": _rule_tr(
+                "Higher values track longer same-angle runs but can increase objective size and solve cost."
+            ),
+        },
+        ("BucklingPlacement", "distance_power"): {
+            "label": _rule_tr("Distance power"),
+            "tooltip": _rule_tr(
+                "Controls how quickly the penalty grows as a targeted ply moves away from the surface."
+            ),
+        },
+        ("BucklingPlacement", "ignore_first_n_surface"): {
+            "label": _rule_tr("Ignore first surface layers"),
+            "tooltip": _rule_tr(
+                "Skips the first N surface layers when applying the buckling placement penalty."
+            ),
+        },
+        ("LateralBending", "surface_angles"): {
+            "label": _rule_tr("Preferred surface angles"),
+            "tooltip": _rule_tr(
+                "Angles selected here are preferred near the surfaces; the rule penalizes them when they move inward."
+            ),
+        },
+    }
+    entry = metadata.get((str(rule_name), str(param_name)), {})
+    return {
+        "label": str(entry.get("label") or fallback_label),
+        "checkbox_label": str(entry.get("checkbox_label") or fallback_checkbox_label),
+        "tooltip": str(entry.get("tooltip") or fallback_tooltip),
+    }
+
+
+def _localized_param_option_label(
+    rule_name: str,
+    param_name: str,
+    value: str,
+    fallback_label: str,
+) -> str:
+    labels = {
+        ("NoSurfaceDrop", "profile", "linear"): _rule_tr("Linear"),
+        ("NoSurfaceDrop", "profile", "flat"): _rule_tr("Flat"),
+        ("NoNearMidplaneDrop", "profile", "linear"): _rule_tr("Linear"),
+        ("NoNearMidplaneDrop", "profile", "flat"): _rule_tr("Flat"),
+        ("SameAngleAdjacency", "impl", "legacy"): _rule_tr("Legacy"),
+        ("SameAngleAdjacency", "impl", "banded_lexi"): _rule_tr("Banded Lexi"),
+    }
+    return labels.get((str(rule_name), str(param_name), str(value)), str(fallback_label))
+
 
 class RuleWidget(QFrame):
     """Widget for configuring a single rule."""
@@ -570,9 +901,10 @@ class RuleWidget(QFrame):
         header_layout = QHBoxLayout()
         header_layout.setSpacing(8)
 
-        self._enabled_checkbox = QCheckBox(self._rule_def["name"])
+        rule_name = str(self._rule_def.get("name", ""))
+        self._enabled_checkbox = QCheckBox(_localized_rule_name(rule_name))
         self._enabled_checkbox.setChecked(self._rule_def["default_enabled"])
-        self._enabled_checkbox.setToolTip(self._rule_def["description"])
+        self._enabled_checkbox.setToolTip(_localized_rule_description(rule_name))
         self._enabled_checkbox.stateChanged.connect(self._on_enabled_changed)
         header_layout.addWidget(self._enabled_checkbox)
 
@@ -667,7 +999,14 @@ class RuleWidget(QFrame):
                             "widget": widget,
                         }
                     else:
-                        label = QLabel(param["label"] + ":")
+                        meta = _localized_param_metadata(
+                            rule_name,
+                            str(param.get("name", "")),
+                            fallback_label=str(param.get("label", "")),
+                            fallback_checkbox_label=str(param.get("checkbox_label", "")),
+                            fallback_tooltip=str(param.get("tooltip", "")),
+                        )
+                        label = QLabel(meta["label"] + ":")
                         label.setProperty("variant", "muted")
                         params_layout.addRow(label, widget)
                         self._param_rows[param["name"]] = {
@@ -702,6 +1041,15 @@ class RuleWidget(QFrame):
 
     def _create_param_widget(self, param: Dict[str, Any]) -> Optional[QWidget]:
         """Create widget for a parameter."""
+        rule_name = str(self._rule_def.get("name", ""))
+        param_name = str(param.get("name", ""))
+        meta = _localized_param_metadata(
+            rule_name,
+            param_name,
+            fallback_label=str(param.get("label", "")),
+            fallback_checkbox_label=str(param.get("checkbox_label", "")),
+            fallback_tooltip=str(param.get("tooltip", "")),
+        )
         param_type = param["type"]
 
         if param_type == "int":
@@ -709,19 +1057,19 @@ class RuleWidget(QFrame):
             widget.setRange(param.get("min", 0), param.get("max", 100))
             widget.setValue(param.get("default", 0))
             widget.setFixedWidth(60)
-            tooltip = param.get("tooltip")
+            tooltip = meta["tooltip"]
             if tooltip:
                 widget.setToolTip(tooltip)
             widget.valueChanged.connect(lambda: self.changed.emit())
             return widget
         elif param_type == "bool":
             widget = QCheckBox()
-            checkbox_label = param.get("checkbox_label")
+            checkbox_label = meta["checkbox_label"]
             if checkbox_label:
                 widget.setText(checkbox_label)
                 widget.setProperty("variant", "muted")
             widget.setChecked(param.get("default", False))
-            tooltip = param.get("tooltip")
+            tooltip = meta["tooltip"]
             if tooltip:
                 widget.setToolTip(tooltip)
             widget.stateChanged.connect(lambda: self.changed.emit())
@@ -731,7 +1079,7 @@ class RuleWidget(QFrame):
             widget.setRange(int(param.get("min", 0)), int(param.get("max", 100)))
             widget.setValue(int(param.get("default", 0)))
             widget.setFixedWidth(60)
-            tooltip = param.get("tooltip")
+            tooltip = meta["tooltip"]
             if tooltip:
                 widget.setToolTip(tooltip)
             widget.valueChanged.connect(lambda: self.changed.emit())
@@ -740,14 +1088,19 @@ class RuleWidget(QFrame):
             widget = QComboBox()
             options = param.get("options", [])
             for option in options:
-                widget.addItem(option.get("label", str(option.get("value"))), option.get("value"))
+                value = str(option.get("value", ""))
+                fallback_label = str(option.get("label", value))
+                widget.addItem(
+                    _localized_param_option_label(rule_name, param_name, value, fallback_label),
+                    option.get("value"),
+                )
             default_value = param.get("default")
             if default_value is not None:
                 for idx in range(widget.count()):
                     if widget.itemData(idx) == default_value:
                         widget.setCurrentIndex(idx)
                         break
-            tooltip = param.get("tooltip")
+            tooltip = meta["tooltip"]
             if tooltip:
                 widget.setToolTip(tooltip)
             widget.currentIndexChanged.connect(lambda: self.changed.emit())
@@ -757,7 +1110,7 @@ class RuleWidget(QFrame):
                 options=param.get("options", []),
                 default=param.get("default"),
                 require_one=param.get("require_one", False),
-                tooltip=param.get("tooltip"),
+                tooltip=meta["tooltip"],
             )
             widget.changed.connect(lambda: self.changed.emit())
             return widget
@@ -963,7 +1316,9 @@ class RuleWidget(QFrame):
             layout.setSpacing(2 if self._compact_mode else 4)
 
     def retranslate_ui(self) -> None:
-        self._enabled_checkbox.setToolTip(self.tr(self._rule_def["description"]))
+        rule_name = str(self._rule_def.get("name", ""))
+        self._enabled_checkbox.setText(_localized_rule_name(rule_name))
+        self._enabled_checkbox.setToolTip(_localized_rule_description(rule_name))
         if self._mode_combo is not None:
             self._mode_combo.setItemText(0, self.tr("Hard"))
             self._mode_combo.setItemText(1, self.tr("Soft"))
@@ -975,15 +1330,34 @@ class RuleWidget(QFrame):
             self._weight_label.setText(self.tr("Weight:"))
 
         for param in self._rule_def["params"]:
+            param_name = str(param.get("name", ""))
+            meta = _localized_param_metadata(
+                rule_name,
+                param_name,
+                fallback_label=str(param.get("label", "")),
+                fallback_checkbox_label=str(param.get("checkbox_label", "")),
+                fallback_tooltip=str(param.get("tooltip", "")),
+            )
             row = self._param_rows.get(param["name"], {})
             label_widget = row.get("label")
             if isinstance(label_widget, QLabel):
-                label_widget.setText(self.tr(param["label"] + ":"))
+                label_widget.setText(meta["label"] + ":")
             widget = row.get("widget")
             if isinstance(widget, QCheckBox):
-                checkbox_label = param.get("checkbox_label")
+                checkbox_label = meta["checkbox_label"]
                 if checkbox_label:
-                    widget.setText(self.tr(str(checkbox_label)))
+                    widget.setText(checkbox_label)
+            if isinstance(widget, (QCheckBox, QSpinBox, QComboBox, AngleSetWidget)):
+                widget.setToolTip(meta["tooltip"])
+            if isinstance(widget, QComboBox):
+                options = param.get("options", [])
+                for idx, option in enumerate(options):
+                    value = str(option.get("value", ""))
+                    fallback_label = str(option.get("label", value))
+                    widget.setItemText(
+                        idx,
+                        _localized_param_option_label(rule_name, param_name, value, fallback_label),
+                    )
 
 
 class RuleCardWidget(QFrame):
@@ -1027,9 +1401,9 @@ class RuleCardWidget(QFrame):
         title_row = QHBoxLayout()
         title_row.setContentsMargins(0, 0, 0, 0)
         title_row.setSpacing(4)
-        self._title_label = QLabel(self._rule_name)
+        self._title_label = QLabel(_localized_rule_name(self._rule_name))
         self._title_label.setProperty("variant", "value")
-        self._title_label.setToolTip(self.tr(self._rule_def["description"]))
+        self._title_label.setToolTip(_localized_rule_description(self._rule_name))
         title_row.addWidget(self._title_label, 1)
         self._enabled_toggle = QCheckBox(self.tr("Enabled"))
         self._enabled_toggle.setChecked(self._is_enabled)
@@ -1120,7 +1494,7 @@ class RuleCardWidget(QFrame):
         self.changed.emit(self._rule_key)
 
     def _refresh_title(self) -> None:
-        base = self._rule_name
+        base = _localized_rule_name(self._rule_name)
         if not self._is_enabled:
             base = f"{base} {self.tr('(Disabled)')}"
             self._title_label.setProperty("variant", "muted")
@@ -1202,7 +1576,7 @@ class RuleCardWidget(QFrame):
             layout.setSpacing(2 if self._compact_mode else 4)
 
     def retranslate_ui(self) -> None:
-        self._title_label.setToolTip(self.tr(self._rule_def["description"]))
+        self._title_label.setToolTip(_localized_rule_description(self._rule_name))
         self._mode_caption_label.setText(self.tr("Mode:"))
         if self._mode_combo is not None:
             self._mode_combo.setItemText(0, self.tr("Hard"))
@@ -1570,10 +1944,11 @@ class RuleSetPanel(QGroupBox):
             state = self.tr("Enabled")
         else:
             state = self.tr("Disabled")
-        detail = f"{self.tr('Mode')}: {mode}"
+        display_name = _localized_rule_name(rule_name)
+        detail = f"{self.tr('Mode')}: {self._localized_mode_text(mode)}"
         if str(mode).upper() == "SOFT":
             detail = f"{detail}  •  {self.tr('Weight')}: {int(config.get('weight', 1) or 1)}"
-        self._rule_detail_title.setText(f"{rule_name}  •  {state}  •  {detail}")
+        self._rule_detail_title.setText(f"{display_name}  •  {state}  •  {detail}")
         self._update_rule_detail_help(rule_name)
 
     @staticmethod
@@ -1594,7 +1969,143 @@ class RuleSetPanel(QGroupBox):
             return "[" + ", ".join(RuleSetPanel._format_help_value(v) for v in value) + "]"
         return str(value)
 
+    def _localized_mode_text(self, mode: Any) -> str:
+        if str(mode or "").strip().upper() == "SOFT":
+            return self.tr("Soft")
+        return self.tr("Hard")
+
+    def _localized_yes_no(self, value: Any) -> str:
+        return self.tr("Yes") if bool(value) else self.tr("No")
+
+    def _format_current_param_value(self, rule_name: str, param: Dict[str, Any], value: Any) -> str:
+        param_name = str(param.get("name", ""))
+        param_type = str(param.get("type", ""))
+        if param_type == "bool":
+            return self._localized_yes_no(value)
+        if param_type == "choice":
+            option_value = str(value)
+            for option in param.get("options", []):
+                if str(option.get("value", "")) == option_value:
+                    return _localized_param_option_label(
+                        rule_name,
+                        param_name,
+                        option_value,
+                        str(option.get("label", option_value)),
+                    )
+        if param_type == "angle_set" and isinstance(value, (list, tuple)):
+            return ", ".join(str(item) for item in value) if value else self.tr("None")
+        if value is None:
+            return self.tr("None")
+        return str(value)
+
+    def _build_mode_behavior_lines(self, rule_def: Dict[str, Any]) -> List[str]:
+        supports_hard = bool(rule_def.get("supports_hard"))
+        supports_soft = bool(rule_def.get("supports_soft"))
+        if supports_hard and supports_soft:
+            return [
+                self.tr("Hard rejects solutions that violate this rule."),
+                self.tr("Soft allows violations but adds penalty according to the selected weight."),
+            ]
+        if supports_hard:
+            return [self.tr("This rule is always enforced as Hard.")]
+        if supports_soft:
+            return [self.tr("This rule is always scored as Soft; higher weight makes it more important.")]
+        return []
+
+    def _build_parameter_help_lines(self, rule_name: str, rule_def: Dict[str, Any]) -> List[str]:
+        params = rule_def.get("params")
+        if not isinstance(params, list) or not params:
+            return [self.tr("This rule has no user parameters.")]
+
+        lines: List[str] = []
+        for param in params:
+            if not isinstance(param, dict):
+                continue
+            param_name = str(param.get("name", ""))
+            meta = _localized_param_metadata(
+                rule_name,
+                param_name,
+                fallback_label=str(param.get("label", "")),
+                fallback_checkbox_label=str(param.get("checkbox_label", "")),
+                fallback_tooltip=str(param.get("tooltip", "")),
+            )
+            label = meta["label"] or param_name
+            tooltip = meta["tooltip"]
+            if tooltip:
+                lines.append(
+                    self.tr("{label} ({key}): {detail}").format(
+                        label=label,
+                        key=param_name,
+                        detail=tooltip,
+                    )
+                )
+            else:
+                lines.append(
+                    self.tr("{label} ({key}): Adjust this parameter for the rule behavior.").format(
+                        label=label,
+                        key=param_name,
+                    )
+                )
+            if str(param.get("type", "")) == "choice":
+                option_labels = [
+                    _localized_param_option_label(
+                        rule_name,
+                        param_name,
+                        str(option.get("value", "")),
+                        str(option.get("label", option.get("value", ""))),
+                    )
+                    for option in param.get("options", [])
+                    if isinstance(option, dict)
+                ]
+                if option_labels:
+                    lines.append(
+                        self.tr("Available options: {options}").format(
+                            options=", ".join(option_labels)
+                        )
+                    )
+        return lines
+
+    def _build_current_setting_lines(self, rule_name: str, rule_def: Dict[str, Any], current_cfg: Dict[str, Any]) -> List[str]:
+        lines = [
+            self.tr("Enabled: {value}").format(
+                value=self._localized_yes_no(current_cfg.get("enabled", False))
+            ),
+            self.tr("Mode: {value}").format(
+                value=self._localized_mode_text(current_cfg.get("mode", "HARD"))
+            ),
+        ]
+        if bool(rule_def.get("supports_soft")):
+            lines.append(
+                self.tr("Weight: {value}").format(
+                    value=int(current_cfg.get("weight", rule_def.get("default_weight", 1)) or 0)
+                )
+            )
+
+        params_cfg = current_cfg.get("params", {})
+        if isinstance(params_cfg, dict) and params_cfg:
+            for param in rule_def.get("params", []):
+                if not isinstance(param, dict):
+                    continue
+                param_name = str(param.get("name", ""))
+                if param_name not in params_cfg:
+                    continue
+                meta = _localized_param_metadata(
+                    rule_name,
+                    param_name,
+                    fallback_label=str(param.get("label", "")),
+                    fallback_checkbox_label=str(param.get("checkbox_label", "")),
+                    fallback_tooltip=str(param.get("tooltip", "")),
+                )
+                lines.append(
+                    self.tr("{label}: {value}").format(
+                        label=(meta["label"] or param_name),
+                        value=self._format_current_param_value(rule_name, param, params_cfg.get(param_name)),
+                    )
+                )
+        return lines
+
     def _rule_props_line(self, rule_def: Dict[str, Any]) -> str:
+        rule_name = str(rule_def.get("name", ""))
         keys = (
             "name",
             "description",
@@ -1608,10 +2119,27 @@ class RuleSetPanel(QGroupBox):
         parts: List[str] = []
         for key in keys:
             if key in rule_def:
-                parts.append(f"{key}={self._format_help_value(rule_def.get(key))}")
+                value = rule_def.get(key)
+                if key == "description":
+                    value = _localized_rule_description(rule_name) or value
+                parts.append(f"{key}={self._format_help_value(value)}")
         return "; ".join(parts)
 
     def _param_props_line(self, param: Dict[str, Any]) -> str:
+        rule_name = ""
+        for candidate_name, rule_def in RULE_DEFINITION_BY_NAME.items():
+            params = rule_def.get("params")
+            if isinstance(params, list) and param in params:
+                rule_name = str(candidate_name)
+                break
+        param_name = str(param.get("name", ""))
+        meta = _localized_param_metadata(
+            rule_name,
+            param_name,
+            fallback_label=str(param.get("label", "")),
+            fallback_checkbox_label=str(param.get("checkbox_label", "")),
+            fallback_tooltip=str(param.get("tooltip", "")),
+        )
         keys = (
             "name",
             "label",
@@ -1628,15 +2156,23 @@ class RuleSetPanel(QGroupBox):
         parts: List[str] = []
         for key in keys:
             if key in param:
-                parts.append(f"{key}={self._format_help_value(param.get(key))}")
+                value = param.get(key)
+                if key == "label":
+                    value = meta["label"] or value
+                elif key == "checkbox_label":
+                    value = meta["checkbox_label"] or value
+                elif key == "tooltip":
+                    value = meta["tooltip"] or value
+                parts.append(f"{key}={self._format_help_value(value)}")
         if "options" in param:
             options = param.get("options")
             if isinstance(options, list):
                 option_parts: List[str] = []
                 for option in options:
                     if isinstance(option, dict):
+                        option_value = str(option.get("value", ""))
                         option_parts.append(
-                            f"{self._format_help_value(option.get('label'))}:{self._format_help_value(option.get('value'))}"
+                            f"{self._format_help_value(_localized_param_option_label(rule_name, param_name, option_value, str(option.get('label', option_value))))}:{self._format_help_value(option.get('value'))}"
                         )
                     else:
                         option_parts.append(self._format_help_value(option))
@@ -1653,125 +2189,154 @@ class RuleSetPanel(QGroupBox):
         if not isinstance(rule_def, dict):
             return None
 
-        description = str(rule_def.get("description", "")).strip()
-        short_hint = self.tr("{desc} (Tikla: tum detaylar)").format(
-            desc=(description or self.tr("Kural detaylarini ac"))
+        display_name = _localized_rule_name(name)
+        description = _localized_rule_description(name) or str(rule_def.get("description", "")).strip()
+        short_hint = self.tr(
+            "{desc} Click to open the full explanation, parameter meanings, and current setting."
+        ).format(
+            desc=(description or self.tr("Open the full rule explanation."))
         )
-        title = self.tr("{name} - Rule Details").format(name=name)
+        title = self.tr("{name} - Rule Details").format(name=display_name)
         intro = self.tr(
-            "Bu pencerede secili kuralin ne yaptigi, tum prop tanimlari ve mevcut ayari listelenir."
+            "This help explains what the selected rule checks, how Hard and Soft behavior differ, what each parameter means, and which setting is currently active."
         )
 
         detail_lines: List[str] = [
-            self.tr("Rule Props:"),
-            self._rule_props_line(rule_def),
+            self.tr("What it does:"),
+            description,
         ]
-        params = rule_def.get("params")
-        if isinstance(params, list) and params:
-            detail_lines.append(self.tr("Param Props:"))
-            for idx, param in enumerate(params, start=1):
-                if isinstance(param, dict):
-                    detail_lines.append(f"{idx}) {self._param_props_line(param)}")
-        else:
-            detail_lines.append(self.tr("Param Props: Yok"))
+        detail_lines.extend(self._build_mode_behavior_lines(rule_def))
+        detail_lines.extend(_localized_rule_help_lines(name))
+        detail_lines.append(self.tr("Parameters:"))
+        detail_lines.extend(self._build_parameter_help_lines(name, rule_def))
 
         current_cfg: Dict[str, Any] = {}
         widget = self._rule_widgets.get(name)
         if widget is not None:
             current_cfg = widget.get_config()
         if current_cfg:
-            detail_lines.append(self.tr("Current Config:"))
-            detail_lines.append(
-                "enabled={enabled}; mode={mode}; weight={weight}".format(
-                    enabled=self._format_help_value(current_cfg.get("enabled")),
-                    mode=self._format_help_value(current_cfg.get("mode")),
-                    weight=self._format_help_value(current_cfg.get("weight")),
-                )
-            )
-            detail_lines.append(
-                "params={params}".format(
-                    params=self._format_help_value(current_cfg.get("params", {}))
-                )
-            )
+            detail_lines.append(self.tr("Current Setting:"))
+            detail_lines.extend(self._build_current_setting_lines(name, rule_def, current_cfg))
+
+        detail_lines.append(self.tr("Technical Keys:"))
+        detail_lines.append(self.tr("Rule ID: {rule_id}").format(rule_id=name))
+        detail_lines.append(self._rule_props_line(rule_def))
+        params = rule_def.get("params")
+        if isinstance(params, list) and params:
+            detail_lines.append(self.tr("Technical parameter schema:"))
+            for idx, param in enumerate(params, start=1):
+                if isinstance(param, dict):
+                    detail_lines.append(f"{idx}) {self._param_props_line(param)}")
+        else:
+            detail_lines.append(self.tr("Technical parameter schema: none"))
 
         visual_lines = (
-            self.tr("Kisa ozet: {desc}").format(desc=(description or name)),
-            self.tr("Kurali ac/kapat, mode/weight sec, sonra paramleri ayarla."),
+            description or display_name,
+            self.tr("Enable or disable the rule, choose Hard or Soft behavior, then adjust its parameters if needed."),
         )
         note = self.tr(
-            "Hover kisa ozet verir; tiklama tam aciklamayi (tum proplar) gosterir."
+            "Hover shows the short summary. Click opens the full explanation together with the technical keys."
         )
         return ContextHelpContent(
             short_hint=short_hint,
             title=title,
             intro_text=intro,
             detail_lines=tuple(detail_lines),
-            visual_title=self.tr("Hizli Ozet"),
+            visual_title=self.tr("Quick Summary"),
             visual_lines=visual_lines,
             closing_note=note,
         )
 
     def _build_drop_off_help_content(self) -> ContextHelpContent:
         cfg = self.get_drop_off_config()
-        description = str(DROP_OFF_CARD_DEFINITION.get("description", "")).strip()
-        short_hint = self.tr("{desc} (Tikla: tum detaylar)").format(
-            desc=(description or self.tr("Drop-Off Strategy detaylarini ac"))
+        description = _localized_rule_description("Drop-Off Strategy")
+        short_hint = self.tr(
+            "{desc} Click to open the strategy meanings, parameter effects, and current setting."
+        ).format(
+            desc=(description or self.tr("Open the Drop-Off strategy explanation."))
         )
         title = self.tr("Drop-Off Strategy - Rule Details")
         intro = self.tr(
-            "Bu pencerede Drop-Off Strategy kurali icin tum rule/strategy/param proplari yer alir."
+            "This help explains what each Drop-Off strategy tries to improve, how the weights affect scoring, and which strategy is currently selected."
         )
 
         detail_lines: List[str] = [
-            self.tr("Rule Props:"),
-            self._rule_props_line(DROP_OFF_CARD_DEFINITION),
-            self.tr("Strategy Props:"),
-            self.tr("strategy_id secenekleri: FAST, SAWTOOTH, SAWTOOTH_ANGLE, PLY_DROP_ALTERNATION, SAME_ANGLE_ORDER_BREAK"),
+            self.tr("What it does:"),
+            description,
+            self.tr("How to read it:"),
         ]
+        detail_lines.extend(_localized_rule_help_lines("Drop-Off Strategy"))
+        detail_lines.append(self.tr("Strategies:"))
+        detail_lines.append(
+            self.tr(
+                "Available strategy IDs: FAST, SAWTOOTH, SAWTOOTH_ANGLE, PLY_DROP_ALTERNATION, SAME_ANGLE_ORDER_BREAK."
+            )
+        )
         strategy_labels = self._drop_strategy_labels()
         for strategy_id in ("FAST", "SAWTOOTH", "SAWTOOTH_ANGLE", "PLY_DROP_ALTERNATION", "SAME_ANGLE_ORDER_BREAK"):
             label_text, tooltip_text = strategy_labels.get(strategy_id, ("", ""))
             detail_lines.append(
-                f"{strategy_id}: label={self._format_help_value(label_text)}; "
-                f"tooltip={self._format_help_value(tooltip_text)}"
+                self.tr("{strategy}: {label}").format(
+                    strategy=strategy_id,
+                    label=self._format_help_value(label_text),
+                )
+            )
+            detail_lines.append(
+                self.tr("Meaning: {detail}").format(
+                    detail=self._format_help_value(tooltip_text),
+                )
             )
         detail_lines.append(
             self.tr(
-                "params schema: valley_count_weight[int 0..100], "
-                "valley_depth_weight[int 0..100], "
-                "angle_valley_count_weight[int 0..100], "
-                "angle_valley_depth_weight[int 0..100], "
-                "cross_boundary_weight[int 0..100], "
-                "same_angle_order_window[int 3..100]"
+                "Parameter schema: valley_count_weight[int 0..100], valley_depth_weight[int 0..100], angle_valley_count_weight[int 0..100], angle_valley_depth_weight[int 0..100], cross_boundary_weight[int 0..100], same_angle_order_window[int 3..100]."
             )
         )
-        detail_lines.append(self.tr("Current Config:"))
-        detail_lines.append(
-            "enabled={enabled}; strategy_id={strategy}; weight={weight}".format(
-                enabled=self._format_help_value(cfg.get("enabled")),
-                strategy=self._format_help_value(cfg.get("strategy_id")),
-                weight=self._format_help_value(cfg.get("weight")),
-            )
+        detail_lines.append(self.tr("Current Setting:"))
+        detail_lines.extend(
+            [
+                self.tr("Enabled: {value}").format(value=self._localized_yes_no(cfg.get("enabled"))),
+                self.tr("Strategy: {value}").format(
+                    value=(
+                        self._drop_strategy_combo.currentText()
+                        if self._drop_strategy_combo is not None
+                        else str(cfg.get("strategy_id", "FAST"))
+                    )
+                ),
+                self.tr("Weight: {value}").format(value=int(cfg.get("weight", 0) or 0)),
+            ]
         )
         detail_lines.append(
-            "params={params}".format(
+            self.tr("Sub-weights: {params}").format(
                 params=self._format_help_value(cfg.get("params", {}))
             )
         )
+        detail_lines.extend(
+            [
+                self.tr("Technical Keys:"),
+                self.tr("Rule ID: Drop-Off Strategy"),
+                self.tr("Current technical strategy_id={value}").format(
+                    value=self._format_help_value(cfg.get("strategy_id"))
+                ),
+                self._rule_props_line(DROP_OFF_CARD_DEFINITION),
+                self.tr(
+                    "Raw strategy params={params}"
+                ).format(params=self._format_help_value(cfg.get("params", {}))),
+            ]
+        )
 
         visual_lines = (
-            self.tr("FAST hafif ve hizli, SAWTOOTH daha agresif, SAWTOOTH_ANGLE angle-valley odakli, PLY_DROP_ALTERNATION ayni aci drop conflict'lerini azaltir, SAME_ANGLE_ORDER_BREAK ise secilen pencere boyutunda ayni acinin monoton sirasini kirar."),
-            self.tr("Weight genel etkiyi, params ise stratejinin alt davranisini ayarlar."),
+            description,
+            self.tr("Choose the strategy that best matches the drop-front pattern you want to avoid, then tune the overall weight and sub-weights."),
         )
         note = self.tr(
-            "Hover kisa aciklama verir; tiklama tum strategy ve param proplarini aciklar."
+            "Hover shows the short summary. Click opens the full strategy explanation and technical keys."
         )
         return ContextHelpContent(
             short_hint=short_hint,
             title=title,
             intro_text=intro,
             detail_lines=tuple(detail_lines),
-            visual_title=self.tr("Hizli Ozet"),
+            visual_title=self.tr("Quick Summary"),
             visual_lines=visual_lines,
             closing_note=note,
         )

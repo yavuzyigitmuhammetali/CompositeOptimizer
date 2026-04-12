@@ -390,6 +390,7 @@ def test_rule_panel_detail_help_button_has_hover_and_full_props_dialog(qapp, mon
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
 
+    from sst.ui.i18n import LANGUAGE_EN_US, get_translation_manager
     from sst.ui.panels.rule_panel import RuleSetPanel
 
     opened = []
@@ -406,6 +407,9 @@ def test_rule_panel_detail_help_button_has_hover_and_full_props_dialog(qapp, mon
 
     monkeypatch.setattr("sst.ui.widgets.help_hint.ContextHelpDialog.exec", _fake_exec, raising=True)
 
+    manager = get_translation_manager(qapp)
+    manager.set_language(LANGUAGE_EN_US, persist=False)
+
     panel = RuleSetPanel()
     panel.show()
     QTest.qWait(20)
@@ -414,7 +418,7 @@ def test_rule_panel_detail_help_button_has_hover_and_full_props_dialog(qapp, mon
     help_button = panel._rule_detail_help_button
     assert help_button.text() == "?"
     assert help_button.isVisible()
-    assert "detay" in help_button.toolTip().lower()
+    assert "click to open" in help_button.toolTip().lower()
 
     # Drop-Off card is selected by default; help should include strategy props.
     help_button.click()
@@ -427,13 +431,14 @@ def test_rule_panel_detail_help_button_has_hover_and_full_props_dialog(qapp, mon
     card = panel._rule_cards["GeneralDisorientation"]
     QTest.mouseClick(card, Qt.MouseButton.LeftButton)
     QTest.qWait(10)
-    assert "Limit angle change" in help_button.toolTip()
+    assert "limits how much the angle may change" in help_button.toolTip().lower()
 
     help_button.click()
-    assert "GeneralDisorientation" in opened[-1]["title"]
+    assert "Adjacent Angle Change" in opened[-1]["title"]
     assert any("max_delta_deg" in line for line in opened[-1]["detail_lines"])
     assert any("allow_pm45_adjacency" in line for line in opened[-1]["detail_lines"])
-    assert any("Current Config" in line for line in opened[-1]["detail_lines"])
+    assert any("Current Setting" in line for line in opened[-1]["detail_lines"])
+    assert not any("Tikla" in line or "Kisa ozet" in line for line in opened[-1]["detail_lines"])
 
     # Every rule card should provide a short hover hint when selected.
     for rule_key, rule_card in panel._rule_cards.items():
@@ -473,7 +478,7 @@ def test_configure_panels_dialog_collapses_warning_details_by_default(qapp):
         == Qt.ScrollBarPolicy.ScrollBarAsNeeded
     )
     assert dialog._warnings_toggle.text().startswith("Warnings (")
-    assert "\u2022 " in dialog._warnings_label.text()
+    assert "&bull;" in dialog._warnings_label.text()
 
     dialog._warnings_toggle.setChecked(True)
     QTest.qWait(10)

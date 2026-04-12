@@ -80,8 +80,8 @@ from sst.ui.theme import (
     THEME_LIGHT,
     THEME_NIGHT,
     THEME_OBSIDIAN,
+    apply_theme_to_app,
     available_theme_ids,
-    build_stylesheet,
     normalize_theme_id,
 )
 from sst.ui.widgets import WorkflowStepper
@@ -1603,7 +1603,7 @@ class MainWindow(QMainWindow):
         self._current_theme = normalized
         app = QApplication.instance()
         if isinstance(app, QApplication):
-            app.setStyleSheet(build_stylesheet(normalized))
+            apply_theme_to_app(app, normalized)
         if persist:
             self._settings.setValue("ui/theme", normalized)
         self._refresh_theme_menu_checks()
