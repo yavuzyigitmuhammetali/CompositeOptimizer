@@ -45,6 +45,7 @@ from sst.ui.leaderboard_state import leaderboard_entry_fingerprint, leaderboard_
 from sst.ui.platform import open_path_in_file_manager
 from sst.ui.theme import polish_window_surface
 from sst.ui.xlsx_export import WorkbookCell, WorksheetSpec, write_workbook
+from sst.locale_utils import build_locale_resolution
 
 
 @dataclass
@@ -2237,15 +2238,9 @@ class ResultsPanel(QWidget):
         self._export_detailed_pdf_button.setEnabled(self._detailed_export_available)
 
     def _resolve_report_language(self) -> str:
-        code = str(QSettings().value("ui/language", "system") or "system").strip().lower()
-        if code.startswith("tr"):
-            return "tr"
-        if code.startswith("en"):
-            return "en"
-        locale_name = str(QLocale.system().name() or "").strip().lower()
-        if locale_name.startswith("tr"):
-            return "tr"
-        return "en"
+        configured = str(QSettings().value("ui/language", "system") or "system")
+        locale_name = str(QLocale.system().name() or "")
+        return build_locale_resolution(configured, system_locale=locale_name).ui_locale
 
     def _extract_entry_for_detailed_report(
         self, entry: Dict[str, Any]

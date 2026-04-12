@@ -39,10 +39,10 @@ def test_pdf_report_is_generated_and_contains_expected_sections(tmp_path: Path) 
 
     reader = pypdf.PdfReader(str(pdf_path))
     text = "\n".join((page.extract_text() or "") for page in reader.pages)
-    assert "SST Detayli Degerlendirme Raporu" in text
+    assert "SST Detaylı Değerlendirme Raporu" in text
     assert "Rule 1 - Symmetry" in text
-    assert "Kural Tanimi" in text
-    assert "Kuralin Beklentisi" in text
-    assert "Oneriler" in text
-    assert "Solver Referans Cezalari" in text
-    assert "Appendix - Grid" in text
+    assert "Kural Tanımı" in text
+    assert "Kuralın Beklentisi" in text
+    assert "Öneriler" in text
+    assert "Çözücü Referans Cezaları" in text
+    assert "Ek - Izgara" in text

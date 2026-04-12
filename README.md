@@ -187,15 +187,22 @@ artifacts/ui_runs/<timestamp>_<job_id>/
 
 ### Internationalization (i18n)
 
-The UI uses Qt's translation mechanism. Translation files are in `i18n/`:
-- `sst_en_US.ts` - English (US) template
+The UI uses Qt's translation mechanism and ships with:
+- `en_US`
+- `tr_TR`
+
+Translation files are in `i18n/`:
+- `sst_en_US.ts`
+- `sst_tr_TR.ts`
 
 To add a new language:
-1. Copy `sst_en_US.ts` to `sst_<locale>.ts`
-2. Translate strings using Qt Linguist
-3. Compile with `lrelease` to generate `.qm` files
+1. Add a new `sst_<locale>.ts` file in `i18n/`
+2. Refresh sources with `pyside6-lupdate`
+3. Translate the new `.ts` file in Qt Linguist or your preferred workflow
+4. Compile `.qm` files with `pyside6-lrelease`
+5. Run `python -m tools.i18n_audit` before shipping
 
-Currently shipping English-only.
+Display-layer localization applies to UI text, dialogs, validation/help content, and report/export captions. Machine-facing JSON/request/session keys remain English and stable by design.
 
 ## Drop-Off Strategies (Basic Mode)
 

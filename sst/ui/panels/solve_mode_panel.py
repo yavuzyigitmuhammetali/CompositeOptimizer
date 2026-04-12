@@ -123,7 +123,9 @@ class SolveModePanel(QGroupBox):
         smart_row_layout.setContentsMargins(0, 0, 0, 0)
         smart_row_layout.setSpacing(6)
         smart_row_layout.addWidget(self._live_smart_radio)
-        self._live_smart_help_button = ContextHelpButton(content=self._build_live_smart_help_content())
+        self._live_smart_help_button = ContextHelpButton(
+            content_factory=self._build_live_smart_help_content
+        )
         smart_row_layout.addWidget(self._live_smart_help_button, 0, Qt.AlignmentFlag.AlignRight)
         mode_layout.addWidget(smart_row)
 
@@ -486,26 +488,26 @@ class SolveModePanel(QGroupBox):
 
     def _build_live_smart_help_content(self) -> ContextHelpContent:
         return ContextHelpContent(
-            short_hint=self.tr("Ilk cozumdan sonra iyilesme olmazsa otomatik Next yapar."),
-            title=self.tr("LIVE (Smart) Nasil Calisir?"),
+            short_hint=self.tr("Automatically triggers Next if no improvement arrives after the first solution."),
+            title=self.tr("How Does LIVE (Smart) Work?"),
             intro_text=self.tr(
-                "Bu mod once bir cozum bulur. Sonra bir sure daha iyi skor arar ve gerekiyorsa otomatik Next'e gecer."
+                "This mode first finds a solution. Then it keeps searching for a better score for a while and moves to automatic Next when needed."
             ),
             detail_lines=(
-                self.tr("1) Ilk cozum bulunana kadar normal sekilde arama yapar."),
-                self.tr("2) Daha iyi skor geldikce bekleme sayaci sifirlanir."),
-                self.tr("3) No-Improve Time boyunca iyilesme gelmezse otomatik Next calisir."),
-                self.tr("4) Max Improve Time dolarsa yine Next calisir."),
-                self.tr("5) Sonraki run, onceki en iyi cozumun aynisini denememek icin cesitlilik uygular."),
+                self.tr("1) It searches normally until the first solution is found."),
+                self.tr("2) Every score improvement resets the waiting timer."),
+                self.tr("3) If no improvement arrives during No-Improve Time, automatic Next runs."),
+                self.tr("4) If Max Improve Time expires, Next also runs."),
+                self.tr("5) The next run applies diversity so it does not retry the exact same best result."),
             ),
-            visual_title=self.tr("Hizli Akis"),
+            visual_title=self.tr("Quick Flow"),
             visual_lines=(
-                self.tr("FINDING_FIRST -> Ilk cozum bulunur"),
-                self.tr("IMPROVING -> Daha iyi skor arar"),
-                self.tr("Iyilesme yok (X sn) veya max sure doldu -> NEXT"),
-                self.tr("Yeni seed + cesitlilik ile yeni run baslar"),
+                self.tr("FINDING_FIRST -> First solution is found"),
+                self.tr("IMPROVING -> Searches for a better score"),
+                self.tr("No improvement (X sec) or max time reached -> NEXT"),
+                self.tr("A new run starts with a new seed and diversity"),
             ),
-            closing_note=self.tr("Ipucu: X degeri No-Improve Time alanidir."),
+            closing_note=self.tr("Tip: X is the No-Improve Time value."),
         )
 
     @staticmethod

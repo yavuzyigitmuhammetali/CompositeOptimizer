@@ -41,7 +41,8 @@ def test_main_window_runtime_language_switch_updates_labels(qapp):
     QTest.qWait(20)
 
     assert window._dev_mode_checkbox.text() == "Developer Mode"
-    assert window._status_label.text().startswith("Status:")
+    assert window._status_message_label.text() == "Ready"
+    assert "Configure inputs" in window._status_detail_label.text()
     assert window._workflow_stepper is not None
     assert window._workflow_stepper._buttons[1].text().startswith("1 ")
     assert window._workflow_stepper._buttons[4].text().startswith("4 ")
@@ -63,7 +64,8 @@ def test_main_window_runtime_language_switch_updates_labels(qapp):
     QTest.qWait(20)
 
     assert window._dev_mode_checkbox.text() == "Geliştirici Modu"
-    assert window._status_label.text().startswith("Durum:")
+    assert window._status_message_label.text() == "Hazır"
+    assert "Yeni bir çalıştırma başlatmak" in window._status_detail_label.text()
     assert window._workflow_stepper._buttons[1].text().startswith("1 ")
     assert window._workflow_stepper._buttons[4].text().startswith("4 ")
     assert "Komşu açı geçişi" in rule_card._title_label.text()
@@ -79,7 +81,8 @@ def test_main_window_runtime_language_switch_updates_labels(qapp):
     QTest.qWait(20)
 
     assert window._dev_mode_checkbox.text() == "Developer Mode"
-    assert window._status_label.text().startswith("Status:")
+    assert window._status_message_label.text() == "Ready"
+    assert "Configure inputs" in window._status_detail_label.text()
     assert window._workflow_stepper._buttons[1].text().startswith("1 ")
     assert window._workflow_stepper._buttons[4].text().startswith("4 ")
     assert "Adjacent Angle Change" in rule_card._title_label.text()

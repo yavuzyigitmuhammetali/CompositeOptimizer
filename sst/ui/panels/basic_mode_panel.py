@@ -7,7 +7,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import html
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Signal, Qt
+from PySide6.QtCore import QEvent, Signal, Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -811,6 +811,11 @@ class ConfigurePanelsDialog(QDialog):
         self._highlight_checkbox.setText(self.tr("Highlight problematic cells"))
         self._validate()
 
+    def changeEvent(self, event) -> None:  # type: ignore[override]
+        if event.type() == QEvent.Type.LanguageChange:
+            self.retranslate_ui()
+        super().changeEvent(event)
+
 
 class BasicModePanel(QGroupBox):
     """Panel for Basic Mode configuration."""
@@ -1341,16 +1346,16 @@ class BasicModePanel(QGroupBox):
     def _set_indicator(self, label: QLabel, ok: bool) -> None:
         """Set an indicator label."""
         if ok:
-            label.setText("\u2713 OK")
+            label.setText(self.tr("\u2713 OK"))
             label.setProperty("validationState", "ok")
         else:
-            label.setText("\u2717 Error")
+            label.setText(self.tr("\u2717 Error"))
             label.setProperty("validationState", "error")
 
     def _set_indicator_status(self, label: QLabel, status: str, message: Optional[str] = None) -> None:
         """Set an indicator label with status."""
         if status == "OK":
-            label.setText("\u2713 OK")
+            label.setText(self.tr("\u2713 OK"))
             label.setProperty("validationState", "ok")
         elif status == "WARN":
             text = f"\u26a0 {message}" if message else self.tr("\u26a0 Warning")

@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable, Dict, List, Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -167,26 +167,26 @@ class TestPipelineDialog(QDialog):
         controls_row.addWidget(self._depth_label)
 
         self._depth_combo = QComboBox()
-        self._depth_combo.addItem("Fast", "FAST")
-        self._depth_combo.addItem("Deep", "DEEP")
+        self._depth_combo.addItem(self.tr("Fast"), "FAST")
+        self._depth_combo.addItem(self.tr("Deep"), "DEEP")
         controls_row.addWidget(self._depth_combo)
 
         self._balance_override_label = QLabel()
         controls_row.addWidget(self._balance_override_label)
 
         self._balance_override_combo = QComboBox()
-        self._balance_override_combo.addItem("None", "none")
-        self._balance_override_combo.addItem("Soft", "soft")
-        self._balance_override_combo.addItem("Hard", "hard")
+        self._balance_override_combo.addItem(self.tr("None"), "none")
+        self._balance_override_combo.addItem(self.tr("Soft"), "soft")
+        self._balance_override_combo.addItem(self.tr("Hard"), "hard")
         controls_row.addWidget(self._balance_override_combo)
 
         self._orientation_override_label = QLabel()
         controls_row.addWidget(self._orientation_override_label)
 
         self._orientation_override_combo = QComboBox()
-        self._orientation_override_combo.addItem("None", "none")
-        self._orientation_override_combo.addItem("Soft", "soft")
-        self._orientation_override_combo.addItem("Hard", "hard")
+        self._orientation_override_combo.addItem(self.tr("None"), "none")
+        self._orientation_override_combo.addItem(self.tr("Soft"), "soft")
+        self._orientation_override_combo.addItem(self.tr("Hard"), "hard")
         controls_row.addWidget(self._orientation_override_combo)
 
         self._run_all_button = QPushButton()
@@ -542,7 +542,7 @@ class TestPipelineDialog(QDialog):
             self._balance_override_combo.setItemText(1, self.tr("Soft"))
             self._balance_override_combo.setItemText(2, self.tr("Hard"))
         if self._orientation_override_label is not None:
-            self._orientation_override_label.setText(self.tr("OrientationPercentage:"))
+            self._orientation_override_label.setText(self.tr("Orientation %:"))
         if self._orientation_override_combo is not None:
             self._orientation_override_combo.setItemText(0, self.tr("None"))
             self._orientation_override_combo.setItemText(1, self.tr("Soft"))
@@ -618,6 +618,11 @@ class TestPipelineDialog(QDialog):
         self._update_active_step_panel()
         self._apply_workspace_layout(force=True)
         self._refresh_controls()
+
+    def changeEvent(self, event: QEvent) -> None:  # type: ignore[override]
+        if event.type() == QEvent.Type.LanguageChange:
+            self.retranslate_ui()
+        super().changeEvent(event)
 
     def set_request(self, request: Dict[str, Any]) -> None:
         self._manual_request = self._with_test_lab_overrides(request)

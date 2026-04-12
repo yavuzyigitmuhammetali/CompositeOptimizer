@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Iterable, Tuple
+from typing import Callable, Iterable, Tuple
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRect, QSize, Qt
+from PySide6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, QRect, QSize, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QDialog,
@@ -41,26 +41,49 @@ class ContextHelpDialog(QDialog):
     _MAX_DIALOG_WIDTH = 980
     _MAX_DIALOG_HEIGHT = 860
 
-    def __init__(self, *, content: ContextHelpContent, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        content: ContextHelpContent,
+        content_factory: Callable[[], ContextHelpContent] | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         polish_window_surface(self)
         self._content = content
+        self._content_factory = content_factory
         self._fade_animation: QPropertyAnimation | None = None
         self._scroll_area: QScrollArea | None = None
-        self.setWindowTitle(str(content.title or ""))
         self.setModal(True)
         self.setObjectName("contextHelpDialog")
         self.setSizeGripEnabled(True)
         self.setMinimumSize(self._MIN_DIALOG_SIZE)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(12)
+        self._root_layout = QVBoxLayout(self)
+        self._root_layout.setContentsMargins(18, 16, 18, 16)
+        self._root_layout.setSpacing(12)
+        self.retranslate_ui()
 
-        layout.addWidget(self._build_header_card())
+    def retranslate_ui(self) -> None:
+        if callable(self._content_factory):
+            try:
+                self._content = self._content_factory()
+            except Exception:
+                pass
+        self.setWindowTitle(str(self._content.title or ""))
+        self._rebuild_layout()
 
-        if content.visual_lines:
-            layout.addWidget(self._build_visual_summary_card())
+    def changeEvent(self, event: QEvent) -> None:  # type: ignore[override]
+        if event.type() == QEvent.Type.LanguageChange:
+            self.retranslate_ui()
+        super().changeEvent(event)
+
+    def _rebuild_layout(self) -> None:
+        self._clear_layout(self._root_layout)
+        self._root_layout.addWidget(self._build_header_card())
+
+        if self._content.visual_lines:
+            self._root_layout.addWidget(self._build_visual_summary_card())
 
         scroll_area = QScrollArea(self)
         scroll_area.setObjectName("contextHelpScroll")
@@ -76,10 +99,10 @@ class ContextHelpDialog(QDialog):
         body_layout.setContentsMargins(0, 0, 2, 0)
         body_layout.setSpacing(10)
 
-        for title, lines in self._sectioned_lines(content.detail_lines):
+        for title, lines in self._sectioned_lines(self._content.detail_lines):
             body_layout.addWidget(self._build_section_card(title, lines))
 
-        note_text = str(content.closing_note or "").strip()
+        note_text = str(self._content.closing_note or "").strip()
         if note_text:
             note_label = QLabel(note_text)
             note_label.setWordWrap(True)
@@ -89,7 +112,7 @@ class ContextHelpDialog(QDialog):
 
         body_layout.addStretch(1)
         scroll_area.setWidget(scroll_body)
-        layout.addWidget(scroll_area, 1)
+        self._root_layout.addWidget(scroll_area, 1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=self)
         buttons.accepted.connect(self.accept)
@@ -97,7 +120,18 @@ class ContextHelpDialog(QDialog):
         close_button = buttons.button(QDialogButtonBox.StandardButton.Close)
         if close_button is not None:
             close_button.setProperty("role", "primary")
-        layout.addWidget(buttons)
+        self._root_layout.addWidget(buttons)
+
+    @staticmethod
+    def _clear_layout(layout) -> None:
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget()
+            child_layout = item.layout()
+            if widget is not None:
+                widget.deleteLater()
+            elif child_layout is not None:
+                ContextHelpDialog._clear_layout(child_layout)
 
     def _build_header_card(self) -> QFrame:
         frame = QFrame(self)
@@ -297,15 +331,19 @@ class ContextHelpButton(QPushButton):
         self,
         *,
         content: ContextHelpContent | None = None,
+        content_factory: Callable[[], ContextHelpContent] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__("?", parent)
         self._content: ContextHelpContent | None = None
+        self._content_factory: Callable[[], ContextHelpContent] | None = None
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setProperty("helpBubble", True)
         self.setToolTip("")
         self.setFixedSize(20, 20)
         self.clicked.connect(self._on_clicked)
+        if content_factory is not None:
+            self.set_content_factory(content_factory)
         if content is not None:
             self.set_content(content)
 
@@ -313,14 +351,33 @@ class ContextHelpButton(QPushButton):
         self._content = content
         self.setToolTip(str(content.short_hint or ""))
 
+    def set_content_factory(self, factory: Callable[[], ContextHelpContent]) -> None:
+        self._content_factory = factory
+        try:
+            self.set_content(factory())
+        except Exception:
+            pass
+
     def content(self) -> ContextHelpContent | None:
         return self._content
 
+    def content_factory(self) -> Callable[[], ContextHelpContent] | None:
+        return self._content_factory
+
     def _on_clicked(self) -> None:
+        if callable(self._content_factory):
+            try:
+                self._content = self._content_factory()
+            except Exception:
+                pass
         if self._content is None:
             return
         dialog_parent = self.window() if isinstance(self.window(), QWidget) else self
-        dialog = ContextHelpDialog(content=self._content, parent=dialog_parent)
+        dialog = ContextHelpDialog(
+            content=self._content,
+            content_factory=self._content_factory,
+            parent=dialog_parent,
+        )
         dialog.exec()
 
 

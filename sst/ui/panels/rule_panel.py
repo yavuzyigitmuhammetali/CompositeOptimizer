@@ -2357,6 +2357,9 @@ class RuleSetPanel(QGroupBox):
         if content is None:
             self._rule_detail_help_button.setVisible(False)
             return
+        self._rule_detail_help_button.set_content_factory(
+            lambda current=str(rule_name): self._build_rule_help_content(current) or content
+        )
         self._rule_detail_help_button.set_content(content)
         self._rule_detail_help_button.setVisible(True)
 

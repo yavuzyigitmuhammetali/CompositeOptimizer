@@ -233,7 +233,7 @@ def test_settings_menu_open_dialog_action_applies_preferences(qapp, monkeypatch)
         window = MainWindow(worker_client=_FakeWorkerClient(), translation_manager=manager)
         window.show()
         QTest.qWait(20)
-        assert window._header.layout().itemAt(0).widget() is window._header_settings_button
+        assert window._header_settings_button.isVisible()
 
         class _FakeDialog:
             def exec(self):

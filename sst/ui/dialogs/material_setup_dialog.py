@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QDoubleValidator, QIntValidator
 from PySide6.QtWidgets import (
     QComboBox,
@@ -51,35 +51,38 @@ class MaterialSetupDialog(QDialog):
         root.setContentsMargins(12, 10, 12, 10)
         root.setSpacing(10)
 
-        desc = QLabel(
+        self._description_label = QLabel(
             self.tr(
                 "Define the global lamina card and optional panel/ply overrides used for post-process ABD calculation."
             )
         )
-        desc.setWordWrap(True)
-        desc.setProperty("variant", "muted")
-        root.addWidget(desc)
+        self._description_label.setWordWrap(True)
+        self._description_label.setProperty("variant", "muted")
+        root.addWidget(self._description_label)
 
-        units_group = QGroupBox(self.tr("Units"))
-        units_layout = QHBoxLayout(units_group)
+        self._units_group = QGroupBox(self.tr("Units"))
+        units_layout = QHBoxLayout(self._units_group)
         self._modulus_combo = QComboBox()
         for unit in SUPPORTED_MODULUS_UNITS:
             self._modulus_combo.addItem(unit, unit)
-        units_layout.addWidget(QLabel(self.tr("Modulus:")))
+        self._modulus_label = QLabel(self.tr("Modulus:"))
+        units_layout.addWidget(self._modulus_label)
         units_layout.addWidget(self._modulus_combo)
         self._length_combo = QComboBox()
         for unit in SUPPORTED_LENGTH_UNITS:
             self._length_combo.addItem(unit, unit)
-        units_layout.addWidget(QLabel(self.tr("Length:")))
+        self._length_label = QLabel(self.tr("Length:"))
+        units_layout.addWidget(self._length_label)
         units_layout.addWidget(self._length_combo)
         units_layout.addStretch()
-        units_layout.addWidget(QLabel(self.tr("Global Card:")))
+        self._global_card_label = QLabel(self.tr("Global Card:"))
+        units_layout.addWidget(self._global_card_label)
         self._global_card_combo = QComboBox()
         units_layout.addWidget(self._global_card_combo)
-        root.addWidget(units_group)
+        root.addWidget(self._units_group)
 
-        cards_group = QGroupBox(self.tr("Material Cards"))
-        cards_layout = QVBoxLayout(cards_group)
+        self._cards_group = QGroupBox(self.tr("Material Cards"))
+        cards_layout = QVBoxLayout(self._cards_group)
         cards_actions = QHBoxLayout()
         self._add_card_button = QPushButton(self.tr("Add Card"))
         self._remove_card_button = QPushButton(self.tr("Remove Card"))
@@ -89,17 +92,7 @@ class MaterialSetupDialog(QDialog):
         cards_layout.addLayout(cards_actions)
 
         self._cards_table = QTableWidget(0, 7)
-        self._cards_table.setHorizontalHeaderLabels(
-            [
-                self.tr("ID"),
-                self.tr("Name"),
-                self.tr("E1"),
-                self.tr("E2"),
-                self.tr("G12"),
-                self.tr("nu12"),
-                self.tr("Ply Thickness"),
-            ]
-        )
+        self._apply_cards_table_headers()
         self._cards_table.setAlternatingRowColors(True)
         self._cards_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self._cards_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -107,10 +100,10 @@ class MaterialSetupDialog(QDialog):
         self._cards_table.verticalHeader().setDefaultSectionSize(34)
         self._cards_table.horizontalHeader().setStretchLastSection(True)
         cards_layout.addWidget(self._cards_table)
-        root.addWidget(cards_group, 2)
+        root.addWidget(self._cards_group, 2)
 
-        panel_group = QGroupBox(self.tr("Panel Overrides"))
-        panel_layout = QVBoxLayout(panel_group)
+        self._panel_group = QGroupBox(self.tr("Panel Overrides"))
+        panel_layout = QVBoxLayout(self._panel_group)
         panel_actions = QHBoxLayout()
         self._add_panel_override_button = QPushButton(self.tr("Add Panel Override"))
         self._remove_panel_override_button = QPushButton(self.tr("Remove Panel Override"))
@@ -120,9 +113,7 @@ class MaterialSetupDialog(QDialog):
         panel_layout.addLayout(panel_actions)
 
         self._panel_overrides_table = QTableWidget(0, 2)
-        self._panel_overrides_table.setHorizontalHeaderLabels(
-            [self.tr("Panel"), self.tr("Card ID")]
-        )
+        self._apply_panel_override_headers()
         self._panel_overrides_table.setAlternatingRowColors(True)
         self._panel_overrides_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self._panel_overrides_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -130,10 +121,10 @@ class MaterialSetupDialog(QDialog):
         self._panel_overrides_table.verticalHeader().setDefaultSectionSize(34)
         self._panel_overrides_table.horizontalHeader().setStretchLastSection(True)
         panel_layout.addWidget(self._panel_overrides_table)
-        root.addWidget(panel_group, 1)
+        root.addWidget(self._panel_group, 1)
 
-        ply_group = QGroupBox(self.tr("Ply Overrides"))
-        ply_layout = QVBoxLayout(ply_group)
+        self._ply_group = QGroupBox(self.tr("Ply Overrides"))
+        ply_layout = QVBoxLayout(self._ply_group)
         ply_actions = QHBoxLayout()
         self._add_ply_override_button = QPushButton(self.tr("Add Ply Override"))
         self._remove_ply_override_button = QPushButton(self.tr("Remove Ply Override"))
@@ -143,9 +134,7 @@ class MaterialSetupDialog(QDialog):
         ply_layout.addLayout(ply_actions)
 
         self._ply_overrides_table = QTableWidget(0, 3)
-        self._ply_overrides_table.setHorizontalHeaderLabels(
-            [self.tr("Panel"), self.tr("Ply #"), self.tr("Card ID")]
-        )
+        self._apply_ply_override_headers()
         self._ply_overrides_table.setAlternatingRowColors(True)
         self._ply_overrides_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self._ply_overrides_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -153,7 +142,7 @@ class MaterialSetupDialog(QDialog):
         self._ply_overrides_table.verticalHeader().setDefaultSectionSize(34)
         self._ply_overrides_table.horizontalHeader().setStretchLastSection(True)
         ply_layout.addWidget(self._ply_overrides_table)
-        root.addWidget(ply_group, 1)
+        root.addWidget(self._ply_group, 1)
 
         self._validation_label = QLabel("")
         self._validation_label.setWordWrap(True)
@@ -183,6 +172,7 @@ class MaterialSetupDialog(QDialog):
         self._remove_ply_override_button.clicked.connect(
             lambda: self._remove_selected_row(self._ply_overrides_table)
         )
+        self.retranslate_ui()
 
     def materials_config(self) -> Dict[str, Any]:
         return self._collect_materials()
@@ -553,3 +543,56 @@ class MaterialSetupDialog(QDialog):
             if str(combo.itemData(idx) or "") == target:
                 combo.setCurrentIndex(idx)
                 return
+
+    def retranslate_ui(self) -> None:
+        self.setWindowTitle(self.tr("Material Setup"))
+        self._description_label.setText(
+            self.tr(
+                "Define the global lamina card and optional panel/ply overrides used for post-process ABD calculation."
+            )
+        )
+        self._units_group.setTitle(self.tr("Units"))
+        self._modulus_label.setText(self.tr("Modulus:"))
+        self._length_label.setText(self.tr("Length:"))
+        self._global_card_label.setText(self.tr("Global Card:"))
+        self._cards_group.setTitle(self.tr("Material Cards"))
+        self._add_card_button.setText(self.tr("Add Card"))
+        self._remove_card_button.setText(self.tr("Remove Card"))
+        self._panel_group.setTitle(self.tr("Panel Overrides"))
+        self._add_panel_override_button.setText(self.tr("Add Panel Override"))
+        self._remove_panel_override_button.setText(self.tr("Remove Panel Override"))
+        self._ply_group.setTitle(self.tr("Ply Overrides"))
+        self._add_ply_override_button.setText(self.tr("Add Ply Override"))
+        self._remove_ply_override_button.setText(self.tr("Remove Ply Override"))
+        self._apply_cards_table_headers()
+        self._apply_panel_override_headers()
+        self._apply_ply_override_headers()
+        self._refresh_validation()
+
+    def changeEvent(self, event: QEvent) -> None:  # type: ignore[override]
+        if event.type() == QEvent.Type.LanguageChange:
+            self.retranslate_ui()
+        super().changeEvent(event)
+
+    def _apply_cards_table_headers(self) -> None:
+        self._cards_table.setHorizontalHeaderLabels(
+            [
+                self.tr("ID"),
+                self.tr("Name"),
+                self.tr("E1"),
+                self.tr("E2"),
+                self.tr("G12"),
+                self.tr("nu12"),
+                self.tr("Ply Thickness"),
+            ]
+        )
+
+    def _apply_panel_override_headers(self) -> None:
+        self._panel_overrides_table.setHorizontalHeaderLabels(
+            [self.tr("Panel"), self.tr("Card ID")]
+        )
+
+    def _apply_ply_override_headers(self) -> None:
+        self._ply_overrides_table.setHorizontalHeaderLabels(
+            [self.tr("Panel"), self.tr("Ply #"), self.tr("Card ID")]
+        )

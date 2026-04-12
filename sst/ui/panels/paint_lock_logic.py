@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from PySide6.QtCore import QCoreApplication
+
 ANGLE_TOKENS: Tuple[str, ...] = ("0", "90", "+45", "-45")
 DROP_TOKEN = "DROP"
 NULL_TOKEN = "NULL"
@@ -18,6 +20,10 @@ class PaintState:
     errors: List[str]
 
 
+def _paint_tr(source: str) -> str:
+    return QCoreApplication.translate("PaintGridValidation", source)
+
+
 def normalize_tool_value(value: Any) -> Optional[str]:
     if value is None:
         return None
@@ -30,7 +36,7 @@ def normalize_tool_value(value: Any) -> Optional[str]:
             return "+45"
         if value == -45:
             return "-45"
-        raise ValueError(f"Unknown tool value: {value}")
+        raise ValueError(_paint_tr("Unknown tool value: {value}").format(value=value))
     text = str(value).strip().upper()
     if not text or text == NULL_TOKEN:
         return None
@@ -38,7 +44,7 @@ def normalize_tool_value(value: Any) -> Optional[str]:
         return DROP_TOKEN
     if text in {"0", "90", "+45", "-45"}:
         return text
-    raise ValueError(f"Unknown tool value: {value}")
+    raise ValueError(_paint_tr("Unknown tool value: {value}").format(value=value))
 
 
 def _coerce_non_negative_int(value: Any) -> Optional[int]:
@@ -73,23 +79,31 @@ def sanitize_explicit_cells(
     if explicit_cells is None:
         return [], []
     if not isinstance(explicit_cells, list):
-        return [], ["Explicit paint data must be a list."]
+        return [], [_paint_tr("Explicit paint data must be a list.")]
 
     errors: List[str] = []
     dedup: Dict[Tuple[int, int], str] = {}
 
     for idx, entry in enumerate(explicit_cells):
         if not isinstance(entry, Mapping):
-            errors.append(f"Explicit paint entry {idx} must be an object.")
+            errors.append(
+                _paint_tr("Explicit paint entry {index} must be an object.").format(index=idx)
+            )
             continue
         row = _coerce_non_negative_int(entry.get("row"))
         panel = _coerce_non_negative_int(entry.get("panel"))
         if row is None or panel is None:
-            errors.append(f"Explicit paint entry {idx} must include non-negative row/panel.")
+            errors.append(
+                _paint_tr(
+                    "Explicit paint entry {index} must include non-negative row/panel."
+                ).format(index=idx)
+            )
             continue
         if row >= rows or panel >= panel_count:
             errors.append(
-                f"Explicit paint entry {idx} is out of bounds: row={row}, panel={panel}."
+                _paint_tr(
+                    "Explicit paint entry {index} is out of bounds: row={row}, panel={panel}."
+                ).format(index=idx, row=row, panel=panel)
             )
             continue
         try:
@@ -103,7 +117,9 @@ def sanitize_explicit_cells(
         existing = dedup.get(key)
         if existing is not None and existing != token:
             errors.append(
-                f"Conflicting explicit paint at row={row}, panel={panel}: {existing} vs {token}."
+                _paint_tr(
+                    "Conflicting explicit paint at row={row}, panel={panel}: {existing} vs {token}."
+                ).format(row=row, panel=panel, existing=existing, token=token)
             )
             continue
         dedup[key] = token
@@ -129,7 +145,12 @@ def _assign_cell(
         return
     if current != value:
         errors.append(
-            f"Paint conflict at row={row}, panel={panel}: {current} vs {value}."
+            _paint_tr("Paint conflict at row={row}, panel={panel}: {current} vs {value}.").format(
+                row=row,
+                panel=panel,
+                current=current,
+                value=value,
+            )
         )
 
 
@@ -220,12 +241,24 @@ def _quick_validate(
         t = thicknesses[p]
         if forced_active > t:
             errors.append(
-                f"Panel {p + 1}: forced active plies {forced_active} exceeds thickness {t}."
+                _paint_tr(
+                    "Panel {panel}: forced active plies {forced_active} exceeds thickness {thickness}."
+                ).format(
+                    panel=p + 1,
+                    forced_active=forced_active,
+                    thickness=t,
+                )
             )
         remaining_capacity = row_count - forced_drop
         if remaining_capacity < t:
             errors.append(
-                f"Panel {p + 1}: remaining capacity {remaining_capacity} is below thickness {t}."
+                _paint_tr(
+                    "Panel {panel}: remaining capacity {capacity} is below thickness {thickness}."
+                ).format(
+                    panel=p + 1,
+                    capacity=remaining_capacity,
+                    thickness=t,
+                )
             )
 
         for angle in ANGLE_TOKENS:
@@ -233,7 +266,14 @@ def _quick_validate(
             used = int(forced_counts.get(angle, 0) or 0)
             if used > target:
                 errors.append(
-                    f"Panel {p + 1}: forced {angle} count {used} exceeds target {target}."
+                    _paint_tr(
+                        "Panel {panel}: forced {angle} count {used} exceeds target {target}."
+                    ).format(
+                        panel=p + 1,
+                        angle=angle,
+                        used=used,
+                        target=target,
+                    )
                 )
 
     if _symmetry_hard_enabled(rules_config) and row_count > 0:
@@ -246,7 +286,15 @@ def _quick_validate(
                 right = grid[mirror][p]
                 if left is not None and right is not None and left != right:
                     errors.append(
-                        f"Hard symmetry conflict at panel {p + 1}, rows {r + 1}/{mirror + 1}: {left} vs {right}."
+                        _paint_tr(
+                            "Hard symmetry conflict at panel {panel}, rows {row_a}/{row_b}: {left} vs {right}."
+                        ).format(
+                            panel=p + 1,
+                            row_a=r + 1,
+                            row_b=mirror + 1,
+                            left=left,
+                            right=right,
+                        )
                     )
 
     return errors

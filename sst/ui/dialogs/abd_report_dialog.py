@@ -4,7 +4,7 @@ import html
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QColor, QFontDatabase, QPalette
 from PySide6.QtWidgets import (
     QApplication,
@@ -280,9 +280,14 @@ class AbdReportDialog(QDialog):
             self.resize(1240, 860)
         self.setStyleSheet(self._build_local_stylesheet())
 
-        root = QVBoxLayout(self)
+        root = self.layout()
+        if isinstance(root, QVBoxLayout):
+            self._clear_layout(root)
+        else:
+            root = QVBoxLayout(self)
         root.setContentsMargins(16, 14, 16, 14)
         root.setSpacing(12)
+        self._root_layout = root
 
         hero = QFrame()
         hero.setObjectName("abdHeroCard")
@@ -363,6 +368,29 @@ class AbdReportDialog(QDialog):
 
         self._panel_table.itemSelectionChanged.connect(self._on_panel_selection_changed)
         self._ply_table.itemSelectionChanged.connect(self._on_ply_selection_changed)
+
+    def retranslate_ui(self) -> None:
+        current_tab = self._tabs.currentIndex() if hasattr(self, "_tabs") else 0
+        panel_row = self._panel_table.currentRow() if hasattr(self, "_panel_table") else 0
+        ply_row = self._ply_table.currentRow() if hasattr(self, "_ply_table") else 0
+
+        self._setup_ui()
+        self._populate_overview()
+        self._populate_panel_summary()
+        self._populate_ply_contributions()
+        self._populate_materials_tab()
+
+        if hasattr(self, "_tabs") and self._tabs.count() > 0:
+            self._tabs.setCurrentIndex(max(0, min(current_tab, self._tabs.count() - 1)))
+        if hasattr(self, "_panel_table") and 0 <= panel_row < self._panel_table.rowCount():
+            self._panel_table.selectRow(panel_row)
+        if hasattr(self, "_ply_table") and 0 <= ply_row < self._ply_table.rowCount():
+            self._ply_table.selectRow(ply_row)
+
+    def changeEvent(self, event: QEvent) -> None:  # type: ignore[override]
+        if event.type() == QEvent.Type.LanguageChange:
+            self.retranslate_ui()
+        super().changeEvent(event)
 
     def _setup_panel_tab(self) -> None:
         self._panel_tab = QWidget()
@@ -1085,6 +1113,17 @@ class AbdReportDialog(QDialog):
             table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
             table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         return table
+
+    @staticmethod
+    def _clear_layout(layout) -> None:
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget()
+            child_layout = item.layout()
+            if widget is not None:
+                widget.deleteLater()
+            elif child_layout is not None:
+                AbdReportDialog._clear_layout(child_layout)
 
     def _build_local_stylesheet(self) -> str:
         palette = self.palette()

@@ -2178,6 +2178,8 @@ class MainWindow(QMainWindow):
         return SettingsDialog(
             theme_options=theme_options,
             language_options=language_options,
+            theme_label_resolver=self._theme_label,
+            language_label_resolver=self._language_label,
             current_theme=self._current_theme,
             current_language=str(current_language),
             developer_mode=self._dev_mode_enabled,
