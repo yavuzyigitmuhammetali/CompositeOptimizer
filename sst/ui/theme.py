@@ -199,7 +199,8 @@ def tokens_for_theme(theme_id: str | None) -> ThemeTokens:
 
 
 def _asset_uri(filename: str) -> str:
-    return (Path(__file__).resolve().parent / "assets" / filename).as_posix()
+    asset_path = Path(__file__).resolve().parent / "assets" / filename
+    return asset_path.as_posix()
 
 
 def _arrow_asset_uris(theme_id: str | None) -> dict[str, str]:
@@ -776,6 +777,72 @@ QFrame[role="rule-card"] {{
 QFrame[role="rule-card"][selectedRuleCard="true"] {{
     border: 2px solid {c.accent};
     background-color: {c.surface_alt};
+}}
+
+QDialog#contextHelpDialog {{
+    background-color: {c.background};
+}}
+
+QScrollArea#contextHelpScroll {{
+    background-color: transparent;
+    border: none;
+}}
+
+QWidget#contextHelpScrollBody {{
+    background-color: transparent;
+}}
+
+QFrame[helpHero="true"] {{
+    background-color: {c.surface_alt};
+    border: 1px solid {c.border_strong};
+}}
+
+QFrame[helpSection="true"] {{
+    background-color: {c.surface};
+    border: 1px solid {c.border};
+}}
+
+QLabel[helpBadge="true"] {{
+    background-color: {c.info};
+    color: #ffffff;
+    border-radius: 14px;
+    font-size: {f.title_px}px;
+    font-weight: 700;
+}}
+
+QLabel[helpTitle="true"] {{
+    color: {c.text_primary};
+    font-size: {f.title_px + 3}px;
+    font-weight: 700;
+}}
+
+QLabel[helpIntro="true"] {{
+    color: {c.text_secondary};
+    font-size: {f.body_px}px;
+    font-weight: 500;
+}}
+
+QLabel[helpSectionTitle="true"] {{
+    color: {c.text_primary};
+    font-size: {f.title_px}px;
+    font-weight: 700;
+}}
+
+QLabel[helpBody="true"] {{
+    color: {c.text_secondary};
+    font-size: {f.body_px}px;
+    font-weight: 500;
+}}
+
+QLabel[helpBodyStrong="true"] {{
+    color: {c.text_primary};
+    font-size: {f.body_px}px;
+    font-weight: 600;
+}}
+
+QLabel[helpNote="true"] {{
+    color: {c.text_muted};
+    font-size: {f.small_px}px;
 }}
 
 QWidget[compactMode="true"] QGroupBox {{

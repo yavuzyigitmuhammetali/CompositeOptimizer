@@ -1080,6 +1080,15 @@ Do you want to save anyway?</translation>
     </message>
 </context>
 <context>
+    <name>ContextHelpDialog</name>
+    <message>
+        <location filename="../sst/ui/widgets/help_hint.py" line="192"/>
+        <location filename="../sst/ui/widgets/help_hint.py" line="200"/>
+        <source>Details</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>MainWindow</name>
     <message>
         <location filename="../sst/ui/main_window.py" line="388"/>
@@ -1278,9 +1287,13 @@ Do you want to save anyway?</translation>
         <translation>English</translation>
     </message>
     <message>
-        <location filename="../sst/ui/main_window.py" line="1737"/>
         <source>Turkce</source>
-        <translation>Turkce</translation>
+        <translation type="vanished">Turkce</translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/main_window.py" line="1737"/>
+        <source>Türkçe</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../sst/ui/main_window.py" line="1754"/>
@@ -2507,27 +2520,202 @@ Do you want to relax rules or relax counts?</source>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="555"/>
-        <source>Keeps the laminate mirrored about the mid-plane so the plies above and below the center stay symmetric.</source>
+        <source>Keeps the laminate mirrored about the mid-plane so the stacking sequence stays symmetric above and below the center.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="556"/>
-        <source>Limits how much the angle may change between neighboring plies.</source>
+        <source>Limits orientation jumps between neighboring plies so adjacent layers do not change angle too abruptly.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="557"/>
-        <source>Controls the orientation order of the first two outer plies on each laminate face.</source>
+        <source>Controls the allowed order of the first two outer plies on each laminate face.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="558"/>
-        <source>Protects the surface zone from ply drops in the first N rows.</source>
+        <source>Keeps ply drops away from the first N rows beneath each surface.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="559"/>
-        <source>Protects the rows closest to the mid-plane from ply drops.</source>
+        <source>Keeps ply drops away from rows closest to the mid-plane.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="562"/>
+        <source>Steers the stacking sequence toward lower interlaminar shear stress.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="564"/>
+        <source>Encourages a more even distribution of orientations through the laminate.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="565"/>
+        <source>Places buckling-sensitive plies where surface support is stronger.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="566"/>
+        <source>Keeps selected angles closer to the surfaces to steer lateral bending behavior.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="568"/>
+        <source>Use HARD when manufacturing or certification requires exact mirror symmetry around the laminate center.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="569"/>
+        <source>Use SOFT only for exploratory runs where a near-symmetric result is acceptable.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="570"/>
+        <source>Lower limits reduce abrupt angle jumps; 45 degrees is a conservative default for many stacks.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="571"/>
+        <source>Enable +45/-45 adjacency only if you intentionally want to preserve the common twin-pair behavior.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="572"/>
+        <source>This rule checks only the first two plies on each outer face, not the whole laminate.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="573"/>
+        <source>Keep at least one surface order enabled, or the rule becomes impossible to satisfy.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="574"/>
+        <source>Use this when outer-skin continuity, appearance, or damage tolerance matters near the surface.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="575"/>
+        <source>Increase the protected row count to push drops deeper into the laminate.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="576"/>
+        <source>Use this when the core zone around the symmetry line should remain uninterrupted.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="577"/>
+        <source>Linear profile makes drops closest to the mid-plane more expensive than drops farther away.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="578"/>
+        <source>Smaller limits force more orientation mixing; larger limits allow longer same-angle blocks.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="579"/>
+        <source>Use this when repeated neighbors are undesirable but do not need to be forbidden outright.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="580"/>
+        <source>Useful when through-thickness shear transfer matters and smoother angle transitions are preferred.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="582"/>
+        <source>Use this to stop one orientation from dominating too much of the laminate.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="583"/>
+        <source>Higher distance power penalizes buckling-sensitive plies more strongly as they move away from the surface.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="584"/>
+        <source>Select only the orientations that truly need to stay near the surface for the intended bending response.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="585"/>
+        <source>Choose the strategy that most directly penalizes the drop-front shape you want to avoid.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="586"/>
+        <source>Overall weight sets importance; sub-weights tune which geometric pattern matters more.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="587"/>
+        <source>Only when mirrored rows are active</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="588"/>
+        <source>Gate by row activity</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="589"/>
+        <source>If enabled, the symmetry penalty is applied only when the mirrored rows are active in at least one panel.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="590"/>
+        <source>Maximum orientation jump (deg)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="591"/>
+        <source>Largest allowed angle change between neighboring plies. Example: 45 blocks a 0 to 90 jump and is stricter than 90.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="592"/>
+        <source>Allow +45/-45 twin pair</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="593"/>
+        <source>Allow +45 / -45 pair</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="606"/>
+        <source>Maximum same-angle run length</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="607"/>
+        <source>Largest number of consecutive plies allowed to use the same orientation.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="608"/>
+        <source>Penalty method</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="610"/>
+        <source>Maximum tracked run length</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="616"/>
+        <source>Preferred surface orientations</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="617"/>
+        <source>Orientations selected here are preferred near the surfaces; the rule penalizes them when they move inward.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2541,28 +2729,8 @@ Do you want to relax rules or relax counts?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="562"/>
-        <source>Pushes the stack toward lower interlaminar shear stress.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="563"/>
         <source>Prefers neighboring +45/-45 twin pairs to reduce coupling effects.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="564"/>
-        <source>Encourages a more even distribution of angles through the laminate.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="565"/>
-        <source>Places plies with buckling sensitivity in positions that improve surface support.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="566"/>
-        <source>Prefers selected angles near the surfaces to steer lateral bending behavior.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2571,133 +2739,8 @@ Do you want to relax rules or relax counts?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="568"/>
-        <source>Use HARD when the laminate must remain exactly mirrored around the center line.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="569"/>
-        <source>Use SOFT only when small symmetry violations may be tolerated in exchange for a better overall solution.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="570"/>
-        <source>Lower maximum angle values make the laminate more conservative and block sharper orientation jumps.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="571"/>
-        <source>Allowing +45/-45 adjacency keeps the common twin pair available even though it creates a 90 degree jump.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="572"/>
-        <source>This rule looks only at the outermost two plies on each face, not the full laminate.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="573"/>
-        <source>Keep at least one allowed order enabled so the rule always has a feasible surface pattern.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="574"/>
-        <source>Use this when the outer surface should stay visually and structurally clean.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="575"/>
-        <source>Increase the protected row count when drops must stay deeper inside the laminate.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="576"/>
-        <source>Use this when the core region must stay uninterrupted near the symmetry line.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="577"/>
-        <source>Linear profile penalizes drops closer to the mid-plane more strongly than drops farther away.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="578"/>
-        <source>A smaller limit forces more angle mixing; a larger limit allows longer same-angle blocks.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="579"/>
-        <source>This is a SOFT preference, useful when repeated neighboring angles should be discouraged rather than forbidden.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="580"/>
-        <source>Useful when through-thickness shear behavior matters and you want the solver to prefer gentler stress transitions.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="581"/>
         <source>This rule rewards nearby +45/-45 twins because that pairing usually reduces extension-bending coupling.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="582"/>
-        <source>Use this to avoid one angle dominating too much of the stack.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="583"/>
-        <source>Higher distance power makes the solver care more strongly about how far a ply moves from the surface.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="584"/>
-        <source>Select the angles that should stay close to the surface; the rule penalizes those angles when they drift inward.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="585"/>
-        <source>Choose a strategy based on which drop-front patterns you want to discourage most strongly.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="586"/>
-        <source>Weight controls overall importance; sub-weights control how each strategy scores its specific pattern.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="587"/>
-        <source>Only when both rows are active</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="588"/>
-        <source>Gate</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="589"/>
-        <source>If enabled, the symmetry angle penalty is applied only when the mirrored rows are active in at least one panel.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="590"/>
-        <source>Maximum angle change (deg)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="591"/>
-        <source>Maximum allowed angle jump between neighboring plies. Example: 45 blocks 0 to 90 jumps and is stricter than 90.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="592"/>
-        <source>Allow +45/-45 neighbors</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="593"/>
-        <source>Allow +45 / -45</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2761,28 +2804,8 @@ Do you want to relax rules or relax counts?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="606"/>
-        <source>Maximum same-angle run</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="607"/>
-        <source>Largest number of consecutive plies allowed to use the same angle.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="608"/>
-        <source>Scoring implementation</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="609"/>
         <source>Selects which internal scoring method is used for the same-angle adjacency penalty.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="610"/>
-        <source>Maximum tracked run</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2811,16 +2834,6 @@ Do you want to relax rules or relax counts?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="616"/>
-        <source>Preferred surface angles</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="617"/>
-        <source>Angles selected here are preferred near the surfaces; the rule penalizes them when they move inward.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="618"/>
         <source>Linear</source>
         <translation type="unfinished"></translation>
@@ -2845,7 +2858,7 @@ Do you want to relax rules or relax counts?</source>
     <name>RuleSetPanel</name>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="1640"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2887"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2893"/>
         <source>Rule Set</source>
         <translation>Rule Set</translation>
     </message>
@@ -2855,7 +2868,7 @@ Do you want to relax rules or relax counts?</source>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="1647"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2891"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2897"/>
         <source>Drop-Off Strategy</source>
         <translation>Drop-Off Strategy</translation>
     </message>
@@ -2863,73 +2876,73 @@ Do you want to relax rules or relax counts?</source>
         <location filename="../sst/ui/panels/rule_panel.py" line="1658"/>
         <location filename="../sst/ui/panels/rule_panel.py" line="1929"/>
         <location filename="../sst/ui/panels/rule_panel.py" line="1944"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2895"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2901"/>
         <source>Enabled</source>
         <translation>Enabled</translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="1661"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2899"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2905"/>
         <source>Enable:</source>
         <translation>Enable:</translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="1696"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2902"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2908"/>
         <source>Drop-Off Strategy:</source>
         <translation>Drop-Off Strategy:</translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="1718"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2906"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2912"/>
         <source>Weight:</source>
         <translation>Weight:</translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="1721"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2918"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2924"/>
         <source>Valley Count Weight:</source>
         <translation>Valley Count Weight:</translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="1729"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2920"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2926"/>
         <source>Valley Depth Weight:</source>
         <translation>Valley Depth Weight:</translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="1738"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2922"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2928"/>
         <source>Angle Valley Count Weight:</source>
         <translation>Angle Valley Count Weight:</translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="1748"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2924"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2930"/>
         <source>Angle Valley Depth Weight:</source>
         <translation>Angle Valley Depth Weight:</translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="1759"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2926"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2932"/>
         <source>Cross Boundary Weight:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="1769"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2928"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2934"/>
         <source>Order Window Size:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="1803"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2893"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2899"/>
         <source>Rule Details</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="1864"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2889"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2895"/>
         <source>TEST LAB</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2967,22 +2980,151 @@ Do you want to relax rules or relax counts?</source>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="2006"/>
-        <source>Hard rejects solutions that violate this rule.</source>
+        <source>Hard: the solver rejects any solution that breaks this rule.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="2007"/>
-        <source>Soft allows violations but adds penalty according to the selected weight.</source>
+        <source>Soft: the solver may keep a violation, but it adds penalty using the selected weight.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="2010"/>
-        <source>This rule is always enforced as Hard.</source>
+        <source>This rule is available only in Hard mode; any violation makes the solution infeasible.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="2012"/>
-        <source>This rule is always scored as Soft; higher weight makes it more important.</source>
+        <source>This rule is available only in Soft mode; increasing weight makes the preference stronger.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2044"/>
+        <source>{label} ({key}): This parameter changes how aggressively the rule is applied.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2062"/>
+        <source>Available choices: {options}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2195"/>
+        <source>{desc} Click for a plain-language explanation, parameter meanings, and the active setting.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2201"/>
+        <source>This help explains the intent of the selected rule, how Hard and Soft modes behave, what each parameter changes, and which values are active right now.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2205"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2270"/>
+        <source>Purpose:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2207"/>
+        <source>Hard / Soft behavior:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2212"/>
+        <source>Practical notes:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2224"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2300"/>
+        <source>Current selection:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2227"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2321"/>
+        <source>Technical keys:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2241"/>
+        <source>Turn the rule on or off, choose Hard or Soft behavior, then tune its parameters if needed.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2244"/>
+        <source>Hover shows a short summary. Click opens the full explanation together with the technical keys used by the configuration.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2251"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2345"/>
+        <source>At a glance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2260"/>
+        <source>{desc} Click for strategy meanings, parameter effects, and the active setting.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2266"/>
+        <source>This help explains what each Drop-Off strategy tries to improve, how the weights affect scoring, and which strategy is selected right now.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2338"/>
+        <source>Hover shows a short summary. Click opens the full strategy explanation with the technical keys used by the configuration.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2871"/>
+        <source>FAST: Basic anti-packaging guard</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2872"/>
+        <source>Lightweight option that mainly discourages adjacent drops, with optional surface protection.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2875"/>
+        <source>SAWTOOTH: Anti-staircase distribution</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2876"/>
+        <source>Discourages staircase-shaped drop fronts across boundaries while also checking packaging and surface protection.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2879"/>
+        <source>SAWTOOTH_ANGLE: Per-angle anti-staircase (recommended)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2880"/>
+        <source>Builds on SAWTOOTH and also prefers jagged valleys inside each angle family (0/90/+45/-45).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2883"/>
+        <source>PLY_DROP_ALTERNATION: Alternate same-angle drops</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2884"/>
+        <source>Prioritizes alternating drop positions for the same angle across neighboring boundaries.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2887"/>
+        <source>SAME_ANGLE_ORDER_BREAK: Break monotonic same-angle order</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2888"/>
+        <source>Breaks repeated row ordering for the same angle inside a configurable window, then applies same-angle alternation and surface protection.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2996,18 +3138,8 @@ Do you want to relax rules or relax counts?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2044"/>
-        <source>{label} ({key}): Adjust this parameter for the rule behavior.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2062"/>
-        <source>Available options: {options}</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="2070"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2297"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2303"/>
         <source>Enabled: {value}</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3018,18 +3150,13 @@ Do you want to relax rules or relax counts?</source>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="2079"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2305"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2311"/>
         <source>Weight: {value}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../sst/ui/panels/rule_panel.py" line="2100"/>
         <source>{label}: {value}</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2195"/>
-        <source>{desc} Click to open the full explanation, parameter meanings, and current setting.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3043,198 +3170,118 @@ Do you want to relax rules or relax counts?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2201"/>
-        <source>This help explains what the selected rule checks, how Hard and Soft behavior differ, what each parameter means, and which setting is currently active.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2205"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2264"/>
-        <source>What it does:</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2210"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2216"/>
         <source>Parameters:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2218"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2294"/>
-        <source>Current Setting:</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2221"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2315"/>
-        <source>Technical Keys:</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2222"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2228"/>
         <source>Rule ID: {rule_id}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2226"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2232"/>
         <source>Technical parameter schema:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2231"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2237"/>
         <source>Technical parameter schema: none</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2235"/>
-        <source>Enable or disable the rule, choose Hard or Soft behavior, then adjust its parameters if needed.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2238"/>
-        <source>Hover shows the short summary. Click opens the full explanation together with the technical keys.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2245"/>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2339"/>
-        <source>Quick Summary</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2254"/>
-        <source>{desc} Click to open the strategy meanings, parameter effects, and current setting.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2256"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2262"/>
         <source>Open the Drop-Off strategy explanation.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2258"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2264"/>
         <source>Drop-Off Strategy - Rule Details</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2260"/>
-        <source>This help explains what each Drop-Off strategy tries to improve, how the weights affect scoring, and which strategy is currently selected.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2266"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2272"/>
         <source>How to read it:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2269"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2275"/>
         <source>Strategies:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2272"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2278"/>
         <source>Available strategy IDs: FAST, SAWTOOTH, SAWTOOTH_ANGLE, PLY_DROP_ALTERNATION, SAME_ANGLE_ORDER_BREAK.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2279"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2285"/>
         <source>{strategy}: {label}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2285"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2291"/>
         <source>Meaning: {detail}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2291"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2297"/>
         <source>Parameter schema: valley_count_weight[int 0..100], valley_depth_weight[int 0..100], angle_valley_count_weight[int 0..100], angle_valley_depth_weight[int 0..100], cross_boundary_weight[int 0..100], same_angle_order_window[int 3..100].</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2298"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2304"/>
         <source>Strategy: {value}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2309"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2315"/>
         <source>Sub-weights: {params}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2316"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2322"/>
         <source>Rule ID: Drop-Off Strategy</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2317"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2323"/>
         <source>Current technical strategy_id={value}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2322"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2328"/>
         <source>Raw strategy params={params}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2329"/>
+        <location filename="../sst/ui/panels/rule_panel.py" line="2335"/>
         <source>Choose the strategy that best matches the drop-front pattern you want to avoid, then tune the overall weight and sub-weights.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2332"/>
-        <source>Hover shows the short summary. Click opens the full strategy explanation and technical keys.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2865"/>
         <source>FAST: Prevent packaging (lightweight)</source>
-        <translation>FAST: Prevent packaging (lightweight)</translation>
+        <translation type="vanished">FAST: Prevent packaging (lightweight)</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2866"/>
         <source>Discourage adjacent drops; optional surface guard.</source>
-        <translation>Discourage adjacent drops; optional surface guard.</translation>
+        <translation type="vanished">Discourage adjacent drops; optional surface guard.</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2869"/>
         <source>SAWTOOTH: Jagged drop distribution (anti-staircase)</source>
-        <translation>SAWTOOTH: Jagged drop distribution (anti-staircase)</translation>
+        <translation type="vanished">SAWTOOTH: Jagged drop distribution (anti-staircase)</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2870"/>
         <source>Discourage staircase patterns across boundaries; includes anti-packaging and surface guard.</source>
-        <translation>Discourage staircase patterns across boundaries; includes anti-packaging and surface guard.</translation>
+        <translation type="vanished">Discourage staircase patterns across boundaries; includes anti-packaging and surface guard.</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2873"/>
         <source>SAWTOOTH_ANGLE: Jagged drops per angle (best)</source>
-        <translation>SAWTOOTH_ANGLE: Jagged drops per angle (best)</translation>
+        <translation type="vanished">SAWTOOTH_ANGLE: Jagged drops per angle (best)</translation>
     </message>
     <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2874"/>
         <source>SAWTOOTH + prefers jagged drop-front valleys within each angle (0/90/+45/-45).</source>
-        <translation>SAWTOOTH + prefers jagged drop-front valleys within each angle (0/90/+45/-45).</translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2877"/>
-        <source>PLY_DROP_ALTERNATION: Alternating same-angle drops</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2878"/>
-        <source>Prioritizes alternating same-angle drops across consecutive boundaries; retains anti-packaging and surface guard.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2881"/>
-        <source>SAME_ANGLE_ORDER_BREAK: Break same-angle order</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../sst/ui/panels/rule_panel.py" line="2882"/>
-        <source>Prioritizes breaking monotonic row order within the same angle over a configurable row window, then applies same-angle alternation, anti-packaging, and surface guard.</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished">SAWTOOTH + prefers jagged drop-front valleys within each angle (0/90/+45/-45).</translation>
     </message>
     <message>
         <source>SAWTOOTH_CROSS: Cross-boundary per angle (fastest)</source>

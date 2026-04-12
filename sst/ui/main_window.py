@@ -1734,7 +1734,7 @@ class MainWindow(QMainWindow):
         if code == LANGUAGE_EN_US:
             return self.tr("English")
         if code == LANGUAGE_TR_TR:
-            return self.tr("Turkce")
+            return self.tr("Türkçe")
         return str(code)
 
     def _is_solve_running(self) -> bool:

@@ -552,45 +552,45 @@ _RULE_TRANSLATION_SOURCES = (
     QCoreApplication.translate("RuleLocalization", "Buckling Placement"),
     QCoreApplication.translate("RuleLocalization", "Surface Angle Preference"),
     QCoreApplication.translate("RuleLocalization", "Drop-Off Strategy"),
-    QCoreApplication.translate("RuleLocalization", "Keeps the laminate mirrored about the mid-plane so the plies above and below the center stay symmetric."),
-    QCoreApplication.translate("RuleLocalization", "Limits how much the angle may change between neighboring plies."),
-    QCoreApplication.translate("RuleLocalization", "Controls the orientation order of the first two outer plies on each laminate face."),
-    QCoreApplication.translate("RuleLocalization", "Protects the surface zone from ply drops in the first N rows."),
-    QCoreApplication.translate("RuleLocalization", "Protects the rows closest to the mid-plane from ply drops."),
+    QCoreApplication.translate("RuleLocalization", "Keeps the laminate mirrored about the mid-plane so the stacking sequence stays symmetric above and below the center."),
+    QCoreApplication.translate("RuleLocalization", "Limits orientation jumps between neighboring plies so adjacent layers do not change angle too abruptly."),
+    QCoreApplication.translate("RuleLocalization", "Controls the allowed order of the first two outer plies on each laminate face."),
+    QCoreApplication.translate("RuleLocalization", "Keeps ply drops away from the first N rows beneath each surface."),
+    QCoreApplication.translate("RuleLocalization", "Keeps ply drops away from rows closest to the mid-plane."),
     QCoreApplication.translate("RuleLocalization", "Caps how many consecutive plies may use the same angle."),
     QCoreApplication.translate("RuleLocalization", "Adds penalty when the same angle appears in adjacent plies."),
-    QCoreApplication.translate("RuleLocalization", "Pushes the stack toward lower interlaminar shear stress."),
+    QCoreApplication.translate("RuleLocalization", "Steers the stacking sequence toward lower interlaminar shear stress."),
     QCoreApplication.translate("RuleLocalization", "Prefers neighboring +45/-45 twin pairs to reduce coupling effects."),
-    QCoreApplication.translate("RuleLocalization", "Encourages a more even distribution of angles through the laminate."),
-    QCoreApplication.translate("RuleLocalization", "Places plies with buckling sensitivity in positions that improve surface support."),
-    QCoreApplication.translate("RuleLocalization", "Prefers selected angles near the surfaces to steer lateral bending behavior."),
+    QCoreApplication.translate("RuleLocalization", "Encourages a more even distribution of orientations through the laminate."),
+    QCoreApplication.translate("RuleLocalization", "Places buckling-sensitive plies where surface support is stronger."),
+    QCoreApplication.translate("RuleLocalization", "Keeps selected angles closer to the surfaces to steer lateral bending behavior."),
     QCoreApplication.translate("RuleLocalization", "Scores ply-drop patterns so the laminate avoids undesirable drop-front shapes."),
-    QCoreApplication.translate("RuleLocalization", "Use HARD when the laminate must remain exactly mirrored around the center line."),
-    QCoreApplication.translate("RuleLocalization", "Use SOFT only when small symmetry violations may be tolerated in exchange for a better overall solution."),
-    QCoreApplication.translate("RuleLocalization", "Lower maximum angle values make the laminate more conservative and block sharper orientation jumps."),
-    QCoreApplication.translate("RuleLocalization", "Allowing +45/-45 adjacency keeps the common twin pair available even though it creates a 90 degree jump."),
-    QCoreApplication.translate("RuleLocalization", "This rule looks only at the outermost two plies on each face, not the full laminate."),
-    QCoreApplication.translate("RuleLocalization", "Keep at least one allowed order enabled so the rule always has a feasible surface pattern."),
-    QCoreApplication.translate("RuleLocalization", "Use this when the outer surface should stay visually and structurally clean."),
-    QCoreApplication.translate("RuleLocalization", "Increase the protected row count when drops must stay deeper inside the laminate."),
-    QCoreApplication.translate("RuleLocalization", "Use this when the core region must stay uninterrupted near the symmetry line."),
-    QCoreApplication.translate("RuleLocalization", "Linear profile penalizes drops closer to the mid-plane more strongly than drops farther away."),
-    QCoreApplication.translate("RuleLocalization", "A smaller limit forces more angle mixing; a larger limit allows longer same-angle blocks."),
-    QCoreApplication.translate("RuleLocalization", "This is a SOFT preference, useful when repeated neighboring angles should be discouraged rather than forbidden."),
-    QCoreApplication.translate("RuleLocalization", "Useful when through-thickness shear behavior matters and you want the solver to prefer gentler stress transitions."),
+    QCoreApplication.translate("RuleLocalization", "Use HARD when manufacturing or certification requires exact mirror symmetry around the laminate center."),
+    QCoreApplication.translate("RuleLocalization", "Use SOFT only for exploratory runs where a near-symmetric result is acceptable."),
+    QCoreApplication.translate("RuleLocalization", "Lower limits reduce abrupt angle jumps; 45 degrees is a conservative default for many stacks."),
+    QCoreApplication.translate("RuleLocalization", "Enable +45/-45 adjacency only if you intentionally want to preserve the common twin-pair behavior."),
+    QCoreApplication.translate("RuleLocalization", "This rule checks only the first two plies on each outer face, not the whole laminate."),
+    QCoreApplication.translate("RuleLocalization", "Keep at least one surface order enabled, or the rule becomes impossible to satisfy."),
+    QCoreApplication.translate("RuleLocalization", "Use this when outer-skin continuity, appearance, or damage tolerance matters near the surface."),
+    QCoreApplication.translate("RuleLocalization", "Increase the protected row count to push drops deeper into the laminate."),
+    QCoreApplication.translate("RuleLocalization", "Use this when the core zone around the symmetry line should remain uninterrupted."),
+    QCoreApplication.translate("RuleLocalization", "Linear profile makes drops closest to the mid-plane more expensive than drops farther away."),
+    QCoreApplication.translate("RuleLocalization", "Smaller limits force more orientation mixing; larger limits allow longer same-angle blocks."),
+    QCoreApplication.translate("RuleLocalization", "Use this when repeated neighbors are undesirable but do not need to be forbidden outright."),
+    QCoreApplication.translate("RuleLocalization", "Useful when through-thickness shear transfer matters and smoother angle transitions are preferred."),
     QCoreApplication.translate("RuleLocalization", "This rule rewards nearby +45/-45 twins because that pairing usually reduces extension-bending coupling."),
-    QCoreApplication.translate("RuleLocalization", "Use this to avoid one angle dominating too much of the stack."),
-    QCoreApplication.translate("RuleLocalization", "Higher distance power makes the solver care more strongly about how far a ply moves from the surface."),
-    QCoreApplication.translate("RuleLocalization", "Select the angles that should stay close to the surface; the rule penalizes those angles when they drift inward."),
-    QCoreApplication.translate("RuleLocalization", "Choose a strategy based on which drop-front patterns you want to discourage most strongly."),
-    QCoreApplication.translate("RuleLocalization", "Weight controls overall importance; sub-weights control how each strategy scores its specific pattern."),
-    QCoreApplication.translate("RuleLocalization", "Only when both rows are active"),
-    QCoreApplication.translate("RuleLocalization", "Gate"),
-    QCoreApplication.translate("RuleLocalization", "If enabled, the symmetry angle penalty is applied only when the mirrored rows are active in at least one panel."),
-    QCoreApplication.translate("RuleLocalization", "Maximum angle change (deg)"),
-    QCoreApplication.translate("RuleLocalization", "Maximum allowed angle jump between neighboring plies. Example: 45 blocks 0 to 90 jumps and is stricter than 90."),
-    QCoreApplication.translate("RuleLocalization", "Allow +45/-45 neighbors"),
-    QCoreApplication.translate("RuleLocalization", "Allow +45 / -45"),
+    QCoreApplication.translate("RuleLocalization", "Use this to stop one orientation from dominating too much of the laminate."),
+    QCoreApplication.translate("RuleLocalization", "Higher distance power penalizes buckling-sensitive plies more strongly as they move away from the surface."),
+    QCoreApplication.translate("RuleLocalization", "Select only the orientations that truly need to stay near the surface for the intended bending response."),
+    QCoreApplication.translate("RuleLocalization", "Choose the strategy that most directly penalizes the drop-front shape you want to avoid."),
+    QCoreApplication.translate("RuleLocalization", "Overall weight sets importance; sub-weights tune which geometric pattern matters more."),
+    QCoreApplication.translate("RuleLocalization", "Only when mirrored rows are active"),
+    QCoreApplication.translate("RuleLocalization", "Gate by row activity"),
+    QCoreApplication.translate("RuleLocalization", "If enabled, the symmetry penalty is applied only when the mirrored rows are active in at least one panel."),
+    QCoreApplication.translate("RuleLocalization", "Maximum orientation jump (deg)"),
+    QCoreApplication.translate("RuleLocalization", "Largest allowed angle change between neighboring plies. Example: 45 blocks a 0 to 90 jump and is stricter than 90."),
+    QCoreApplication.translate("RuleLocalization", "Allow +45/-45 twin pair"),
+    QCoreApplication.translate("RuleLocalization", "Allow +45 / -45 pair"),
     QCoreApplication.translate("RuleLocalization", "Allows adjacent +45 and -45 plies even when the maximum angle change is 45 degrees."),
     QCoreApplication.translate("RuleLocalization", "Allow +45 then -45"),
     QCoreApplication.translate("RuleLocalization", "Allows the first outer ply to be +45 and the second outer ply to be -45."),
@@ -603,18 +603,18 @@ _RULE_TRANSLATION_SOURCES = (
     QCoreApplication.translate("RuleLocalization", "Protected mid-plane rows"),
     QCoreApplication.translate("RuleLocalization", "Number of rows nearest the mid-plane where ply drops should be avoided."),
     QCoreApplication.translate("RuleLocalization", "Linear penalizes rows closest to the mid-plane more strongly. Flat keeps the penalty uniform."),
-    QCoreApplication.translate("RuleLocalization", "Maximum same-angle run"),
-    QCoreApplication.translate("RuleLocalization", "Largest number of consecutive plies allowed to use the same angle."),
-    QCoreApplication.translate("RuleLocalization", "Scoring implementation"),
+    QCoreApplication.translate("RuleLocalization", "Maximum same-angle run length"),
+    QCoreApplication.translate("RuleLocalization", "Largest number of consecutive plies allowed to use the same orientation."),
+    QCoreApplication.translate("RuleLocalization", "Penalty method"),
     QCoreApplication.translate("RuleLocalization", "Selects which internal scoring method is used for the same-angle adjacency penalty."),
-    QCoreApplication.translate("RuleLocalization", "Maximum tracked run"),
+    QCoreApplication.translate("RuleLocalization", "Maximum tracked run length"),
     QCoreApplication.translate("RuleLocalization", "Higher values track longer same-angle runs but can increase objective size and solve cost."),
     QCoreApplication.translate("RuleLocalization", "Distance power"),
     QCoreApplication.translate("RuleLocalization", "Controls how quickly the penalty grows as a targeted ply moves away from the surface."),
     QCoreApplication.translate("RuleLocalization", "Ignore first surface layers"),
     QCoreApplication.translate("RuleLocalization", "Skips the first N surface layers when applying the buckling placement penalty."),
-    QCoreApplication.translate("RuleLocalization", "Preferred surface angles"),
-    QCoreApplication.translate("RuleLocalization", "Angles selected here are preferred near the surfaces; the rule penalizes them when they move inward."),
+    QCoreApplication.translate("RuleLocalization", "Preferred surface orientations"),
+    QCoreApplication.translate("RuleLocalization", "Orientations selected here are preferred near the surfaces; the rule penalizes them when they move inward."),
     QCoreApplication.translate("RuleLocalization", "Linear"),
     QCoreApplication.translate("RuleLocalization", "Flat"),
     QCoreApplication.translate("RuleLocalization", "Legacy"),
@@ -648,19 +648,19 @@ def _localized_rule_name(rule_name: str) -> str:
 def _localized_rule_description(rule_name: str) -> str:
     descriptions = {
         "Symmetry": _rule_tr(
-            "Keeps the laminate mirrored about the mid-plane so the plies above and below the center stay symmetric."
+            "Keeps the laminate mirrored about the mid-plane so the stacking sequence stays symmetric above and below the center."
         ),
         "GeneralDisorientation": _rule_tr(
-            "Limits how much the angle may change between neighboring plies."
+            "Limits orientation jumps between neighboring plies so adjacent layers do not change angle too abruptly."
         ),
         "ExternalPlies": _rule_tr(
-            "Controls the orientation order of the first two outer plies on each laminate face."
+            "Controls the allowed order of the first two outer plies on each laminate face."
         ),
         "NoSurfaceDrop": _rule_tr(
-            "Protects the surface zone from ply drops in the first N rows."
+            "Keeps ply drops away from the first N rows beneath each surface."
         ),
         "NoNearMidplaneDrop": _rule_tr(
-            "Protects the rows closest to the mid-plane from ply drops."
+            "Keeps ply drops away from rows closest to the mid-plane."
         ),
         "MaxGrouping": _rule_tr(
             "Caps how many consecutive plies may use the same angle."
@@ -669,19 +669,19 @@ def _localized_rule_description(rule_name: str) -> str:
             "Adds penalty when the same angle appears in adjacent plies."
         ),
         "InterlaminarShear": _rule_tr(
-            "Pushes the stack toward lower interlaminar shear stress."
+            "Steers the stacking sequence toward lower interlaminar shear stress."
         ),
         "Coupling": _rule_tr(
             "Prefers neighboring +45/-45 twin pairs to reduce coupling effects."
         ),
         "RegularDistribution": _rule_tr(
-            "Encourages a more even distribution of angles through the laminate."
+            "Encourages a more even distribution of orientations through the laminate."
         ),
         "BucklingPlacement": _rule_tr(
-            "Places plies with buckling sensitivity in positions that improve surface support."
+            "Places buckling-sensitive plies where surface support is stronger."
         ),
         "LateralBending": _rule_tr(
-            "Prefers selected angles near the surfaces to steer lateral bending behavior."
+            "Keeps selected angles closer to the surfaces to steer lateral bending behavior."
         ),
         "Drop-Off Strategy": _rule_tr(
             "Scores ply-drop patterns so the laminate avoids undesirable drop-front shapes."
@@ -693,49 +693,49 @@ def _localized_rule_description(rule_name: str) -> str:
 def _localized_rule_help_lines(rule_name: str) -> tuple[str, ...]:
     lines = {
         "Symmetry": (
-            _rule_tr("Use HARD when the laminate must remain exactly mirrored around the center line."),
-            _rule_tr("Use SOFT only when small symmetry violations may be tolerated in exchange for a better overall solution."),
+            _rule_tr("Use HARD when manufacturing or certification requires exact mirror symmetry around the laminate center."),
+            _rule_tr("Use SOFT only for exploratory runs where a near-symmetric result is acceptable."),
         ),
         "GeneralDisorientation": (
-            _rule_tr("Lower maximum angle values make the laminate more conservative and block sharper orientation jumps."),
-            _rule_tr("Allowing +45/-45 adjacency keeps the common twin pair available even though it creates a 90 degree jump."),
+            _rule_tr("Lower limits reduce abrupt angle jumps; 45 degrees is a conservative default for many stacks."),
+            _rule_tr("Enable +45/-45 adjacency only if you intentionally want to preserve the common twin-pair behavior."),
         ),
         "ExternalPlies": (
-            _rule_tr("This rule looks only at the outermost two plies on each face, not the full laminate."),
-            _rule_tr("Keep at least one allowed order enabled so the rule always has a feasible surface pattern."),
+            _rule_tr("This rule checks only the first two plies on each outer face, not the whole laminate."),
+            _rule_tr("Keep at least one surface order enabled, or the rule becomes impossible to satisfy."),
         ),
         "NoSurfaceDrop": (
-            _rule_tr("Use this when the outer surface should stay visually and structurally clean."),
-            _rule_tr("Increase the protected row count when drops must stay deeper inside the laminate."),
+            _rule_tr("Use this when outer-skin continuity, appearance, or damage tolerance matters near the surface."),
+            _rule_tr("Increase the protected row count to push drops deeper into the laminate."),
         ),
         "NoNearMidplaneDrop": (
-            _rule_tr("Use this when the core region must stay uninterrupted near the symmetry line."),
-            _rule_tr("Linear profile penalizes drops closer to the mid-plane more strongly than drops farther away."),
+            _rule_tr("Use this when the core zone around the symmetry line should remain uninterrupted."),
+            _rule_tr("Linear profile makes drops closest to the mid-plane more expensive than drops farther away."),
         ),
         "MaxGrouping": (
-            _rule_tr("A smaller limit forces more angle mixing; a larger limit allows longer same-angle blocks."),
+            _rule_tr("Smaller limits force more orientation mixing; larger limits allow longer same-angle blocks."),
         ),
         "SameAngleAdjacency": (
-            _rule_tr("This is a SOFT preference, useful when repeated neighboring angles should be discouraged rather than forbidden."),
+            _rule_tr("Use this when repeated neighbors are undesirable but do not need to be forbidden outright."),
         ),
         "InterlaminarShear": (
-            _rule_tr("Useful when through-thickness shear behavior matters and you want the solver to prefer gentler stress transitions."),
+            _rule_tr("Useful when through-thickness shear transfer matters and smoother angle transitions are preferred."),
         ),
         "Coupling": (
             _rule_tr("This rule rewards nearby +45/-45 twins because that pairing usually reduces extension-bending coupling."),
         ),
         "RegularDistribution": (
-            _rule_tr("Use this to avoid one angle dominating too much of the stack."),
+            _rule_tr("Use this to stop one orientation from dominating too much of the laminate."),
         ),
         "BucklingPlacement": (
-            _rule_tr("Higher distance power makes the solver care more strongly about how far a ply moves from the surface."),
+            _rule_tr("Higher distance power penalizes buckling-sensitive plies more strongly as they move away from the surface."),
         ),
         "LateralBending": (
-            _rule_tr("Select the angles that should stay close to the surface; the rule penalizes those angles when they drift inward."),
+            _rule_tr("Select only the orientations that truly need to stay near the surface for the intended bending response."),
         ),
         "Drop-Off Strategy": (
-            _rule_tr("Choose a strategy based on which drop-front patterns you want to discourage most strongly."),
-            _rule_tr("Weight controls overall importance; sub-weights control how each strategy scores its specific pattern."),
+            _rule_tr("Choose the strategy that most directly penalizes the drop-front shape you want to avoid."),
+            _rule_tr("Overall weight sets importance; sub-weights tune which geometric pattern matters more."),
         ),
     }
     return lines.get(str(rule_name), ())
@@ -751,21 +751,21 @@ def _localized_param_metadata(
 ) -> Dict[str, str]:
     metadata: Dict[tuple[str, str], Dict[str, str]] = {
         ("Symmetry", "gate_angle_on_joint_activity"): {
-            "label": _rule_tr("Only when both rows are active"),
-            "checkbox_label": _rule_tr("Gate"),
+            "label": _rule_tr("Only when mirrored rows are active"),
+            "checkbox_label": _rule_tr("Gate by row activity"),
             "tooltip": _rule_tr(
-                "If enabled, the symmetry angle penalty is applied only when the mirrored rows are active in at least one panel."
+                "If enabled, the symmetry penalty is applied only when the mirrored rows are active in at least one panel."
             ),
         },
         ("GeneralDisorientation", "max_delta_deg"): {
-            "label": _rule_tr("Maximum angle change (deg)"),
+            "label": _rule_tr("Maximum orientation jump (deg)"),
             "tooltip": _rule_tr(
-                "Maximum allowed angle jump between neighboring plies. Example: 45 blocks 0 to 90 jumps and is stricter than 90."
+                "Largest allowed angle change between neighboring plies. Example: 45 blocks a 0 to 90 jump and is stricter than 90."
             ),
         },
         ("GeneralDisorientation", "allow_pm45_adjacency"): {
-            "label": _rule_tr("Allow +45/-45 neighbors"),
-            "checkbox_label": _rule_tr("Allow +45 / -45"),
+            "label": _rule_tr("Allow +45/-45 twin pair"),
+            "checkbox_label": _rule_tr("Allow +45 / -45 pair"),
             "tooltip": _rule_tr(
                 "Allows adjacent +45 and -45 plies even when the maximum angle change is 45 degrees."
             ),
@@ -809,19 +809,19 @@ def _localized_param_metadata(
             ),
         },
         ("MaxGrouping", "max_group"): {
-            "label": _rule_tr("Maximum same-angle run"),
+            "label": _rule_tr("Maximum same-angle run length"),
             "tooltip": _rule_tr(
-                "Largest number of consecutive plies allowed to use the same angle."
+                "Largest number of consecutive plies allowed to use the same orientation."
             ),
         },
         ("SameAngleAdjacency", "impl"): {
-            "label": _rule_tr("Scoring implementation"),
+            "label": _rule_tr("Penalty method"),
             "tooltip": _rule_tr(
                 "Selects which internal scoring method is used for the same-angle adjacency penalty."
             ),
         },
         ("SameAngleAdjacency", "max_len_track"): {
-            "label": _rule_tr("Maximum tracked run"),
+            "label": _rule_tr("Maximum tracked run length"),
             "tooltip": _rule_tr(
                 "Higher values track longer same-angle runs but can increase objective size and solve cost."
             ),
@@ -839,9 +839,9 @@ def _localized_param_metadata(
             ),
         },
         ("LateralBending", "surface_angles"): {
-            "label": _rule_tr("Preferred surface angles"),
+            "label": _rule_tr("Preferred surface orientations"),
             "tooltip": _rule_tr(
-                "Angles selected here are preferred near the surfaces; the rule penalizes them when they move inward."
+                "Orientations selected here are preferred near the surfaces; the rule penalizes them when they move inward."
             ),
         },
     }
@@ -2003,13 +2003,13 @@ class RuleSetPanel(QGroupBox):
         supports_soft = bool(rule_def.get("supports_soft"))
         if supports_hard and supports_soft:
             return [
-                self.tr("Hard rejects solutions that violate this rule."),
-                self.tr("Soft allows violations but adds penalty according to the selected weight."),
+                self.tr("Hard: the solver rejects any solution that breaks this rule."),
+                self.tr("Soft: the solver may keep a violation, but it adds penalty using the selected weight."),
             ]
         if supports_hard:
-            return [self.tr("This rule is always enforced as Hard.")]
+            return [self.tr("This rule is available only in Hard mode; any violation makes the solution infeasible.")]
         if supports_soft:
-            return [self.tr("This rule is always scored as Soft; higher weight makes it more important.")]
+            return [self.tr("This rule is available only in Soft mode; increasing weight makes the preference stronger.")]
         return []
 
     def _build_parameter_help_lines(self, rule_name: str, rule_def: Dict[str, Any]) -> List[str]:
@@ -2041,7 +2041,7 @@ class RuleSetPanel(QGroupBox):
                 )
             else:
                 lines.append(
-                    self.tr("{label} ({key}): Adjust this parameter for the rule behavior.").format(
+                    self.tr("{label} ({key}): This parameter changes how aggressively the rule is applied.").format(
                         label=label,
                         key=param_name,
                     )
@@ -2059,7 +2059,7 @@ class RuleSetPanel(QGroupBox):
                 ]
                 if option_labels:
                     lines.append(
-                        self.tr("Available options: {options}").format(
+                        self.tr("Available choices: {options}").format(
                             options=", ".join(option_labels)
                         )
                     )
@@ -2192,20 +2192,26 @@ class RuleSetPanel(QGroupBox):
         display_name = _localized_rule_name(name)
         description = _localized_rule_description(name) or str(rule_def.get("description", "")).strip()
         short_hint = self.tr(
-            "{desc} Click to open the full explanation, parameter meanings, and current setting."
+            "{desc} Click for a plain-language explanation, parameter meanings, and the active setting."
         ).format(
             desc=(description or self.tr("Open the full rule explanation."))
         )
         title = self.tr("{name} - Rule Details").format(name=display_name)
         intro = self.tr(
-            "This help explains what the selected rule checks, how Hard and Soft behavior differ, what each parameter means, and which setting is currently active."
+            "This help explains the intent of the selected rule, how Hard and Soft modes behave, what each parameter changes, and which values are active right now."
         )
 
         detail_lines: List[str] = [
-            self.tr("What it does:"),
+            self.tr("Purpose:"),
             description,
+            self.tr("Hard / Soft behavior:"),
         ]
         detail_lines.extend(self._build_mode_behavior_lines(rule_def))
+        detail_lines.extend(
+            [
+                self.tr("Practical notes:"),
+            ]
+        )
         detail_lines.extend(_localized_rule_help_lines(name))
         detail_lines.append(self.tr("Parameters:"))
         detail_lines.extend(self._build_parameter_help_lines(name, rule_def))
@@ -2215,10 +2221,10 @@ class RuleSetPanel(QGroupBox):
         if widget is not None:
             current_cfg = widget.get_config()
         if current_cfg:
-            detail_lines.append(self.tr("Current Setting:"))
+            detail_lines.append(self.tr("Current selection:"))
             detail_lines.extend(self._build_current_setting_lines(name, rule_def, current_cfg))
 
-        detail_lines.append(self.tr("Technical Keys:"))
+        detail_lines.append(self.tr("Technical keys:"))
         detail_lines.append(self.tr("Rule ID: {rule_id}").format(rule_id=name))
         detail_lines.append(self._rule_props_line(rule_def))
         params = rule_def.get("params")
@@ -2232,17 +2238,17 @@ class RuleSetPanel(QGroupBox):
 
         visual_lines = (
             description or display_name,
-            self.tr("Enable or disable the rule, choose Hard or Soft behavior, then adjust its parameters if needed."),
+            self.tr("Turn the rule on or off, choose Hard or Soft behavior, then tune its parameters if needed."),
         )
         note = self.tr(
-            "Hover shows the short summary. Click opens the full explanation together with the technical keys."
+            "Hover shows a short summary. Click opens the full explanation together with the technical keys used by the configuration."
         )
         return ContextHelpContent(
             short_hint=short_hint,
             title=title,
             intro_text=intro,
             detail_lines=tuple(detail_lines),
-            visual_title=self.tr("Quick Summary"),
+            visual_title=self.tr("At a glance"),
             visual_lines=visual_lines,
             closing_note=note,
         )
@@ -2251,17 +2257,17 @@ class RuleSetPanel(QGroupBox):
         cfg = self.get_drop_off_config()
         description = _localized_rule_description("Drop-Off Strategy")
         short_hint = self.tr(
-            "{desc} Click to open the strategy meanings, parameter effects, and current setting."
+            "{desc} Click for strategy meanings, parameter effects, and the active setting."
         ).format(
             desc=(description or self.tr("Open the Drop-Off strategy explanation."))
         )
         title = self.tr("Drop-Off Strategy - Rule Details")
         intro = self.tr(
-            "This help explains what each Drop-Off strategy tries to improve, how the weights affect scoring, and which strategy is currently selected."
+            "This help explains what each Drop-Off strategy tries to improve, how the weights affect scoring, and which strategy is selected right now."
         )
 
         detail_lines: List[str] = [
-            self.tr("What it does:"),
+            self.tr("Purpose:"),
             description,
             self.tr("How to read it:"),
         ]
@@ -2291,7 +2297,7 @@ class RuleSetPanel(QGroupBox):
                 "Parameter schema: valley_count_weight[int 0..100], valley_depth_weight[int 0..100], angle_valley_count_weight[int 0..100], angle_valley_depth_weight[int 0..100], cross_boundary_weight[int 0..100], same_angle_order_window[int 3..100]."
             )
         )
-        detail_lines.append(self.tr("Current Setting:"))
+        detail_lines.append(self.tr("Current selection:"))
         detail_lines.extend(
             [
                 self.tr("Enabled: {value}").format(value=self._localized_yes_no(cfg.get("enabled"))),
@@ -2312,7 +2318,7 @@ class RuleSetPanel(QGroupBox):
         )
         detail_lines.extend(
             [
-                self.tr("Technical Keys:"),
+                self.tr("Technical keys:"),
                 self.tr("Rule ID: Drop-Off Strategy"),
                 self.tr("Current technical strategy_id={value}").format(
                     value=self._format_help_value(cfg.get("strategy_id"))
@@ -2329,14 +2335,14 @@ class RuleSetPanel(QGroupBox):
             self.tr("Choose the strategy that best matches the drop-front pattern you want to avoid, then tune the overall weight and sub-weights."),
         )
         note = self.tr(
-            "Hover shows the short summary. Click opens the full strategy explanation and technical keys."
+            "Hover shows a short summary. Click opens the full strategy explanation with the technical keys used by the configuration."
         )
         return ContextHelpContent(
             short_hint=short_hint,
             title=title,
             intro_text=intro,
             detail_lines=tuple(detail_lines),
-            visual_title=self.tr("Quick Summary"),
+            visual_title=self.tr("At a glance"),
             visual_lines=visual_lines,
             closing_note=note,
         )
@@ -2862,24 +2868,24 @@ class RuleSetPanel(QGroupBox):
     def _drop_strategy_labels(self) -> Dict[str, tuple[str, str]]:
         return {
             "FAST": (
-                self.tr("FAST: Prevent packaging (lightweight)"),
-                self.tr("Discourage adjacent drops; optional surface guard."),
+                self.tr("FAST: Basic anti-packaging guard"),
+                self.tr("Lightweight option that mainly discourages adjacent drops, with optional surface protection."),
             ),
             "SAWTOOTH": (
-                self.tr("SAWTOOTH: Jagged drop distribution (anti-staircase)"),
-                self.tr("Discourage staircase patterns across boundaries; includes anti-packaging and surface guard."),
+                self.tr("SAWTOOTH: Anti-staircase distribution"),
+                self.tr("Discourages staircase-shaped drop fronts across boundaries while also checking packaging and surface protection."),
             ),
             "SAWTOOTH_ANGLE": (
-                self.tr("SAWTOOTH_ANGLE: Jagged drops per angle (best)"),
-                self.tr("SAWTOOTH + prefers jagged drop-front valleys within each angle (0/90/+45/-45)."),
+                self.tr("SAWTOOTH_ANGLE: Per-angle anti-staircase (recommended)"),
+                self.tr("Builds on SAWTOOTH and also prefers jagged valleys inside each angle family (0/90/+45/-45)."),
             ),
             "PLY_DROP_ALTERNATION": (
-                self.tr("PLY_DROP_ALTERNATION: Alternating same-angle drops"),
-                self.tr("Prioritizes alternating same-angle drops across consecutive boundaries; retains anti-packaging and surface guard."),
+                self.tr("PLY_DROP_ALTERNATION: Alternate same-angle drops"),
+                self.tr("Prioritizes alternating drop positions for the same angle across neighboring boundaries."),
             ),
             "SAME_ANGLE_ORDER_BREAK": (
-                self.tr("SAME_ANGLE_ORDER_BREAK: Break same-angle order"),
-                self.tr("Prioritizes breaking monotonic row order within the same angle over a configurable row window, then applies same-angle alternation, anti-packaging, and surface guard."),
+                self.tr("SAME_ANGLE_ORDER_BREAK: Break monotonic same-angle order"),
+                self.tr("Breaks repeated row ordering for the same angle inside a configurable window, then applies same-angle alternation and surface protection."),
             ),
         }
 

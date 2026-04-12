@@ -51,28 +51,28 @@ def test_main_window_runtime_language_switch_updates_labels(qapp):
     QTest.qWait(20)
     assert "Adjacent Angle Change" in rule_card._title_label.text()
     assert rule_panel._rule_detail_help_button is not None
-    assert "click to open the full explanation" in rule_panel._rule_detail_help_button.toolTip().lower()
+    assert "click for a plain-language explanation" in rule_panel._rule_detail_help_button.toolTip().lower()
     assert (
         rule_panel._rule_widgets["GeneralDisorientation"]
         ._param_rows["max_delta_deg"]["label"]
         .text()
-        == "Maximum angle change (deg):"
+        == "Maximum orientation jump (deg):"
     )
 
     manager.set_language(LANGUAGE_TR_TR, persist=False)
     QTest.qWait(20)
 
-    assert window._dev_mode_checkbox.text() == "Gelistirici Modu"
+    assert window._dev_mode_checkbox.text() == "Geliştirici Modu"
     assert window._status_label.text().startswith("Durum:")
     assert window._workflow_stepper._buttons[1].text().startswith("1 ")
     assert window._workflow_stepper._buttons[4].text().startswith("4 ")
-    assert "Komsu aci gecisi" in rule_card._title_label.text()
-    assert "tiklayin" in rule_panel._rule_detail_help_button.toolTip().lower()
+    assert "Komşu açı geçişi" in rule_card._title_label.text()
+    assert "tıklayın" in rule_panel._rule_detail_help_button.toolTip().lower()
     assert (
         rule_panel._rule_widgets["GeneralDisorientation"]
         ._param_rows["max_delta_deg"]["label"]
         .text()
-        == "Maksimum aci gecisi (deg):"
+        == "Maksimum açı geçişi (deg):"
     )
 
     manager.set_language(LANGUAGE_EN_US, persist=False)
@@ -87,7 +87,7 @@ def test_main_window_runtime_language_switch_updates_labels(qapp):
         rule_panel._rule_widgets["GeneralDisorientation"]
         ._param_rows["max_delta_deg"]["label"]
         .text()
-        == "Maximum angle change (deg):"
+        == "Maximum orientation jump (deg):"
     )
 
     window.close()

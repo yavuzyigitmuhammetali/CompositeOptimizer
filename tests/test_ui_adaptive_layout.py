@@ -418,7 +418,7 @@ def test_rule_panel_detail_help_button_has_hover_and_full_props_dialog(qapp, mon
     help_button = panel._rule_detail_help_button
     assert help_button.text() == "?"
     assert help_button.isVisible()
-    assert "click to open" in help_button.toolTip().lower()
+    assert "click for strategy meanings" in help_button.toolTip().lower()
 
     # Drop-Off card is selected by default; help should include strategy props.
     help_button.click()
@@ -431,13 +431,13 @@ def test_rule_panel_detail_help_button_has_hover_and_full_props_dialog(qapp, mon
     card = panel._rule_cards["GeneralDisorientation"]
     QTest.mouseClick(card, Qt.MouseButton.LeftButton)
     QTest.qWait(10)
-    assert "limits how much the angle may change" in help_button.toolTip().lower()
+    assert "limits orientation jumps between neighboring plies" in help_button.toolTip().lower()
 
     help_button.click()
     assert "Adjacent Angle Change" in opened[-1]["title"]
     assert any("max_delta_deg" in line for line in opened[-1]["detail_lines"])
     assert any("allow_pm45_adjacency" in line for line in opened[-1]["detail_lines"])
-    assert any("Current Setting" in line for line in opened[-1]["detail_lines"])
+    assert any("Current selection" in line for line in opened[-1]["detail_lines"])
     assert not any("Tikla" in line or "Kisa ozet" in line for line in opened[-1]["detail_lines"])
 
     # Every rule card should provide a short hover hint when selected.
@@ -448,6 +448,47 @@ def test_rule_panel_detail_help_button_has_hover_and_full_props_dialog(qapp, mon
         assert help_button.toolTip().strip()
 
     panel.close()
+
+
+@pytest.mark.smoke
+def test_context_help_dialog_uses_scroll_layout_and_fits_screen(qapp):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from sst.ui.widgets.help_hint import ContextHelpContent, ContextHelpDialog
+
+    dialog = ContextHelpDialog(
+        content=ContextHelpContent(
+            short_hint="hint",
+            title="Rule Details",
+            intro_text="A long-form explanation should remain readable on smaller screens.",
+            detail_lines=(
+                "Purpose:",
+                "Explain the rule in plain language.",
+                "Parameters:",
+                "Alpha: First setting.",
+                "Beta: Second setting.",
+                "Technical keys:",
+                "rule_id=demo",
+                "param_alpha=true",
+            )
+            * 8,
+            visual_title="At a glance",
+            visual_lines=("Short summary", "Actionable next step"),
+            closing_note="Closing note",
+        )
+    )
+    dialog.show()
+    QTest.qWait(20)
+
+    assert dialog._scroll_area is not None
+    assert dialog._scroll_area.widgetResizable()
+    assert dialog._scroll_area.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    available = dialog._available_geometry()
+    assert dialog.width() <= available.width()
+    assert dialog.height() <= available.height()
+
+    dialog.close()
 
 
 @pytest.mark.smoke

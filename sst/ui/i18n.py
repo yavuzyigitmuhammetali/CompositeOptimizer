@@ -22,7 +22,7 @@ class LanguageOption:
 LANGUAGE_OPTIONS: tuple[LanguageOption, ...] = (
     LanguageOption(LANGUAGE_SYSTEM, "System"),
     LanguageOption(LANGUAGE_EN_US, "English"),
-    LanguageOption(LANGUAGE_TR_TR, "Turkce"),
+    LanguageOption(LANGUAGE_TR_TR, "Türkçe"),
 )
 
 

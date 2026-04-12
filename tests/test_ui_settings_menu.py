@@ -399,6 +399,8 @@ def test_night_theme_styles_explicit_input_surfaces_and_borders():
     assert "QScrollBar:vertical" in stylesheet
     assert "QScrollBar:horizontal" in stylesheet
     assert "QScrollBar::handle:vertical:pressed" in stylesheet
+    assert 'QDialog#contextHelpDialog' in stylesheet
+    assert 'QLabel[helpTitle="true"]' in stylesheet
     assert "image: none;" in stylesheet
     assert "background-color: transparent;" in stylesheet
     assert f"alternate-background-color: {tokens.colors.surface_alt};" in stylesheet
