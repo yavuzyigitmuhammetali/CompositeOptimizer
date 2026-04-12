@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
 
 from sst.ui.adaptive import ViewportClass
 from sst.ui.dialogs.abd_report_dialog import AbdReportDialog
-from sst.ui.leaderboard_state import leaderboard_fingerprint
+from sst.ui.leaderboard_state import leaderboard_entry_fingerprint, leaderboard_fingerprint
 from sst.ui.platform import open_path_in_file_manager
 from sst.ui.theme import polish_window_surface
 from sst.ui.xlsx_export import WorkbookCell, WorksheetSpec, write_workbook
@@ -59,6 +59,9 @@ class RunSnapshot:
     effective_auto_next_time_sec: Optional[int] = None
     effective_auto_next_penalty: Optional[int] = None
     bans_applied: Optional[int] = None
+
+
+_ALL_RUNS_SELECTOR_DATA = 0
 
 
 class _DetailedPdfExportWorker(QObject):
@@ -227,14 +230,16 @@ class ResultsPanel(QWidget):
 
         # Avoid QComboBox emitting currentIndexChanged during widget construction on some platforms.
         self._run_selector_combo.blockSignals(True)
+        self._run_selector_combo.addItem(self.tr("All (session)"), _ALL_RUNS_SELECTOR_DATA)
         self._run_selector_combo.addItem(self.tr("Live (current run)"), None)
         self._run_selector_combo.setCurrentIndex(0)
         self._run_selector_combo.blockSignals(False)
 
-        self._leaderboard_table = QTableWidget(0, 5)
+        self._leaderboard_table = QTableWidget(0, 6)
         self._leaderboard_table.setHorizontalHeaderLabels(
             [
                 self.tr("Rank"),
+                self.tr("Run"),
                 self.tr("Penalty"),
                 self.tr("Found (s)"),
                 self.tr("Solution ID"),
@@ -407,12 +412,13 @@ class ResultsPanel(QWidget):
         """Reset LIVE session history (called on Stop → Start)."""
         self._runs = {}
         self._live_run_id = None
-        self._selected_run_id = None
+        self._selected_run_id = _ALL_RUNS_SELECTOR_DATA
         self._selected_signature_by_run = {}
         self._live_session_active = False
 
         self._run_selector_combo.blockSignals(True)
         self._run_selector_combo.clear()
+        self._run_selector_combo.addItem(self.tr("All (session)"), _ALL_RUNS_SELECTOR_DATA)
         self._run_selector_combo.addItem(self.tr("Live (current run)"), None)
         self._run_selector_combo.setCurrentIndex(0)
         self._run_selector_combo.blockSignals(False)
@@ -446,6 +452,7 @@ class ResultsPanel(QWidget):
         """Start a new LIVE run (new seed/run_id) inside the current session."""
         run_id_i = int(run_id)
         seed_i = int(seed)
+        was_session_active = bool(self._live_session_active)
 
         self._live_session_active = True
         self._topn_available = True
@@ -455,7 +462,6 @@ class ResultsPanel(QWidget):
         self._go_live_button.setVisible(True)
 
         self._live_run_id = run_id_i
-        self._selected_run_id = None
 
         snapshot = self._runs.get(run_id_i)
         if snapshot is None:
@@ -483,29 +489,21 @@ class ResultsPanel(QWidget):
 
         # Clear only the live view for the new run.
         snapshot.topn_entries = []
-        self._selected_leaderboard_entry = None
-        self._leaderboard_selected_signature = None
         self._selected_signature_by_run[None] = None
 
-        self._run_selector_combo.blockSignals(True)
-        self._run_selector_combo.setCurrentIndex(0)
-        self._run_selector_combo.blockSignals(False)
-        self._update_history_indicator()
-        self._update_session_stats()
+        if not was_session_active:
+            self._selected_run_id = _ALL_RUNS_SELECTOR_DATA
+            self._selected_leaderboard_entry = None
+            self._leaderboard_selected_signature = None
+            self._selected_signature_by_run[_ALL_RUNS_SELECTOR_DATA] = None
+            self._run_selector_combo.blockSignals(True)
+            self._run_selector_combo.setCurrentIndex(0)
+            self._run_selector_combo.blockSignals(False)
+        elif self._selected_run_id is None:
+            self._selected_leaderboard_entry = None
+            self._leaderboard_selected_signature = None
 
-        self.update_leaderboard([])
-        self._preview_label.setText(self.tr("No solution to display"))
-        self._preview_label.setPixmap(QPixmap())
-        self._preview_stack.setCurrentWidget(self._preview_label)
-        self._details_text.setText("")
-        self._export_json_button.setEnabled(False)
-        self._export_png_button.setEnabled(False)
-        self._export_excel_button.setEnabled(False)
-        self._open_folder_button.setEnabled(False)
-        self._set_detailed_export_available(False)
-        self._set_abd_available(False, self.tr("Select a solution first."))
-
-        self._save_run_button.setEnabled(True)
+        self._refresh_current_view()
         self._save_session_button.setEnabled(True)
 
     def archive_run(self, *, run_id: int, seed: int) -> None:
@@ -539,14 +537,17 @@ class ResultsPanel(QWidget):
         snapshot.topn_entries = list(entries)
 
         should_render = False
-        if self._selected_run_id is None and self._live_run_id == run_id_i:
+        if self._selected_run_id == _ALL_RUNS_SELECTOR_DATA:
+            should_render = True
+        elif self._selected_run_id is None and self._live_run_id == run_id_i:
             should_render = True
         if self._selected_run_id is not None and self._selected_run_id == run_id_i:
             should_render = True
         if should_render:
-            self.update_leaderboard(entries)
+            self._refresh_current_view()
         else:
             self._update_history_indicator()
+            self._update_session_stats()
 
     def _index_for_run_id(self, run_id: int) -> int:
         for idx in range(self._run_selector_combo.count()):
@@ -559,13 +560,22 @@ class ResultsPanel(QWidget):
         if not hasattr(self, "_export_json_button"):
             return
         data = self._run_selector_combo.currentData()
+        if data == _ALL_RUNS_SELECTOR_DATA:
+            self._selected_run_id = _ALL_RUNS_SELECTOR_DATA
+            self._leaderboard_selected_signature = self._selected_signature_by_run.get(
+                _ALL_RUNS_SELECTOR_DATA
+            )
+            self._selected_leaderboard_entry = None
+            self._export_json_button.setEnabled(False)
+            self._export_png_button.setEnabled(False)
+            self._export_excel_button.setEnabled(False)
+            self._open_folder_button.setEnabled(False)
+            self._set_detailed_export_available(False)
+            self._update_abd_button_state()
+            self._refresh_current_view()
+            return
         if data is None:
             self._selected_run_id = None
-            entries: List[Dict[str, Any]] = []
-            if self._live_run_id is not None:
-                snap = self._runs.get(self._live_run_id)
-                if snap is not None:
-                    entries = list(snap.topn_entries)
             self._leaderboard_selected_signature = self._selected_signature_by_run.get(None)
             self._selected_leaderboard_entry = None
             self._export_json_button.setEnabled(False)
@@ -574,9 +584,7 @@ class ResultsPanel(QWidget):
             self._open_folder_button.setEnabled(False)
             self._set_detailed_export_available(False)
             self._update_abd_button_state()
-            self.update_leaderboard(entries)
-            self._update_history_indicator()
-            self._update_session_stats()
+            self._refresh_current_view()
             return
 
         try:
@@ -594,12 +602,13 @@ class ResultsPanel(QWidget):
         self._open_folder_button.setEnabled(False)
         self._set_detailed_export_available(False)
         self._update_abd_button_state()
-        self.update_leaderboard(entries)
-        self._update_history_indicator()
-        self._update_session_stats()
+        self._refresh_current_view()
 
     def _go_to_live_run(self) -> None:
-        self._run_selector_combo.setCurrentIndex(0)
+        for idx in range(self._run_selector_combo.count()):
+            if self._run_selector_combo.itemData(idx) is None:
+                self._run_selector_combo.setCurrentIndex(idx)
+                break
 
     def _on_topn_toggle_changed(self, expanded: bool) -> None:
         self._topn_expanded = bool(expanded)
@@ -683,36 +692,165 @@ class ResultsPanel(QWidget):
         return 48
 
     def _update_history_indicator(self) -> None:
-        viewing_history = self._selected_run_id is not None
-        self._history_indicator_label.setVisible(bool(viewing_history))
-        self._go_live_button.setEnabled(bool(viewing_history))
+        if not self._live_session_active:
+            self._history_indicator_label.setVisible(False)
+            self._go_live_button.setEnabled(False)
+            return
+        if self._selected_run_id == _ALL_RUNS_SELECTOR_DATA:
+            self._history_indicator_label.setText(
+                self.tr("Showing all unique session results — live updates are included automatically")
+            )
+            self._history_indicator_label.setVisible(True)
+            self._go_live_button.setEnabled(True)
+            return
+        if self._selected_run_id is not None:
+            self._history_indicator_label.setText(
+                self.tr("Viewing Run {run_id} history — live updates continue in background").format(
+                    run_id=int(self._selected_run_id)
+                )
+            )
+            self._history_indicator_label.setVisible(True)
+            self._go_live_button.setEnabled(True)
+            return
+        self._history_indicator_label.setVisible(False)
+        self._go_live_button.setEnabled(False)
 
     def _update_session_stats(self) -> None:
-        snap = self._selected_run_snapshot()
-        if snap is None:
-            self._session_stats_label.setVisible(False)
-            self._session_stats_label.setText("")
-            return
-        if str(snap.mode).upper() != "LIVE_DIVERSIFIED":
+        if not self._live_session_active or not self._runs:
             self._session_stats_label.setVisible(False)
             self._session_stats_label.setText("")
             return
 
         parts: List[str] = []
-        if snap.next_count is not None:
-            parts.append(f"next_count={int(snap.next_count)}")
-        if snap.ban_count is not None:
-            parts.append(f"ban_count={int(snap.ban_count)}")
-        if snap.bans_applied is not None:
-            parts.append(f"bans_applied={int(snap.bans_applied)}")
-        if snap.effective_auto_next_time_sec is not None:
-            parts.append(f"auto_next_time={int(snap.effective_auto_next_time_sec)}s")
-        if snap.effective_auto_next_penalty is not None:
-            parts.append(f"auto_next_penalty≤{int(snap.effective_auto_next_penalty)}")
-        self._session_stats_label.setText(
-            self.tr("Diversified: {stats}").format(stats=", ".join(parts))
-        )
+        if self._selected_run_id == _ALL_RUNS_SELECTOR_DATA:
+            parts.append(
+                self.tr("Session: {solutions} unique solutions across {runs} runs.").format(
+                    solutions=len(self._session_unique_entries()),
+                    runs=len(self._runs),
+                )
+            )
+            parts.append(self.tr("Lower penalty is better."))
+        else:
+            snap = self._selected_run_snapshot()
+            if snap is None:
+                self._session_stats_label.setVisible(False)
+                self._session_stats_label.setText("")
+                return
+            label = (
+                self.tr("Current run")
+                if self._selected_run_id is None
+                else self.tr("Run {run_id}").format(run_id=int(snap.run_id))
+            )
+            parts.append(
+                self.tr("{label}: {solutions} unique solutions.").format(
+                    label=label,
+                    solutions=len(snap.topn_entries),
+                )
+            )
+            parts.append(self.tr("Lower penalty is better."))
+            if str(snap.mode).upper() == "LIVE_DIVERSIFIED":
+                diversified_parts: List[str] = []
+                if snap.next_count is not None:
+                    diversified_parts.append(f"next_count={int(snap.next_count)}")
+                if snap.ban_count is not None:
+                    diversified_parts.append(f"ban_count={int(snap.ban_count)}")
+                if snap.bans_applied is not None:
+                    diversified_parts.append(f"bans_applied={int(snap.bans_applied)}")
+                if snap.effective_auto_next_time_sec is not None:
+                    diversified_parts.append(f"auto_next_time={int(snap.effective_auto_next_time_sec)}s")
+                if snap.effective_auto_next_penalty is not None:
+                    diversified_parts.append(f"auto_next_penalty≤{int(snap.effective_auto_next_penalty)}")
+                if diversified_parts:
+                    parts.append(
+                        self.tr("Diversified: {stats}").format(stats=", ".join(diversified_parts))
+                    )
+        self._session_stats_label.setText(" ".join(parts))
         self._session_stats_label.setVisible(True)
+
+    @staticmethod
+    def _normalize_positive_int(value: Any) -> Optional[int]:
+        try:
+            normalized = int(value)
+        except Exception:
+            return None
+        return normalized if normalized > 0 else None
+
+    @staticmethod
+    def _entry_payload(entry: Dict[str, Any]) -> Dict[str, Any]:
+        payload = entry.get("payload")
+        return dict(payload) if isinstance(payload, dict) else {}
+
+    def _entry_run_id(self, entry: Dict[str, Any]) -> Optional[int]:
+        payload = self._entry_payload(entry)
+        return self._normalize_positive_int(payload.get("run_id", entry.get("run_id")))
+
+    def _entry_sort_key(self, entry: Dict[str, Any]) -> Tuple[int, int, int, int]:
+        payload = self._entry_payload(entry)
+        try:
+            penalty = int(entry.get("soft_penalty_total", 10**9) or 10**9)
+        except Exception:
+            penalty = 10**9
+        try:
+            timestamp = int(
+                entry.get("timestamp_ms", payload.get("timestamp_ms", 10**15)) or 10**15
+            )
+        except Exception:
+            timestamp = 10**15
+        run_id = self._entry_run_id(entry) or 10**9
+        try:
+            solution_id = int(
+                entry.get("solution_id", payload.get("solution_id", 10**9)) or 10**9
+            )
+        except Exception:
+            solution_id = 10**9
+        return (penalty, timestamp, run_id, solution_id)
+
+    def _entry_with_run_context(self, entry: Dict[str, Any], *, fallback_run_id: int) -> Dict[str, Any]:
+        normalized = dict(entry)
+        run_id = self._entry_run_id(entry) or int(fallback_run_id)
+        normalized["run_id"] = run_id
+        payload = self._entry_payload(entry)
+        if payload:
+            payload.setdefault("run_id", run_id)
+            normalized["payload"] = payload
+        return normalized
+
+    def _session_unique_entries(self) -> List[Dict[str, Any]]:
+        unique_entries: Dict[str, Dict[str, Any]] = {}
+        for run_id in sorted(self._runs.keys()):
+            snapshot = self._runs.get(int(run_id))
+            if snapshot is None:
+                continue
+            for entry in snapshot.topn_entries:
+                if not isinstance(entry, dict):
+                    continue
+                normalized = self._entry_with_run_context(entry, fallback_run_id=int(run_id))
+                signature = str(normalized.get("signature", "") or "")
+                identity = signature or leaderboard_entry_fingerprint(normalized)
+                previous = unique_entries.get(identity)
+                if previous is None or self._entry_sort_key(normalized) < self._entry_sort_key(previous):
+                    unique_entries[identity] = normalized
+        return sorted(unique_entries.values(), key=self._entry_sort_key)
+
+    def _current_view_entries(self) -> List[Dict[str, Any]]:
+        if self._selected_run_id == _ALL_RUNS_SELECTOR_DATA:
+            return self._session_unique_entries()
+        if self._selected_run_id is None:
+            if self._live_run_id is None:
+                return []
+            snapshot = self._runs.get(int(self._live_run_id))
+            return list(snapshot.topn_entries) if snapshot is not None else []
+        snapshot = self._runs.get(int(self._selected_run_id))
+        return list(snapshot.topn_entries) if snapshot is not None else []
+
+    def _refresh_current_view(self) -> None:
+        self.update_leaderboard(self._current_view_entries())
+        self._update_history_indicator()
+        self._update_session_stats()
+        self._save_run_button.setEnabled(
+            bool(self._live_session_active) and self._selected_run_id != _ALL_RUNS_SELECTOR_DATA
+        )
+        self._save_session_button.setEnabled(bool(self._live_session_active))
 
     def update_live_diversified_effective_thresholds(
         self, *, effective_time_sec: int, effective_penalty: int
@@ -789,6 +927,9 @@ class ResultsPanel(QWidget):
         self._leaderboard_table.setRowCount(len(self._leaderboard_entries))
         for row, entry in enumerate(self._leaderboard_entries):
             rank_item = QTableWidgetItem(str(row + 1))
+            run_item = QTableWidgetItem(
+                "" if self._entry_run_id(entry) is None else str(int(self._entry_run_id(entry) or 0))
+            )
             penalty_item = QTableWidgetItem(str(entry.get("soft_penalty_total", "")))
             payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
             raw_found = entry.get("found_elapsed_ms", payload.get("found_elapsed_ms"))
@@ -802,13 +943,14 @@ class ResultsPanel(QWidget):
             sol_id_item = QTableWidgetItem(str(entry.get("solution_id", "")))
             sig_item = QTableWidgetItem(str(entry.get("signature", ""))[:16])
             hover_summary = self._build_soft_rule_hover_summary(entry)
-            for item in (rank_item, penalty_item, found_item, sol_id_item, sig_item):
+            for item in (rank_item, run_item, penalty_item, found_item, sol_id_item, sig_item):
                 item.setToolTip(hover_summary)
             self._leaderboard_table.setItem(row, 0, rank_item)
-            self._leaderboard_table.setItem(row, 1, penalty_item)
-            self._leaderboard_table.setItem(row, 2, found_item)
-            self._leaderboard_table.setItem(row, 3, sol_id_item)
-            self._leaderboard_table.setItem(row, 4, sig_item)
+            self._leaderboard_table.setItem(row, 1, run_item)
+            self._leaderboard_table.setItem(row, 2, penalty_item)
+            self._leaderboard_table.setItem(row, 3, found_item)
+            self._leaderboard_table.setItem(row, 4, sol_id_item)
+            self._leaderboard_table.setItem(row, 5, sig_item)
         self._topn_available = True
         self._update_sidebar_visibility()
 
@@ -2079,6 +2221,8 @@ class ResultsPanel(QWidget):
     def _selected_run_snapshot(self) -> Optional[RunSnapshot]:
         if not self._live_session_active or self._live_run_id is None:
             return None
+        if self._selected_run_id == _ALL_RUNS_SELECTOR_DATA:
+            return None
         run_id = self._live_run_id if self._selected_run_id is None else self._selected_run_id
         if run_id is None:
             return None
@@ -2620,11 +2764,11 @@ class ResultsPanel(QWidget):
         self._topn_toggle_button.setText(self.tr("Top-N Live Leaderboard"))
         self._run_selector_label.setText(self.tr("Run:"))
         self._go_live_button.setText(self.tr("Go to Live"))
-        self._history_indicator_label.setText(
-            self.tr("Viewing history — live updates continue in background")
-        )
-        self._run_selector_combo.setItemText(0, self.tr("Live (current run)"))
-        for idx in range(1, self._run_selector_combo.count()):
+        if self._run_selector_combo.count() > 0:
+            self._run_selector_combo.setItemText(0, self.tr("All (session)"))
+        if self._run_selector_combo.count() > 1:
+            self._run_selector_combo.setItemText(1, self.tr("Live (current run)"))
+        for idx in range(2, self._run_selector_combo.count()):
             data = self._run_selector_combo.itemData(idx)
             try:
                 run_id = int(data)
@@ -2641,6 +2785,7 @@ class ResultsPanel(QWidget):
         self._leaderboard_table.setHorizontalHeaderLabels(
             [
                 self.tr("Rank"),
+                self.tr("Run"),
                 self.tr("Penalty"),
                 self.tr("Found (s)"),
                 self.tr("Solution ID"),
@@ -2662,6 +2807,7 @@ class ResultsPanel(QWidget):
         self._save_run_button.setText(self.tr("Save Run…"))
         self._save_session_button.setText(self.tr("Save Session…"))
 
+        self._update_history_indicator()
         self._update_session_stats()
         self._update_abd_button_state()
 

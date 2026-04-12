@@ -87,6 +87,7 @@ from sst.ui.theme import (
 )
 from sst.ui.widgets import WorkflowStepper
 from sst.ipc_validation import validate_run_event, validate_worker_message
+from sst.leaderboard import signature_from_payload
 from sst.run_controller import RunController
 from sst.run_modes import RunMode
 
@@ -190,6 +191,7 @@ class MainWindow(QMainWindow):
         self._controller_run_start_ms: Optional[int] = None
         self._controller_first_solution_ms: Optional[int] = None
         self._controller_seen_signatures: set[str] = set()
+        self._session_seen_signatures: set[str] = set()
         self._controller_best_penalty: Optional[int] = None
         self._controller_solutions_total: int = 0
         self._pending_stop_job_id: Optional[str] = None
@@ -1784,15 +1786,31 @@ class MainWindow(QMainWindow):
                 score=int(self._all_runs_best_score_value),
                 run_id=int(self._all_runs_best_run_id),
             )
+        session_unique_count = len(self._session_seen_signatures)
 
         self._header_mode_pill.setText(self.tr("Mode: {value}").format(value=mode_label))
         self._header_best_pill.setText(
-            self.tr("Session Best: {value}").format(value=session_best_label)
+            self.tr("Session Best: {value} | Unique: {count}").format(
+                value=session_best_label,
+                count=session_unique_count,
+            )
         )
         self._header_phase_pill.setText(self.tr("Phase: {value}").format(value=phase_label))
         self._header_elapsed_pill.setText(
             self.tr("Total Time: {value}").format(value=total_time_label)
         )
+
+    def _record_session_signature(self, payload: Dict[str, Any], signature: Optional[str] = None) -> bool:
+        signature_value = str(signature or "").strip()
+        if not signature_value:
+            try:
+                signature_value = str(signature_from_payload(payload))
+            except Exception:
+                signature_value = ""
+        if not signature_value or signature_value in self._session_seen_signatures:
+            return False
+        self._session_seen_signatures.add(signature_value)
+        return True
 
     def _set_status_value(self, status: str) -> None:
         self._status_value = str(status or "")
@@ -2445,6 +2463,8 @@ class MainWindow(QMainWindow):
             self._controller_run_start_ms = int(payload.get("start_time_ms") or 0) or None
             self._controller_first_solution_ms = None
             self._controller_seen_signatures = set()
+            if not was_pending_restart:
+                self._session_seen_signatures = set()
             self._controller_best_penalty = None
             self._controller_solutions_total = 0
             seed = payload.get("seed")
@@ -2528,6 +2548,7 @@ class MainWindow(QMainWindow):
             signature = payload.get("signature")
             if isinstance(signature, str) and signature:
                 self._controller_seen_signatures.add(signature)
+            self._record_session_signature(payload, signature if isinstance(signature, str) else None)
 
             penalty = payload.get("soft_penalty_total")
             improved = False
@@ -2696,6 +2717,7 @@ class MainWindow(QMainWindow):
         self._worker_shutdown_expected = False
         self._session_start_time = time.monotonic()
         self._set_total_time_value("00:00.00")
+        self._session_seen_signatures = set()
         self._clear_best_scores(include_all_runs=True)
         self._set_solutions_value(0)
         self._set_unique_value(0)
@@ -2725,6 +2747,7 @@ class MainWindow(QMainWindow):
             self._controller_run_start_ms = None
             self._controller_first_solution_ms = None
             self._controller_seen_signatures = set()
+            self._session_seen_signatures = set()
             self._controller_best_penalty = None
             self._run_controller.start_test(
                 base_request=request,
@@ -2738,6 +2761,7 @@ class MainWindow(QMainWindow):
             self._controller_run_start_ms = None
             self._controller_first_solution_ms = None
             self._controller_seen_signatures = set()
+            self._session_seen_signatures = set()
             self._controller_best_penalty = None
             self._run_controller.start_live(
                 base_request=request,
@@ -2753,6 +2777,7 @@ class MainWindow(QMainWindow):
             self._controller_run_start_ms = None
             self._controller_first_solution_ms = None
             self._controller_seen_signatures = set()
+            self._session_seen_signatures = set()
             self._controller_best_penalty = None
             self._run_controller.start_live_diversified(
                 base_request=request,
@@ -2772,6 +2797,7 @@ class MainWindow(QMainWindow):
             self._controller_run_start_ms = None
             self._controller_first_solution_ms = None
             self._controller_seen_signatures = set()
+            self._session_seen_signatures = set()
             self._controller_best_penalty = None
             self._run_controller.start_live_smart(
                 base_request=request,
@@ -3088,6 +3114,7 @@ class MainWindow(QMainWindow):
         grid = payload.get("grid")
 
         if grid:
+            self._record_session_signature(payload, payload.get("signature"))
             self._solutions.append(payload)
             score = summary.get("objective_value")
             if score is not None:
