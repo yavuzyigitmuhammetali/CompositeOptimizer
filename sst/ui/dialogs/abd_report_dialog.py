@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from sst.abd import write_abd_csvs, write_abd_json
+from sst.ui.theme import polish_window_surface
 
 
 _REDUCED_ROW_HEADERS = ["x", "y", "xy"]
@@ -258,6 +259,7 @@ class AbdReportDialog(QDialog):
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
+        polish_window_surface(self)
         self._report = dict(report or {})
         self._setup_ui()
         self._populate_overview()

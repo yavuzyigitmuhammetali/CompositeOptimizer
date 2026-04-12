@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QProgressBar,
     QScrollArea,
     QSizePolicy,
     QSplitter,
@@ -120,6 +121,38 @@ class _QtWorkerClient:
         self._window._request_stop(job_id=job_id)
 
 
+class _MetricCard(QFrame):
+    """Compact header metric card with a caption and a value."""
+
+    def __init__(self, caption: str, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setProperty("metricCard", True)
+        self.setSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Fixed)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 8, 10, 8)
+        layout.setSpacing(2)
+
+        self._caption_label = QLabel(caption)
+        self._caption_label.setProperty("metricCaption", True)
+        layout.addWidget(self._caption_label)
+
+        self._value_label = QLabel("--")
+        self._value_label.setProperty("metricValue", True)
+        layout.addWidget(self._value_label)
+
+    def set_caption(self, caption: str) -> None:
+        self._caption_label.setText(str(caption or ""))
+
+    def set_value(self, value: str) -> None:
+        self._value_label.setText(str(value or ""))
+
+    def set_value_tooltip(self, tooltip: str) -> None:
+        tip = str(tooltip or "")
+        self._value_label.setToolTip(tip)
+        self.setToolTip(tip)
+
+
 class MainWindow(QMainWindow):
     """Main application window."""
 
@@ -144,7 +177,9 @@ class MainWindow(QMainWindow):
 
         self._worker_process: Optional[QProcess] = None
         self._current_job_id: Optional[str] = None
+        self._legacy_job_active: bool = False
         self._solve_start_time: Optional[float] = None
+        self._session_start_time: Optional[float] = None
         self._solutions: List[Dict[str, Any]] = []
         self._best_score: Optional[int] = None
         self._artifacts_dir: Optional[Path] = None
@@ -161,15 +196,26 @@ class MainWindow(QMainWindow):
         self._last_controller_ui_refresh_s: float = 0.0
         self._controller_pending_restart: bool = False
         self._force_stop_target: Optional[tuple[str, int]] = None
+        self._worker_shutdown_expected: bool = False
+        self._user_stop_requested: bool = False
         self._dev_mode_enabled: bool = False
         self._status_value: str = "Idle"
         self._elapsed_value: str = "--"
+        self._total_time_value: str = "--"
         self._solutions_value: int = 0
         self._unique_value: int = 0
         self._best_score_value: Optional[int] = None
         self._all_runs_best_score_value: Optional[int] = None
         self._all_runs_best_run_id: Optional[int] = None
         self._phase_value: str = "--"
+        self._phase_value_raw: str = "--"
+        self._ui_state: str = "idle"
+        self._ui_state_mode: Optional[RunMode] = None
+        self._ui_state_extra: Optional[str] = None
+        self._ui_state_note: str = ""
+        self._status_message_override: str = ""
+        self._header_subtitle_allowed: bool = True
+        self._footer_detail_allowed: bool = True
         self._adaptive_metrics: Optional[AdaptiveMetrics] = None
         self._last_viewport: Optional[ViewportClass] = None
         self._language_actions: Dict[str, QAction] = {}
@@ -544,88 +590,140 @@ class MainWindow(QMainWindow):
         self._apply_theme(self._current_theme, persist=False)
         self._sync_header_solve_actions()
         self._set_workflow_read_only_for_run(False)
+        self._set_ui_state("idle")
 
     def _create_header(self) -> QFrame:
         """Create the header bar with status indicators."""
         header = QFrame()
         header.setObjectName("headerBar")
+        header.setProperty("surfaceState", self._ui_state)
         header.setFrameShape(QFrame.Shape.StyledPanel)
-        header.setMinimumHeight(48)
+        header.setMinimumHeight(92)
 
-        layout = QHBoxLayout(header)
-        layout.setContentsMargins(12, 4, 12, 4)
-        layout.setSpacing(10)
+        layout = QVBoxLayout(header)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(8)
+
+        top_row = QHBoxLayout()
+        top_row.setContentsMargins(0, 0, 0, 0)
+        top_row.setSpacing(10)
 
         self._header_settings_button = QPushButton(self.tr("Settings"))
         self._header_settings_button.setProperty("role", "info")
         self._header_settings_button.clicked.connect(self._on_open_settings_action_triggered)
-        layout.addWidget(self._header_settings_button)
+        top_row.addWidget(self._header_settings_button)
 
-        # Title
+        title_block = QFrame()
+        title_block.setObjectName("headerTitleBlock")
+        title_layout = QVBoxLayout(title_block)
+        title_layout.setContentsMargins(0, 0, 0, 0)
+        title_layout.setSpacing(2)
+
         self._title_label = QLabel(self.tr("SST Composite Optimizer"))
-        self._title_label.setProperty("variant", "value")
-        layout.addWidget(self._title_label)
+        self._title_label.setObjectName("headerTitleLabel")
+        title_layout.addWidget(self._title_label)
 
-        # Status label
-        self._status_label = QLabel()
-        self._status_label.setProperty("variant", "metric")
-        layout.addWidget(self._status_label)
+        self._header_subtitle_label = QLabel()
+        self._header_subtitle_label.setObjectName("headerSubtitleLabel")
+        self._header_subtitle_label.setWordWrap(True)
+        title_layout.addWidget(self._header_subtitle_label)
+        top_row.addWidget(title_block, 1)
 
-        # Elapsed time
-        self._elapsed_label = QLabel()
-        self._elapsed_label.setProperty("variant", "metric")
-        layout.addWidget(self._elapsed_label)
+        self._header_summary_strip = QFrame()
+        self._header_summary_strip.setObjectName("headerSummaryStrip")
+        summary_layout = QHBoxLayout(self._header_summary_strip)
+        summary_layout.setContentsMargins(0, 0, 0, 0)
+        summary_layout.setSpacing(6)
 
-        # Solutions count
-        self._solutions_label = QLabel()
-        self._solutions_label.setProperty("variant", "metric")
-        layout.addWidget(self._solutions_label)
+        self._header_mode_pill = QLabel()
+        self._header_mode_pill.setProperty("summaryPill", True)
+        summary_layout.addWidget(self._header_mode_pill)
 
-        # Unique solutions count
-        self._unique_label = QLabel()
-        self._unique_label.setProperty("variant", "metric")
-        layout.addWidget(self._unique_label)
+        self._header_best_pill = QLabel()
+        self._header_best_pill.setProperty("summaryPill", True)
+        summary_layout.addWidget(self._header_best_pill)
 
-        # Best score
-        self._best_score_label = QLabel()
-        self._best_score_label.setProperty("variant", "metric")
-        layout.addWidget(self._best_score_label)
+        self._header_phase_pill = QLabel()
+        self._header_phase_pill.setProperty("summaryPill", True)
+        summary_layout.addWidget(self._header_phase_pill)
 
-        # Live phase
-        self._phase_label = QLabel()
-        self._phase_label.setProperty("variant", "metric")
-        layout.addWidget(self._phase_label)
+        self._header_elapsed_pill = QLabel()
+        self._header_elapsed_pill.setProperty("summaryPill", True)
+        summary_layout.addWidget(self._header_elapsed_pill)
 
-        layout.addStretch()
+        top_row.addWidget(self._header_summary_strip, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self._header_state_chip = QLabel()
+        self._header_state_chip.setProperty("stateChip", True)
+        self._header_state_chip.setProperty("surfaceState", self._ui_state)
+        top_row.addWidget(self._header_state_chip, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        action_group = QFrame()
+        action_group.setObjectName("headerActionGroup")
+        action_layout = QHBoxLayout(action_group)
+        action_layout.setContentsMargins(8, 6, 8, 6)
+        action_layout.setSpacing(8)
 
         self._header_start_button = QPushButton(self.tr("START"))
         self._header_start_button.setProperty("role", "primary")
         self._header_start_button.clicked.connect(self._on_header_start_clicked)
-        layout.addWidget(self._header_start_button)
+        action_layout.addWidget(self._header_start_button)
 
         self._header_stop_button = QPushButton(self.tr("Stop"))
         self._header_stop_button.setProperty("role", "danger")
         self._header_stop_button.clicked.connect(self._on_header_stop_clicked)
-        layout.addWidget(self._header_stop_button)
+        action_layout.addWidget(self._header_stop_button)
 
         self._header_next_button = QPushButton(self.tr("Next"))
         self._header_next_button.setProperty("role", "info")
         self._header_next_button.clicked.connect(self._on_header_next_clicked)
-        layout.addWidget(self._header_next_button)
+        action_layout.addWidget(self._header_next_button)
+        top_row.addWidget(action_group, 0, Qt.AlignmentFlag.AlignRight)
 
         # Developer Mode toggle (top-right)
         self._dev_mode_checkbox = QCheckBox(self.tr("Developer Mode"))
         self._dev_mode_checkbox.setChecked(self._dev_mode_enabled)
         self._dev_mode_checkbox.toggled.connect(self._on_dev_mode_toggled)
         self._dev_mode_checkbox.setVisible(False)
-        layout.addWidget(self._dev_mode_checkbox)
+        top_row.addWidget(self._dev_mode_checkbox, 0, Qt.AlignmentFlag.AlignRight)
 
+        metrics_row = QHBoxLayout()
+        metrics_row.setContentsMargins(0, 0, 0, 0)
+        metrics_row.setSpacing(8)
+
+        self._status_card = _MetricCard(self.tr("Status"))
+        metrics_row.addWidget(self._status_card)
+
+        self._elapsed_card = _MetricCard(self.tr("Elapsed"))
+        metrics_row.addWidget(self._elapsed_card)
+
+        self._solutions_card = _MetricCard(self.tr("Solutions"))
+        metrics_row.addWidget(self._solutions_card)
+
+        self._unique_card = _MetricCard(self.tr("Unique"))
+        metrics_row.addWidget(self._unique_card)
+
+        self._best_score_card = _MetricCard(self.tr("Best Score"))
+        metrics_row.addWidget(self._best_score_card)
+
+        self._all_runs_card = _MetricCard(self.tr("All Runs"))
+        metrics_row.addWidget(self._all_runs_card)
+
+        self._phase_card = _MetricCard(self.tr("Phase"))
+        metrics_row.addWidget(self._phase_card)
+
+        layout.addLayout(top_row)
+        layout.addLayout(metrics_row)
+
+        self._refresh_metric_captions()
         self._set_status_value(self._status_value)
         self._set_elapsed_value(self._elapsed_value)
         self._set_solutions_value(self._solutions_value)
         self._set_unique_value(self._unique_value)
         self._set_best_score_value(self._best_score_value)
-        self._set_phase_value(self._phase_value)
+        self._set_phase_value(self._phase_value_raw)
+        self._refresh_header_summary()
+        self._refresh_surface_widgets()
 
         return header
 
@@ -656,8 +754,49 @@ class MainWindow(QMainWindow):
     def _setup_status_bar(self) -> None:
         """Set up the status bar."""
         self._statusbar = QStatusBar()
+        self._statusbar.setSizeGripEnabled(False)
         self.setStatusBar(self._statusbar)
-        self._statusbar.showMessage(self.tr("Ready"))
+        self._status_message_timer = QTimer(self)
+        self._status_message_timer.setSingleShot(True)
+        self._status_message_timer.timeout.connect(self._clear_status_message_override)
+
+        self._status_surface = QFrame()
+        self._status_surface.setObjectName("statusSurface")
+        self._status_surface.setProperty("surfaceState", self._ui_state)
+
+        layout = QHBoxLayout(self._status_surface)
+        layout.setContentsMargins(8, 4, 8, 4)
+        layout.setSpacing(10)
+
+        self._status_state_chip = QLabel()
+        self._status_state_chip.setProperty("stateChip", True)
+        self._status_state_chip.setProperty("surfaceState", self._ui_state)
+        layout.addWidget(self._status_state_chip, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self._status_message_label = QLabel()
+        self._status_message_label.setObjectName("statusMessageLabel")
+        self._status_message_label.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
+        layout.addWidget(self._status_message_label, 1)
+
+        self._status_progress = QProgressBar()
+        self._status_progress.setObjectName("statusProgress")
+        self._status_progress.setProperty("surfaceState", self._ui_state)
+        self._status_progress.setTextVisible(False)
+        self._status_progress.setFixedWidth(144)
+        self._status_progress.setVisible(False)
+        layout.addWidget(self._status_progress, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self._status_detail_label = QLabel()
+        self._status_detail_label.setObjectName("statusDetailLabel")
+        self._status_detail_label.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred
+        )
+        layout.addWidget(self._status_detail_label, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self._statusbar.addPermanentWidget(self._status_surface, 1)
+        self._refresh_surface_widgets()
 
     def _setup_menu_bar(self) -> None:
         """Set up the menu bar."""
@@ -981,7 +1120,7 @@ class MainWindow(QMainWindow):
             return False
         self._set_rule_profile_dirty(False)
         if show_feedback:
-            self._statusbar.showMessage(self.tr("Rule profile saved"), 2500)
+            self._show_status_message(self.tr("Rule profile saved"), 2500)
         return True
 
     def _save_active_basic_profile(self, *, show_feedback: bool) -> bool:
@@ -1007,7 +1146,7 @@ class MainWindow(QMainWindow):
             return False
         self._set_basic_profile_dirty(False)
         if show_feedback:
-            self._statusbar.showMessage(self.tr("Input profile saved"), 2500)
+            self._show_status_message(self.tr("Input profile saved"), 2500)
         return True
 
     def _confirm_unsaved_rule_profile_changes(self) -> bool:
@@ -1145,7 +1284,7 @@ class MainWindow(QMainWindow):
         self._active_rule_profile_name = profile_name
         self._refresh_rule_profile_combo()
         self._set_rule_profile_dirty(True)
-        self._statusbar.showMessage(
+        self._show_status_message(
             self.tr("Rule profile '{name}' created. Adjust settings and click Save.").format(
                 name=profile_name
             ),
@@ -1194,7 +1333,7 @@ class MainWindow(QMainWindow):
         self._active_basic_profile_name = profile_name
         self._refresh_basic_profile_combo()
         self._set_basic_profile_dirty(True)
-        self._statusbar.showMessage(
+        self._show_status_message(
             self.tr("Input profile '{name}' created. Adjust settings and click Save.").format(
                 name=profile_name
             ),
@@ -1290,29 +1429,396 @@ class MainWindow(QMainWindow):
         if self._dev_mode_enabled:
             self._log(f"DEV: {message}")
 
+    @staticmethod
+    def _refresh_widget_style(widget: Optional[QWidget]) -> None:
+        if widget is None:
+            return
+        style = widget.style()
+        if style is not None:
+            style.unpolish(widget)
+            style.polish(widget)
+        widget.update()
+
+    @staticmethod
+    def _set_dynamic_property(widget: Optional[QWidget], name: str, value: Any) -> bool:
+        if widget is None:
+            return False
+        if widget.property(name) == value:
+            return False
+        widget.setProperty(name, value)
+        return True
+
+    def _format_run_mode_label(self, mode: Optional[RunMode]) -> str:
+        if mode == RunMode.TEST:
+            return self.tr("Test")
+        if mode == RunMode.LIVE:
+            return self.tr("Live")
+        if mode == RunMode.LIVE_DIVERSIFIED:
+            return self.tr("Live Diversified")
+        if mode == RunMode.LIVE_SMART:
+            return self.tr("Live Smart")
+        return ""
+
+    @staticmethod
+    def _resolve_requested_run_mode(mode: Any) -> Optional[RunMode]:
+        value = str(mode or "").strip().lower()
+        if value == "test":
+            return RunMode.TEST
+        if value == "live":
+            return RunMode.LIVE
+        if value == "live_diversified":
+            return RunMode.LIVE_DIVERSIFIED
+        if value == "live_smart":
+            return RunMode.LIVE_SMART
+        return None
+
+    def _format_solver_status_label(self, status: Any) -> str:
+        value = str(status or "").strip().upper()
+        if not value:
+            return ""
+        if value == "FEASIBLE":
+            return self.tr("Feasible")
+        if value == "OPTIMAL":
+            return self.tr("Optimal")
+        if value == "INFEASIBLE":
+            return self.tr("Infeasible")
+        if value == "UNKNOWN":
+            return self.tr("Unknown")
+        if value == "STOPPED":
+            return self.tr("Stopped")
+        if value == "CANCELLED":
+            return self.tr("Cancelled")
+        if value == "ERROR":
+            return self.tr("Error")
+        return value
+
+    def _display_phase_text(self, phase: str) -> str:
+        value = str(phase or "").strip().upper()
+        if not value or value == "--":
+            return "--"
+        if value == "FINDING_FIRST":
+            return self.tr("Finding First")
+        if value == "IMPROVING_CURRENT":
+            return self.tr("Improving Current")
+        if value == "STOPPED":
+            return self.tr("Stopped")
+        return value.replace("_", " ")
+
+    def _display_status_text(self) -> str:
+        state = str(self._ui_state or "idle").strip().lower()
+        extra_label = self._format_solver_status_label(self._ui_state_extra)
+        extra_value = str(self._ui_state_extra or "").strip().upper()
+        mode_label = self._format_run_mode_label(self._ui_state_mode)
+        if state == "idle":
+            return self.tr("Ready")
+        if state == "running":
+            if mode_label:
+                return self.tr("{mode} Run").format(mode=mode_label)
+            return self.tr("Solving")
+        if state == "waiting":
+            if extra_label:
+                return self.tr("Waiting ({status})").format(status=extra_label)
+            return self.tr("Waiting")
+        if state == "stopping":
+            return self.tr("Stopping")
+        if state == "success":
+            if extra_value in {"STOPPED", "CANCELLED"}:
+                return self.tr("Stopped")
+            if extra_label:
+                return self.tr("Completed ({status})").format(status=extra_label)
+            return self.tr("Completed")
+        if state == "warning":
+            if extra_label:
+                return self.tr("Attention ({status})").format(status=extra_label)
+            return self.tr("Attention")
+        if state == "error":
+            return self.tr("Error")
+        if state == "infeasible":
+            return self.tr("Infeasible")
+        return str(self._status_value or "")
+
+    def _surface_state_label(self) -> str:
+        state = str(self._ui_state or "idle").strip().lower()
+        extra_value = str(self._ui_state_extra or "").strip().upper()
+        if state == "running":
+            return self.tr("RUNNING")
+        if state == "waiting":
+            return self.tr("WAITING")
+        if state == "stopping":
+            return self.tr("STOPPING")
+        if state == "success":
+            if extra_value in {"STOPPED", "CANCELLED"}:
+                return self.tr("STOPPED")
+            return self.tr("DONE")
+        if state == "warning":
+            return self.tr("CHECK")
+        if state == "error":
+            return self.tr("ERROR")
+        if state == "infeasible":
+            return self.tr("INFEASIBLE")
+        return self.tr("READY")
+
+    def _surface_primary_message(self) -> str:
+        state = str(self._ui_state or "idle").strip().lower()
+        mode_label = self._format_run_mode_label(self._ui_state_mode)
+        extra_value = str(self._ui_state_extra or "").strip().upper()
+        if state == "running":
+            if mode_label:
+                return self.tr("{mode} solve in progress").format(mode=mode_label)
+            return self.tr("Solve in progress")
+        if state == "waiting":
+            return self.tr("Live run is waiting")
+        if state == "stopping":
+            return self.tr("Stopping current solve")
+        if state == "success":
+            if extra_value in {"STOPPED", "CANCELLED"}:
+                return self.tr("Solve stopped")
+            return self.tr("Solve completed")
+        if state == "warning":
+            return self.tr("Solve finished with warnings")
+        if state == "error":
+            return self.tr("Solve failed")
+        if state == "infeasible":
+            return self.tr("No feasible solution found")
+        return self.tr("Ready")
+
+    def _has_any_solutions(self) -> bool:
+        return int(self._solutions_value or 0) > 0
+
+    def _completion_ui_state(self, status: Any) -> str:
+        value = str(status or "").strip().upper()
+        if value == "INFEASIBLE":
+            return "infeasible"
+        if value in {"ERROR", "CRASHED"}:
+            return "error"
+        if value == "UNKNOWN":
+            return "warning"
+        if value in {"FEASIBLE", "OPTIMAL"}:
+            return "success"
+        if value in {"STOPPED", "CANCELLED"}:
+            return "success"
+        if not value:
+            return "success" if self._has_any_solutions() else "idle"
+        return "warning"
+
+    def _surface_detail_message(self) -> str:
+        if self._ui_state_note:
+            return str(self._ui_state_note)
+
+        state = str(self._ui_state or "idle").strip().lower()
+        extra_label = self._format_solver_status_label(self._ui_state_extra)
+        extra_value = str(self._ui_state_extra or "").strip().upper()
+
+        if state == "idle":
+            return self.tr("Configure inputs, rules, and solve mode to start a new run.")
+
+        if state == "running":
+            parts: List[str] = []
+            mode_label = self._format_run_mode_label(self._ui_state_mode)
+            if mode_label:
+                parts.append(self.tr("Mode: {mode}").format(mode=mode_label))
+            if self._phase_value != "--":
+                parts.append(self.tr("Phase: {phase}").format(phase=self._phase_value))
+            parts.append(self.tr("Solutions: {count}").format(count=int(self._solutions_value)))
+            if self._best_score_value is not None:
+                parts.append(self.tr("Best: {score}").format(score=int(self._best_score_value)))
+            if self._total_time_value != "--":
+                parts.append(
+                    self.tr("Total Time: {elapsed}").format(elapsed=self._total_time_value)
+                )
+            return " | ".join(parts)
+
+        if state == "waiting":
+            parts = []
+            if extra_label:
+                parts.append(self.tr("Solver status: {status}").format(status=extra_label))
+            parts.append(self.tr("Use Next to continue exploring or Stop to finish the live session."))
+            return " | ".join(parts)
+
+        if state == "stopping":
+            return self.tr("The worker is shutting down. Controls will unlock as soon as it exits.")
+
+        if state == "success":
+            if extra_value in {"STOPPED", "CANCELLED"}:
+                parts = []
+                if self._has_any_solutions():
+                    parts.append(
+                        self.tr("Stopped after collecting {count} solutions.").format(
+                            count=int(self._solutions_value)
+                        )
+                    )
+                else:
+                    parts.append(self.tr("The solve was stopped before a final result was collected."))
+                if self._best_score_value is not None:
+                    parts.append(self.tr("Best score so far: {score}.").format(score=int(self._best_score_value)))
+                return " ".join(parts)
+            parts = []
+            if self._has_any_solutions():
+                parts.append(self.tr("Collected {count} solutions.").format(count=int(self._solutions_value)))
+            if self._best_score_value is not None:
+                parts.append(self.tr("Best score: {score}.").format(score=int(self._best_score_value)))
+            if extra_label:
+                parts.append(self.tr("Solver status: {status}.").format(status=extra_label))
+            if not parts:
+                return self.tr("The solve completed successfully.")
+            return " ".join(parts)
+
+        if state == "warning":
+            if extra_label:
+                return self.tr("Solver status: {status}. Review the log for more detail.").format(
+                    status=extra_label
+                )
+            return self.tr("Review the log and exported artifacts for more detail.")
+
+        if state == "error":
+            return self.tr("Check the log / Messages panel for details.")
+
+        if state == "infeasible":
+            return self.tr("Relax rules or counts to continue.")
+
+        return ""
+
+    def _set_ui_state(
+        self,
+        state: str,
+        *,
+        mode: Optional[RunMode] = None,
+        extra: Optional[Any] = None,
+        note: Optional[str] = None,
+    ) -> None:
+        self._ui_state = str(state or "idle").strip().lower() or "idle"
+        self._ui_state_mode = mode
+        extra_text = str(extra or "").strip()
+        self._ui_state_extra = extra_text or None
+        self._ui_state_note = str(note or "").strip()
+        self._set_status_value(self._display_status_text())
+        self._refresh_surface_widgets()
+
+    def _show_status_message(self, message: str, timeout_ms: int = 0) -> None:
+        self._status_message_override = str(message or "").strip()
+        if hasattr(self, "_status_message_timer"):
+            self._status_message_timer.stop()
+            if timeout_ms > 0 and self._status_message_override:
+                self._status_message_timer.start(int(timeout_ms))
+        self._refresh_surface_widgets()
+
+    def _clear_status_message_override(self) -> None:
+        self._status_message_override = ""
+        self._refresh_surface_widgets()
+
+    def _refresh_surface_widgets(self) -> None:
+        state = str(self._ui_state or "idle").strip().lower() or "idle"
+        chip_text = self._surface_state_label()
+        primary_message = self._status_message_override or self._surface_primary_message()
+        detail_message = self._surface_detail_message()
+        busy = state in {"running", "stopping"}
+
+        if hasattr(self, "_header"):
+            header_changed = self._set_dynamic_property(self._header, "surfaceState", state)
+            chip_changed = self._set_dynamic_property(self._header_state_chip, "surfaceState", state)
+            self._header_state_chip.setText(chip_text)
+            self._header_subtitle_label.setText(detail_message or primary_message)
+            self._header_subtitle_label.setVisible(
+                bool(detail_message or primary_message) and bool(self._header_subtitle_allowed)
+            )
+            if header_changed:
+                self._refresh_widget_style(self._header)
+            if chip_changed:
+                self._refresh_widget_style(self._header_state_chip)
+
+        if hasattr(self, "_status_surface"):
+            surface_changed = self._set_dynamic_property(self._status_surface, "surfaceState", state)
+            status_chip_changed = self._set_dynamic_property(
+                self._status_state_chip, "surfaceState", state
+            )
+            progress_changed = self._set_dynamic_property(self._status_progress, "surfaceState", state)
+            self._status_state_chip.setText(chip_text)
+            self._status_message_label.setText(primary_message)
+            self._status_detail_label.setText(detail_message)
+            self._status_detail_label.setVisible(
+                bool(detail_message) and bool(self._footer_detail_allowed)
+            )
+            self._status_progress.setVisible(busy)
+            if busy:
+                self._status_progress.setRange(0, 0)
+            else:
+                self._status_progress.setRange(0, 100)
+                self._status_progress.setValue(0)
+            if surface_changed:
+                self._refresh_widget_style(self._status_surface)
+            if status_chip_changed:
+                self._refresh_widget_style(self._status_state_chip)
+            if progress_changed:
+                self._refresh_widget_style(self._status_progress)
+
+        if hasattr(self, "_status_card"):
+            self._status_card.set_value(self._status_value)
+            self._status_card.set_value_tooltip(detail_message)
+        self._refresh_header_summary()
+
+    def _refresh_metric_captions(self) -> None:
+        if not hasattr(self, "_status_card"):
+            return
+        self._status_card.set_caption(self.tr("Status"))
+        self._elapsed_card.set_caption(self.tr("Elapsed"))
+        self._solutions_card.set_caption(self.tr("Solutions"))
+        self._unique_card.set_caption(self.tr("Unique"))
+        self._best_score_card.set_caption(self.tr("Run Best"))
+        self._all_runs_card.set_caption(self.tr("Session Best"))
+        self._phase_card.set_caption(self.tr("Phase"))
+
+    def _refresh_header_summary(self) -> None:
+        if not hasattr(self, "_header_summary_strip"):
+            return
+        mode_label = self._format_run_mode_label(self._ui_state_mode) or self.tr("Not Started")
+        phase_label = self._phase_value if self._phase_value != "--" else self.tr("Idle")
+        total_time_label = (
+            self._total_time_value if self._total_time_value != "--" else self.tr("00:00.00")
+        )
+        if self._all_runs_best_score_value is None:
+            session_best_label = "--"
+        elif self._all_runs_best_run_id is None:
+            session_best_label = str(int(self._all_runs_best_score_value))
+        else:
+            session_best_label = self.tr("{score} (Run {run_id})").format(
+                score=int(self._all_runs_best_score_value),
+                run_id=int(self._all_runs_best_run_id),
+            )
+
+        self._header_mode_pill.setText(self.tr("Mode: {value}").format(value=mode_label))
+        self._header_best_pill.setText(
+            self.tr("Session Best: {value}").format(value=session_best_label)
+        )
+        self._header_phase_pill.setText(self.tr("Phase: {value}").format(value=phase_label))
+        self._header_elapsed_pill.setText(
+            self.tr("Total Time: {value}").format(value=total_time_label)
+        )
+
     def _set_status_value(self, status: str) -> None:
         self._status_value = str(status or "")
-        self._status_label.setText(
-            self.tr("Status: {status}").format(status=self._status_value)
-        )
+        if hasattr(self, "_status_card"):
+            self._status_card.set_value(self._status_value)
 
     def _set_elapsed_value(self, elapsed: str) -> None:
         self._elapsed_value = str(elapsed or "--")
-        self._elapsed_label.setText(
-            self.tr("Elapsed: {elapsed}").format(elapsed=self._elapsed_value)
-        )
+        if hasattr(self, "_elapsed_card"):
+            self._elapsed_card.set_value(self._elapsed_value)
+        self._refresh_surface_widgets()
+
+    def _set_total_time_value(self, elapsed: str) -> None:
+        self._total_time_value = str(elapsed or "--")
+        self._refresh_surface_widgets()
 
     def _set_solutions_value(self, count: int) -> None:
         self._solutions_value = int(count)
-        self._solutions_label.setText(
-            self.tr("Solutions: {count}").format(count=self._solutions_value)
-        )
+        if hasattr(self, "_solutions_card"):
+            self._solutions_card.set_value(str(self._solutions_value))
+        self._refresh_surface_widgets()
 
     def _set_unique_value(self, count: int) -> None:
         self._unique_value = int(count)
-        self._unique_label.setText(
-            self.tr("Unique: {count}").format(count=self._unique_value)
-        )
+        if hasattr(self, "_unique_card"):
+            self._unique_card.set_value(str(self._unique_value))
 
     @staticmethod
     def _normalize_run_id(value: Any) -> Optional[int]:
@@ -1322,15 +1828,22 @@ class MainWindow(QMainWindow):
             return None
         return run_id if run_id > 0 else None
 
+    @staticmethod
+    def _format_duration_value(elapsed_seconds: float) -> str:
+        elapsed = max(0.0, float(elapsed_seconds))
+        minutes = int(elapsed // 60)
+        seconds = elapsed % 60
+        return f"{minutes:02d}:{seconds:05.2f}"
+
     def _format_all_runs_best_value(self) -> str:
         if self._all_runs_best_score_value is None:
             return "--"
         score_text = str(self._all_runs_best_score_value)
         if self._all_runs_best_run_id is None:
             return score_text
-        return self.tr("{score} (run {run_id})").format(
-            score=score_text,
+        return self.tr("Run {run_id}: {score}").format(
             run_id=self._all_runs_best_run_id,
+            score=score_text,
         )
 
     def _clear_best_scores(self, *, include_all_runs: bool) -> None:
@@ -1351,20 +1864,20 @@ class MainWindow(QMainWindow):
 
     def _set_best_score_value(self, score: Optional[int]) -> None:
         self._best_score_value = score if score is None else int(score)
-        value = "--" if self._best_score_value is None else str(self._best_score_value)
+        current_value = "--" if self._best_score_value is None else str(self._best_score_value)
         all_runs_value = self._format_all_runs_best_value()
-        self._best_score_label.setText(
-            self.tr("Best Score: {score} | All Runs: {all_runs}").format(
-                score=value,
-                all_runs=all_runs_value,
-            )
-        )
+        if hasattr(self, "_best_score_card"):
+            self._best_score_card.set_value(current_value)
+        if hasattr(self, "_all_runs_card"):
+            self._all_runs_card.set_value(all_runs_value)
+        self._refresh_surface_widgets()
 
     def _set_phase_value(self, phase: str) -> None:
-        self._phase_value = str(phase or "--")
-        self._phase_label.setText(
-            self.tr("Phase: {phase}").format(phase=self._phase_value)
-        )
+        self._phase_value_raw = str(phase or "--")
+        self._phase_value = self._display_phase_text(self._phase_value_raw)
+        if hasattr(self, "_phase_card"):
+            self._phase_card.set_value(self._phase_value)
+        self._refresh_surface_widgets()
 
     def _on_header_start_clicked(self) -> None:
         self._solve_mode_panel._start_button.click()
@@ -1607,6 +2120,7 @@ class MainWindow(QMainWindow):
         if persist:
             self._settings.setValue("ui/theme", normalized)
         self._refresh_theme_menu_checks()
+        self._refresh_surface_widgets()
 
     def _on_theme_action_triggered(self, checked: bool) -> None:
         if not checked:
@@ -1740,7 +2254,7 @@ class MainWindow(QMainWindow):
     def _is_solve_running(self) -> bool:
         if self._controller_mode_active and self._run_controller.is_running():
             return True
-        if self._worker_process is None:
+        if self._worker_process is None or not self._legacy_job_active:
             return False
         return self._worker_process.state() == QProcess.ProcessState.Running
 
@@ -1809,8 +2323,14 @@ class MainWindow(QMainWindow):
         self._set_solutions_value(self._solutions_value)
         self._set_unique_value(self._unique_value)
         self._set_best_score_value(self._best_score_value)
-        self._set_phase_value(self._phase_value)
-        self._statusbar.showMessage(self.tr("Ready"))
+        self._set_phase_value(self._phase_value_raw)
+        self._refresh_metric_captions()
+        self._set_ui_state(
+            self._ui_state,
+            mode=self._ui_state_mode,
+            extra=self._ui_state_extra,
+            note=self._ui_state_note,
+        )
 
         for panel in (self._rule_panel, self._basic_mode_panel, self._solve_mode_panel, self._results_panel):
             retranslate = getattr(panel, "retranslate_ui", None)
@@ -1828,6 +2348,22 @@ class MainWindow(QMainWindow):
         setter = getattr(panel, "set_compact_mode", None)
         if callable(setter):
             setter(compact)
+
+    def _apply_status_surface_responsiveness(self, viewport: ViewportClass) -> None:
+        compact = viewport == ViewportClass.SMALL
+        self._header_subtitle_allowed = not compact
+        self._footer_detail_allowed = not compact
+        if hasattr(self, "_unique_card"):
+            self._unique_card.setVisible(not compact)
+        if hasattr(self, "_all_runs_card"):
+            self._all_runs_card.setVisible(not compact)
+        if hasattr(self, "_header_phase_pill"):
+            self._header_phase_pill.setVisible(not compact)
+        if hasattr(self, "_header_best_pill"):
+            self._header_best_pill.setVisible(True)
+        if hasattr(self, "_status_progress"):
+            self._status_progress.setFixedWidth(112 if compact else 144)
+        self._refresh_surface_widgets()
 
     def _apply_adaptive_layout(self, *, force: bool = False) -> None:
         metrics = measure_viewport(self)
@@ -1867,6 +2403,8 @@ class MainWindow(QMainWindow):
             if callable(viewport_setter):
                 viewport_setter(viewport)
 
+        self._apply_status_surface_responsiveness(viewport)
+
         self._last_viewport = viewport
 
     def resizeEvent(self, event) -> None:
@@ -1889,6 +2427,7 @@ class MainWindow(QMainWindow):
 
         if event_type in {"TEST_RUN_STARTED", "LIVE_RUN_STARTED"}:
             was_pending_restart = bool(self._controller_pending_restart)
+            self._user_stop_requested = False
             self._controller_mode_active = True
             self._controller_pending_restart = False
             self._controller_current_run_id = self._normalize_run_id(payload.get("run_id"))
@@ -1915,7 +2454,11 @@ class MainWindow(QMainWindow):
                 except Exception:
                     pass
             self._last_controller_ui_refresh_s = 0.0
-            self._solve_start_time = time.monotonic()
+            current_start_time = time.monotonic()
+            self._solve_start_time = current_start_time
+            if not was_pending_restart or self._session_start_time is None:
+                self._session_start_time = current_start_time
+                self._set_total_time_value("00:00.00")
             self._set_elapsed_value("00:00.00")
 
             self._set_solutions_value(0)
@@ -1950,11 +2493,11 @@ class MainWindow(QMainWindow):
             if self._controller_run_mode in (RunMode.LIVE, RunMode.LIVE_DIVERSIFIED, RunMode.LIVE_SMART):
                 self._set_phase_value("FINDING_FIRST")
                 self._live_tick_timer.start()
-                self._set_status_value("LIVE")
+                self._set_ui_state("running", mode=self._controller_run_mode)
             else:
                 self._set_phase_value("--")
                 self._live_tick_timer.stop()
-                self._set_status_value("TEST")
+                self._set_ui_state("running", mode=self._controller_run_mode)
 
             self._solve_mode_panel.set_running(True)
             self._set_workflow_read_only_for_run(True)
@@ -1970,9 +2513,8 @@ class MainWindow(QMainWindow):
 
         if event_type == "LIVE_IDLE":
             status = payload.get("status")
-            msg = "LIVE (Idle)" if not status else f"LIVE (Idle: {status})"
-            self._set_status_value(msg)
-            self._statusbar.showMessage(self.tr("Live: idle (waiting for Next/Stop)"))
+            self._set_ui_state("waiting", mode=self._controller_run_mode, extra=status)
+            self._show_status_message(self.tr("Live run is waiting for Next or Stop"), 2500)
             if self._is_infeasible_status(status):
                 self._on_infeasible_solve_detected()
             return
@@ -2002,6 +2544,7 @@ class MainWindow(QMainWindow):
                 if self._controller_run_start_ms:
                     ttf_ms = self._controller_first_solution_ms - self._controller_run_start_ms
                     self._log(f"Time to first solution: {ttf_ms / 1000.0:.3f}s")
+                self._show_status_message(self.tr("First solution received"), 2200)
 
             leaderboard = payload.get("leaderboard")
             now_s = time.monotonic()
@@ -2029,6 +2572,7 @@ class MainWindow(QMainWindow):
             reason = payload.get("reason")
             seed_new = payload.get("seed_new")
             self._log(f"LIVE Next triggered: reason={reason}, seed_new={seed_new}")
+            self._show_status_message(self.tr("Live run is restarting with a new seed"), 2500)
             try:
                 self._results_panel.archive_run(
                     run_id=int(payload.get("from_run_id") or 0),
@@ -2050,8 +2594,12 @@ class MainWindow(QMainWindow):
                 return
             status = payload.get("status")
             self._controller_pending_restart = False
+            self._cancel_force_stop()
             self._live_tick_timer.stop()
-            self._set_idle_state()
+            self._set_idle_state(
+                final_state=self._completion_ui_state(status),
+                status=status,
+            )
             self._controller_mode_active = False
             if self._is_infeasible_status(status):
                 self._on_infeasible_solve_detected()
@@ -2141,10 +2689,23 @@ class MainWindow(QMainWindow):
             return
         solve_cfg = request.get("solve", {}) if isinstance(request, dict) else {}
         mode = str((solve_cfg.get("mode") or "")).strip().lower()
+        requested_mode = self._resolve_requested_run_mode(mode)
         self._log(f"Starting solve with {len(request['panels'])} panels, {len(request['rules'])} rules")
         self._controller_current_run_id = None
+        self._user_stop_requested = False
+        self._worker_shutdown_expected = False
+        self._session_start_time = time.monotonic()
+        self._set_total_time_value("00:00.00")
         self._clear_best_scores(include_all_runs=True)
+        self._set_solutions_value(0)
+        self._set_unique_value(0)
+        self._set_phase_value("--")
         self._go_to_step(int(WorkflowStep.RESULTS), source="start")
+        self._set_ui_state(
+            "running",
+            mode=requested_mode,
+            note=self.tr("Preparing the solve request and launching the worker."),
+        )
 
         # Save request to artifacts dir
         if self._artifacts_dir:
@@ -2275,6 +2836,7 @@ class MainWindow(QMainWindow):
         self._current_job_id = job_id
         self._pending_output = ""
         self._controller_mode_active = bool(controller_mode)
+        self._legacy_job_active = not bool(controller_mode)
 
         if not controller_mode:
             self._solutions = []
@@ -2314,6 +2876,7 @@ class MainWindow(QMainWindow):
         self._current_job_id = job_id
         self._pending_output = ""
         self._controller_mode_active = bool(controller_mode)
+        self._legacy_job_active = not bool(controller_mode)
 
         if not controller_mode:
             self._solutions = []
@@ -2362,11 +2925,13 @@ class MainWindow(QMainWindow):
     def _shutdown_worker_process(self) -> None:
         """Best-effort graceful shutdown of the worker process."""
         self._cancel_force_stop()
+        self._legacy_job_active = False
         if self._worker_process is None:
             return
         if self._worker_process.state() != QProcess.ProcessState.Running:
             self._worker_process = None
             return
+        self._worker_shutdown_expected = True
         pid = int(self._worker_process.processId())
         self._debug_log(f"Shutting down worker process pid={pid}")
         try:
@@ -2449,19 +3014,35 @@ class MainWindow(QMainWindow):
     def _on_worker_process_finished(self, exit_code: int, exit_status: QProcess.ExitStatus) -> None:
         """Handle worker process finished."""
         self._elapsed_timer.stop()
+        self._legacy_job_active = False
+        shutdown_expected = bool(self._worker_shutdown_expected)
+        user_stop_requested = bool(self._user_stop_requested)
+        self._worker_shutdown_expected = False
         self._worker_process = None
 
         self._debug_log(f"Worker process finished exit_code={exit_code} exit_status={exit_status}")
+        if shutdown_expected:
+            self._user_stop_requested = False
+            return
+        if user_stop_requested:
+            self._set_idle_state(final_state="success", status="STOPPED")
+            self._user_stop_requested = False
+            return
         if exit_status == QProcess.ExitStatus.CrashExit:
             self._log(f"Worker process crashed (exit code: {exit_code})")
-            self._set_idle_state()
+            self._set_idle_state(final_state="error", status="CRASHED")
         elif exit_code != 0:
             self._log(f"Worker process exited with code {exit_code}")
+            if self._ui_state in {"running", "stopping"}:
+                self._set_idle_state(final_state="warning", status="ERROR")
 
     @Slot()
     def _on_worker_started(self) -> None:
         """Handle worker started."""
-        self._set_status_value("Solving...")
+        if self._session_start_time is None:
+            self._session_start_time = time.monotonic()
+            self._set_total_time_value("00:00.00")
+        self._set_ui_state("running", note="")
         self._solve_mode_panel.set_running(True)
         self._set_workflow_read_only_for_run(True)
         self._sync_header_solve_actions()
@@ -2476,7 +3057,12 @@ class MainWindow(QMainWindow):
         solution_count = payload.get("solution_count", 0)
 
         self._log(f"Solve completed: status={status}, solutions={solution_count}")
-        self._set_idle_state()
+        self._user_stop_requested = False
+        self._legacy_job_active = False
+        self._set_idle_state(
+            final_state=self._completion_ui_state(status),
+            status=status,
+        )
         self._shutdown_worker_process()
 
         # Load final results from artifacts
@@ -2488,7 +3074,9 @@ class MainWindow(QMainWindow):
     def _on_worker_error(self, error_message: str) -> None:
         """Handle worker error."""
         self._log(f"Error: {error_message}")
-        self._set_idle_state()
+        self._user_stop_requested = False
+        self._legacy_job_active = False
+        self._set_idle_state(final_state="error", status="ERROR", note=str(error_message))
         self._shutdown_worker_process()
         QMessageBox.warning(self, self.tr("Solve Error"), error_message)
 
@@ -2510,6 +3098,8 @@ class MainWindow(QMainWindow):
 
             self._set_solutions_value(len(self._solutions))
             self._log(f"Solution #{len(self._solutions)} received (score: {score})")
+            if len(self._solutions) == 1:
+                self._show_status_message(self.tr("First solution received"), 2200)
 
     @Slot(dict)
     def _on_progress_received(self, message: Dict[str, Any]) -> None:
@@ -2519,32 +3109,57 @@ class MainWindow(QMainWindow):
         if msg:
             self._debug_log(f"Progress: {stage} - {msg}")
 
-    def _set_idle_state(self) -> None:
+    def _set_idle_state(
+        self,
+        *,
+        final_state: str = "idle",
+        status: Optional[Any] = None,
+        note: Optional[str] = None,
+    ) -> None:
         """Set UI to idle state."""
         self._elapsed_timer.stop()
-        self._set_status_value("Idle")
+        if self._session_start_time is not None:
+            self._set_total_time_value(
+                self._format_duration_value(time.monotonic() - self._session_start_time)
+            )
+        self._solve_start_time = None
+        self._session_start_time = None
+        self._user_stop_requested = False
         self._set_elapsed_value("--")
         self._set_workflow_read_only_for_run(False)
         self._solve_mode_panel.set_running(False)
         self._sync_header_solve_actions()
-        self._set_phase_value("--")
-        self._statusbar.showMessage(self.tr("Ready"))
+        status_upper = str(status or "").strip().upper()
+        if status_upper in {"STOPPED", "CANCELLED"}:
+            self._set_phase_value("STOPPED")
+        else:
+            self._set_phase_value("--")
+        self._status_message_override = ""
+        if hasattr(self, "_status_message_timer"):
+            self._status_message_timer.stop()
+        final_mode = None if final_state == "idle" else self._ui_state_mode
+        self._set_ui_state(final_state, mode=final_mode, extra=status, note=note)
 
     @Slot()
     def _update_elapsed_time(self) -> None:
         """Update elapsed time display."""
         if self._solve_start_time is not None:
-            elapsed = time.monotonic() - self._solve_start_time
-            minutes = int(elapsed // 60)
-            seconds = elapsed % 60
-            self._set_elapsed_value(f"{minutes:02d}:{seconds:05.2f}")
+            now = time.monotonic()
+            elapsed = now - self._solve_start_time
+            self._set_elapsed_value(self._format_duration_value(elapsed))
+            if self._session_start_time is None:
+                self._session_start_time = self._solve_start_time
+            self._set_total_time_value(
+                self._format_duration_value(now - self._session_start_time)
+            )
 
     @Slot()
     def _on_stop_clicked(self) -> None:
         """Handle stop button click."""
         if self._controller_mode_active and self._run_controller.is_running():
             self._log("Stop requested (controller)")
-            self._set_status_value("Stopping...")
+            self._user_stop_requested = True
+            self._set_ui_state("stopping", mode=self._controller_run_mode)
             self._controller_pending_restart = False
             self._run_controller.stop()
             return
@@ -2552,7 +3167,8 @@ class MainWindow(QMainWindow):
             return
 
         self._log("Stop requested")
-        self._set_status_value("Stopping...")
+        self._user_stop_requested = True
+        self._set_ui_state("stopping")
         self._request_stop(job_id=self._current_job_id)
 
     def _request_stop(self, *, job_id: str) -> None:
@@ -2757,6 +3373,7 @@ class MainWindow(QMainWindow):
         return None
 
     def _on_infeasible_solve_detected(self) -> None:
+        self._set_ui_state("infeasible", extra="INFEASIBLE")
         self._request_stop_for_infeasible_if_needed()
         self._go_to_step(int(WorkflowStep.RULES), source="infeasible")
         choice = self._ask_infeasible_resolution_choice()
@@ -2800,7 +3417,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         """Handle window close."""
-        if self._worker_process is not None and self._worker_process.state() == QProcess.ProcessState.Running:
+        if self._is_solve_running():
             reply = QMessageBox.question(
                 self,
                 self.tr("Confirm Exit"),
@@ -2812,8 +3429,11 @@ class MainWindow(QMainWindow):
                 return
 
             # Process-level fallback on exit.
-            self._force_stop_target = (self._current_job_id or "", int(self._worker_process.processId()))
-            self._on_force_stop_timeout()
+            if self._worker_process is not None and self._worker_process.state() == QProcess.ProcessState.Running:
+                self._force_stop_target = (self._current_job_id or "", int(self._worker_process.processId()))
+                self._on_force_stop_timeout()
+        elif self._worker_process is not None and self._worker_process.state() == QProcess.ProcessState.Running:
+            self._shutdown_worker_process()
 
         self._persist_solve_config_to_settings()
         self._dispose_test_lab_dialog()

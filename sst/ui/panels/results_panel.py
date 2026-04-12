@@ -43,6 +43,7 @@ from sst.ui.adaptive import ViewportClass
 from sst.ui.dialogs.abd_report_dialog import AbdReportDialog
 from sst.ui.leaderboard_state import leaderboard_fingerprint
 from sst.ui.platform import open_path_in_file_manager
+from sst.ui.theme import polish_window_surface
 from sst.ui.xlsx_export import WorkbookCell, WorksheetSpec, write_workbook
 
 
@@ -929,6 +930,7 @@ class ResultsPanel(QWidget):
     def _show_entry_report_dialog(self, *, entry: Dict[str, Any], rank: int) -> None:
         dialog = QDialog(self)
         dialog.setObjectName("solutionReportDialog")
+        polish_window_surface(dialog)
         dialog.setWindowTitle(self.tr("Solution Report - Rank {rank}").format(rank=rank))
         dialog.resize(980, 720)
 

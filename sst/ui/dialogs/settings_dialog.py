@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from sst.ui.panels.rule_panel import ABSOLUTE_RULE_WEIGHT_MAX, normalize_rule_weight_max
+from sst.ui.theme import polish_window_surface
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,7 @@ class SettingsDialog(QDialog):
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
+        polish_window_surface(self)
         self.setWindowTitle(self.tr("Settings"))
         self.setModal(True)
         self.setMinimumWidth(420)

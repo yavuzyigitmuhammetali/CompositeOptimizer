@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QSplitter,
@@ -29,6 +30,7 @@ from sst.ui.adaptive import ViewportClass, measure_viewport, vertical_split_size
 from sst.ui.panels.rule_panel import ABSOLUTE_RULE_WEIGHT_MAX
 from sst.ui.test_pipeline.controller import TestPipelineController
 from sst.ui.test_pipeline.types import StepResult, StepStatus, TestStepId
+from sst.ui.theme import polish_window_surface
 
 
 _STEP_ORDER: List[TestStepId] = [
@@ -63,6 +65,7 @@ class TestPipelineDialog(QDialog):
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
+        polish_window_surface(self)
         self._request_builder = request_builder
         self._apply_recommendations_handler = apply_recommendations_handler
         self._apply_layout_suggestion_handler = apply_layout_suggestion_handler
@@ -110,6 +113,10 @@ class TestPipelineDialog(QDialog):
         self._disable_rules_button: Optional[QPushButton] = None
         self._balance_override_combo: Optional[QComboBox] = None
         self._orientation_override_combo: Optional[QComboBox] = None
+        self._header_frame: Optional[QFrame] = None
+        self._header_status_label: Optional[QLabel] = None
+        self._header_progress: Optional[QProgressBar] = None
+        self._header_run_state: str = "idle"
 
         self._setup_ui()
         self._connect_signals()
@@ -127,10 +134,13 @@ class TestPipelineDialog(QDialog):
         root.setSpacing(10)
 
         header_frame = QFrame()
+        header_frame.setObjectName("testLabHeader")
         header_frame.setProperty("role", "rule-card")
+        header_frame.setProperty("runState", "idle")
+        self._header_frame = header_frame
         header_layout = QVBoxLayout(header_frame)
         header_layout.setContentsMargins(14, 12, 14, 12)
-        header_layout.setSpacing(10)
+        header_layout.setSpacing(8)
 
         header_top = QHBoxLayout()
         header_top.setContentsMargins(0, 0, 0, 0)
@@ -208,8 +218,22 @@ class TestPipelineDialog(QDialog):
         self._first_solution_label = QLabel()
         self._first_solution_label.setProperty("variant", "metric")
         header_metrics.addWidget(self._first_solution_label, 0)
+        self._header_status_label = QLabel()
+        self._header_status_label.setObjectName("testLabStatusLabel")
+        self._header_status_label.setProperty("variant", "metric")
+        header_metrics.addWidget(self._header_status_label, 0)
         header_metrics.addStretch(1)
         header_layout.addLayout(header_metrics)
+
+        self._header_progress = QProgressBar()
+        self._header_progress.setObjectName("testLabRunProgress")
+        self._header_progress.setProperty("runState", "idle")
+        self._header_progress.setTextVisible(False)
+        self._header_progress.setFixedHeight(4)
+        self._header_progress.setRange(0, 100)
+        self._header_progress.setValue(0)
+        self._header_progress.setVisible(False)
+        header_layout.addWidget(self._header_progress)
         root.addWidget(header_frame)
 
         self._pipeline_group = QGroupBox()
@@ -523,6 +547,7 @@ class TestPipelineDialog(QDialog):
             self._orientation_override_combo.setItemText(0, self.tr("None"))
             self._orientation_override_combo.setItemText(1, self.tr("Soft"))
             self._orientation_override_combo.setItemText(2, self.tr("Hard"))
+        self._update_header_run_state()
         self._run_all_button.setText(self.tr("Run All"))
         self._stop_button.setText(self.tr("Stop"))
         self._pipeline_group.setTitle(self.tr("Pipeline"))
@@ -736,6 +761,70 @@ class TestPipelineDialog(QDialog):
             style.polish(widget)
         widget.update()
 
+    @staticmethod
+    def _set_dynamic_property(widget: Optional[QWidget], name: str, value: Any) -> bool:
+        if widget is None:
+            return False
+        if widget.property(name) == value:
+            return False
+        widget.setProperty(name, value)
+        return True
+
+    def _header_state_label(self, state: str) -> str:
+        value = str(state or "idle").strip().lower()
+        if value == "running":
+            return self.tr("RUNNING")
+        if value == "success":
+            return self.tr("DONE")
+        if value == "warning":
+            return self.tr("WARNING")
+        if value == "error":
+            return self.tr("ERROR")
+        if value == "stopped":
+            return self.tr("STOPPED")
+        return self.tr("READY")
+
+    def _resolve_header_run_state(self) -> str:
+        if bool(self._running or self._controller.is_busy()):
+            return "running"
+        statuses = list(self._step_last_status.values())
+        if any(status == StepStatus.ERROR for status in statuses):
+            return "error"
+        if any(status == StepStatus.WARNING for status in statuses):
+            return "warning"
+        if any(status == StepStatus.STOPPED for status in statuses):
+            return "stopped"
+        if any(status == StepStatus.SUCCESS for status in statuses):
+            return "success"
+        return "idle"
+
+    def _update_header_run_state(self) -> None:
+        state = self._resolve_header_run_state()
+        self._header_run_state = state
+        if self._header_status_label is not None:
+            self._header_status_label.setText(
+                self.tr("Status: {status}").format(status=self._header_state_label(state))
+            )
+        if self._header_frame is not None:
+            changed = self._set_dynamic_property(self._header_frame, "runState", state)
+            if changed:
+                self._polish_widget(self._header_frame)
+        if self._header_progress is not None:
+            progress_changed = self._set_dynamic_property(self._header_progress, "runState", state)
+            if state == "running":
+                self._header_progress.setVisible(True)
+                self._header_progress.setRange(0, 0)
+            elif state in {"success", "warning", "error", "stopped"}:
+                self._header_progress.setVisible(True)
+                self._header_progress.setRange(0, 100)
+                self._header_progress.setValue(100)
+            else:
+                self._header_progress.setVisible(False)
+                self._header_progress.setRange(0, 100)
+                self._header_progress.setValue(0)
+            if progress_changed:
+                self._polish_widget(self._header_progress)
+
     def _workspace_intro_for_step(self, step_id: TestStepId) -> tuple[str, str]:
         if step_id == TestStepId.STATIC_CONSISTENCY:
             return (
@@ -919,19 +1008,18 @@ class TestPipelineDialog(QDialog):
         self._update_log_toggle_text()
         self._apply_workspace_layout()
 
-    @staticmethod
-    def _status_label(status: StepStatus) -> str:
+    def _status_label(self, status: StepStatus) -> str:
         if status == StepStatus.RUNNING:
-            return "RUNNING"
+            return self.tr("RUNNING")
         if status == StepStatus.SUCCESS:
-            return "SUCCESS"
+            return self.tr("SUCCESS")
         if status == StepStatus.WARNING:
-            return "WARNING"
+            return self.tr("WARNING")
         if status == StepStatus.ERROR:
-            return "ERROR"
+            return self.tr("ERROR")
         if status == StepStatus.STOPPED:
-            return "STOPPED"
-        return "IDLE"
+            return self.tr("STOPPED")
+        return self.tr("IDLE")
 
     def _update_step_row(
         self,
@@ -959,6 +1047,7 @@ class TestPipelineDialog(QDialog):
             text = str(summary or "").strip() or self.tr("Not started.")
             summary_label.setText(text)
         self._update_step_button(step_id, status=status, is_final=is_final)
+        self._update_header_run_state()
         if step_id == self._focused_step:
             self._update_active_step_panel()
 
@@ -1155,6 +1244,7 @@ class TestPipelineDialog(QDialog):
             )
             self._disable_rules_button.setEnabled(can_disable)
         self._apply_workspace_layout()
+        self._update_header_run_state()
 
     def _on_run_step_clicked(self, step_id: TestStepId) -> None:
         if self._controller.is_busy():
@@ -1465,6 +1555,7 @@ class TestPipelineDialog(QDialog):
 
     def _on_run_all_finished(self) -> None:
         self._append_log(self.tr("Run All flow completed."))
+        self._update_header_run_state()
 
     def _on_running_changed(self, running: bool) -> None:
         self._running = bool(running)

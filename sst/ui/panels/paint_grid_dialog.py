@@ -28,6 +28,7 @@ from sst.ui.panels.paint_lock_logic import (
     apply_edit_to_explicit,
     build_paint_state,
 )
+from sst.ui.theme import polish_window_surface
 
 
 ValidationCallback = Callable[[List[Dict[str, Any]], PaintState], List[str]]
@@ -59,6 +60,7 @@ class PaintGridDialog(QDialog):
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
+        polish_window_surface(self)
         self._rows = max(0, int(rows))
         self._panels = [dict(panel) for panel in panels]
         self._panel_count = len(self._panels)

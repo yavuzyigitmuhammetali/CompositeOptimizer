@@ -37,6 +37,7 @@ from sst.ui.adaptive import ViewportClass
 from sst.ui.dialogs.material_setup_dialog import MaterialSetupDialog
 from sst.ui.panels.paint_grid_dialog import PaintGridDialog
 from sst.ui.panels.paint_lock_logic import PaintState, build_paint_state
+from sst.ui.theme import polish_window_surface
 from sst.validation.orientation_percentage import (
     evaluate_orientation_percentage_panels,
 )
@@ -98,6 +99,7 @@ class ConfigurePanelsDialog(QDialog):
 
     def __init__(self, panels: List[Dict[str, Any]], parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
+        polish_window_surface(self)
         self._panels = [dict(p) for p in panels]  # Deep copy
         self._compact_mode = False
         self._warning_messages: List[str] = []

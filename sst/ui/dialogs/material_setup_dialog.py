@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from sst.abd import clone_materials_config, validate_materials_config
 from sst.abd.materials import SUPPORTED_LENGTH_UNITS, SUPPORTED_MODULUS_UNITS
+from sst.ui.theme import polish_window_surface
 
 
 class MaterialSetupDialog(QDialog):
@@ -33,6 +34,7 @@ class MaterialSetupDialog(QDialog):
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
+        polish_window_surface(self)
         self._panels = [dict(panel) for panel in panels]
         self._materials = clone_materials_config(materials)
         self._updating = False

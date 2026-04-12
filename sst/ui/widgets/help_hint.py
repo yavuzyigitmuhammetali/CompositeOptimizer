@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from sst.ui.theme import polish_window_surface
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class ContextHelpDialog(QDialog):
 
     def __init__(self, *, content: ContextHelpContent, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        polish_window_surface(self)
         self._content = content
         self._fade_animation: QPropertyAnimation | None = None
         self._scroll_area: QScrollArea | None = None

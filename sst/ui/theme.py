@@ -198,6 +198,24 @@ def tokens_for_theme(theme_id: str | None) -> ThemeTokens:
     return base
 
 
+def _hex_to_rgb(value: str) -> tuple[int, int, int]:
+    text = str(value or "").strip().lstrip("#")
+    if len(text) == 3:
+        text = "".join(ch * 2 for ch in text)
+    if len(text) != 6:
+        return (0, 0, 0)
+    try:
+        return (int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16))
+    except Exception:
+        return (0, 0, 0)
+
+
+def _rgba(value: str, alpha: int) -> str:
+    red, green, blue = _hex_to_rgb(value)
+    alpha_i = max(0, min(255, int(alpha)))
+    return f"rgba({red}, {green}, {blue}, {alpha_i})"
+
+
 def _asset_uri(filename: str) -> str:
     asset_path = Path(__file__).resolve().parent / "assets" / filename
     return asset_path.as_posix()
@@ -322,6 +340,24 @@ def apply_theme_to_app(app, theme_id: str | None) -> str:
     return normalized
 
 
+def polish_window_surface(widget) -> None:
+    """Force top-level windows/dialogs to paint the active theme background."""
+    if widget is None:
+        return
+    try:
+        from PySide6.QtCore import Qt
+    except Exception:
+        return
+    widget.setProperty("windowSurface", True)
+    widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+    widget.setAutoFillBackground(True)
+    style = widget.style()
+    if style is not None:
+        style.unpolish(widget)
+        style.polish(widget)
+    widget.update()
+
+
 def build_stylesheet(theme_id: str | None = None, tokens: ThemeTokens | None = None) -> str:
     """Build application-wide QSS from semantic tokens."""
     normalized = normalize_theme_id(theme_id)
@@ -330,12 +366,38 @@ def build_stylesheet(theme_id: str | None = None, tokens: ThemeTokens | None = N
     s = t.spacing
     f = t.typography
     icons = _arrow_asset_uris(normalized)
+    running_tint = _rgba(c.accent, 44)
+    waiting_tint = _rgba(c.info, 40)
+    stopping_tint = _rgba(c.warning, 42)
+    success_tint = _rgba(c.success, 42)
+    warning_tint = _rgba(c.warning, 46)
+    error_tint = _rgba(c.danger, 46)
+    neutral_tint = _rgba(c.border_strong, 28)
+    accent_border = _rgba(c.accent, 112)
+    info_border = _rgba(c.info, 112)
+    success_border = _rgba(c.success, 112)
+    warning_border = _rgba(c.warning, 112)
+    danger_border = _rgba(c.danger, 112)
+    soft_surface = _rgba(c.surface, 232)
     return f"""
 QMainWindow {{
     color: {c.text_primary};
     background-color: {c.background};
     font-family: {f.ui_family};
     font-size: {f.body_px}px;
+}}
+
+QDialog, QMessageBox {{
+    color: {c.text_primary};
+    background-color: {c.background};
+    font-family: {f.ui_family};
+    font-size: {f.body_px}px;
+}}
+
+QDialog[windowSurface="true"],
+QMessageBox[windowSurface="true"],
+QWidget[windowSurface="true"] {{
+    background-color: {c.background};
 }}
 
 QWidget {{
@@ -382,13 +444,311 @@ QMenu::separator {{
 }}
 
 QFrame#headerBar {{
-    background-color: {c.surface_alt};
+    background: qlineargradient(
+        x1: 0, y1: 0, x2: 1, y2: 0,
+        stop: 0 {neutral_tint},
+        stop: 0.42 {c.surface_alt},
+        stop: 1 {c.surface}
+    );
     border-bottom: 1px solid {c.border};
+}}
+
+QFrame#headerBar[surfaceState="running"] {{
+    background: qlineargradient(
+        x1: 0, y1: 0, x2: 1, y2: 0,
+        stop: 0 {running_tint},
+        stop: 0.45 {c.surface_alt},
+        stop: 1 {c.surface}
+    );
+    border-bottom: 1px solid {accent_border};
+}}
+
+QFrame#headerBar[surfaceState="waiting"] {{
+    background: qlineargradient(
+        x1: 0, y1: 0, x2: 1, y2: 0,
+        stop: 0 {waiting_tint},
+        stop: 0.45 {c.surface_alt},
+        stop: 1 {c.surface}
+    );
+    border-bottom: 1px solid {info_border};
+}}
+
+QFrame#headerBar[surfaceState="stopping"] {{
+    background: qlineargradient(
+        x1: 0, y1: 0, x2: 1, y2: 0,
+        stop: 0 {stopping_tint},
+        stop: 0.45 {c.surface_alt},
+        stop: 1 {c.surface}
+    );
+    border-bottom: 1px solid {warning_border};
+}}
+
+QFrame#headerBar[surfaceState="success"] {{
+    background: qlineargradient(
+        x1: 0, y1: 0, x2: 1, y2: 0,
+        stop: 0 {success_tint},
+        stop: 0.45 {c.surface_alt},
+        stop: 1 {c.surface}
+    );
+    border-bottom: 1px solid {success_border};
+}}
+
+QFrame#headerBar[surfaceState="warning"],
+QFrame#headerBar[surfaceState="infeasible"] {{
+    background: qlineargradient(
+        x1: 0, y1: 0, x2: 1, y2: 0,
+        stop: 0 {warning_tint},
+        stop: 0.45 {c.surface_alt},
+        stop: 1 {c.surface}
+    );
+    border-bottom: 1px solid {warning_border};
+}}
+
+QFrame#headerBar[surfaceState="error"] {{
+    background: qlineargradient(
+        x1: 0, y1: 0, x2: 1, y2: 0,
+        stop: 0 {error_tint},
+        stop: 0.45 {c.surface_alt},
+        stop: 1 {c.surface}
+    );
+    border-bottom: 1px solid {danger_border};
 }}
 
 QStatusBar {{
     background-color: {c.surface_alt};
     border-top: 1px solid {c.border};
+    padding: 0px;
+}}
+
+QStatusBar::item {{
+    border: none;
+}}
+
+QFrame#headerTitleBlock,
+QFrame#headerSummaryStrip,
+QFrame#statusSurface {{
+    background: transparent;
+    border: none;
+}}
+
+QFrame#statusSurface[surfaceState="running"] {{
+    background-color: {running_tint};
+}}
+
+QFrame#statusSurface[surfaceState="waiting"] {{
+    background-color: {waiting_tint};
+}}
+
+QFrame#statusSurface[surfaceState="stopping"] {{
+    background-color: {stopping_tint};
+}}
+
+QFrame#statusSurface[surfaceState="success"] {{
+    background-color: {success_tint};
+}}
+
+QFrame#statusSurface[surfaceState="warning"],
+QFrame#statusSurface[surfaceState="infeasible"] {{
+    background-color: {warning_tint};
+}}
+
+QFrame#statusSurface[surfaceState="error"] {{
+    background-color: {error_tint};
+}}
+
+QFrame#testLabHeader {{
+    background-color: {soft_surface};
+    border: 1px solid {c.border};
+    border-radius: 12px;
+}}
+
+QFrame#testLabHeader[runState="running"] {{
+    background-color: {running_tint};
+    border-color: {accent_border};
+}}
+
+QFrame#testLabHeader[runState="success"] {{
+    background-color: {success_tint};
+    border-color: {success_border};
+}}
+
+QFrame#testLabHeader[runState="warning"],
+QFrame#testLabHeader[runState="stopped"] {{
+    background-color: {warning_tint};
+    border-color: {warning_border};
+}}
+
+QFrame#testLabHeader[runState="error"] {{
+    background-color: {error_tint};
+    border-color: {danger_border};
+}}
+
+QLabel#headerTitleLabel {{
+    color: {c.text_primary};
+    font-size: {f.title_px + 3}px;
+    font-weight: 700;
+}}
+
+QLabel#headerSubtitleLabel {{
+    color: {c.text_secondary};
+    font-size: {f.small_px}px;
+}}
+
+QLabel[summaryPill="true"] {{
+    color: {c.text_secondary};
+    background-color: {soft_surface};
+    border: 1px solid {c.border};
+    border-radius: 10px;
+    padding: 3px 8px;
+    font-size: {f.small_px}px;
+    font-weight: 500;
+}}
+
+QFrame#headerActionGroup {{
+    background-color: {soft_surface};
+    border: 1px solid {c.border};
+    border-radius: 12px;
+}}
+
+QFrame[metricCard="true"] {{
+    background-color: {soft_surface};
+    border: 1px solid {c.border};
+    border-radius: 10px;
+}}
+
+QLabel[metricCaption="true"] {{
+    color: {c.text_muted};
+    font-size: {f.small_px}px;
+    font-weight: 500;
+}}
+
+QLabel[metricValue="true"] {{
+    color: {c.text_primary};
+    font-size: {f.title_px + 1}px;
+    font-weight: 600;
+}}
+
+QLabel[stateChip="true"] {{
+    color: {c.text_secondary};
+    background-color: {neutral_tint};
+    border: 1px solid {c.border};
+    border-radius: 12px;
+    padding: 4px 10px;
+    font-size: {f.small_px}px;
+    font-weight: 700;
+}}
+
+QLabel[stateChip="true"][surfaceState="running"] {{
+    color: {c.accent};
+    background-color: {running_tint};
+    border-color: {accent_border};
+}}
+
+QLabel[stateChip="true"][surfaceState="waiting"] {{
+    color: {c.info};
+    background-color: {waiting_tint};
+    border-color: {info_border};
+}}
+
+QLabel[stateChip="true"][surfaceState="stopping"] {{
+    color: {c.warning};
+    background-color: {stopping_tint};
+    border-color: {warning_border};
+}}
+
+QLabel[stateChip="true"][surfaceState="success"] {{
+    color: {c.success};
+    background-color: {success_tint};
+    border-color: {success_border};
+}}
+
+QLabel[stateChip="true"][surfaceState="warning"],
+QLabel[stateChip="true"][surfaceState="infeasible"] {{
+    color: {c.warning};
+    background-color: {warning_tint};
+    border-color: {warning_border};
+}}
+
+QLabel[stateChip="true"][surfaceState="error"] {{
+    color: {c.danger};
+    background-color: {error_tint};
+    border-color: {danger_border};
+}}
+
+QLabel#statusMessageLabel {{
+    color: {c.text_primary};
+    font-weight: 600;
+}}
+
+QLabel#statusDetailLabel {{
+    color: {c.text_secondary};
+    font-size: {f.small_px}px;
+}}
+
+QLabel#testLabStatusLabel {{
+    color: {c.text_primary};
+    font-size: {f.small_px}px;
+    font-weight: 700;
+}}
+
+QProgressBar#statusProgress {{
+    background-color: {c.surface};
+    border: 1px solid {c.border};
+    border-radius: 6px;
+    min-height: 10px;
+    max-height: 10px;
+}}
+
+QProgressBar#statusProgress::chunk {{
+    background-color: {c.accent};
+    border-radius: 6px;
+}}
+
+QProgressBar#statusProgress[surfaceState="waiting"]::chunk {{
+    background-color: {c.info};
+}}
+
+QProgressBar#statusProgress[surfaceState="stopping"]::chunk {{
+    background-color: {c.warning};
+}}
+
+QProgressBar#statusProgress[surfaceState="success"]::chunk {{
+    background-color: {c.success};
+}}
+
+QProgressBar#statusProgress[surfaceState="warning"]::chunk,
+QProgressBar#statusProgress[surfaceState="infeasible"]::chunk {{
+    background-color: {c.warning};
+}}
+
+QProgressBar#statusProgress[surfaceState="error"]::chunk {{
+    background-color: {c.danger};
+}}
+
+QProgressBar#testLabRunProgress {{
+    background-color: {neutral_tint};
+    border: none;
+    border-radius: 2px;
+    min-height: 4px;
+    max-height: 4px;
+}}
+
+QProgressBar#testLabRunProgress::chunk {{
+    background-color: {c.accent};
+    border-radius: 2px;
+}}
+
+QProgressBar#testLabRunProgress[runState="success"]::chunk {{
+    background-color: {c.success};
+}}
+
+QProgressBar#testLabRunProgress[runState="warning"]::chunk,
+QProgressBar#testLabRunProgress[runState="stopped"]::chunk {{
+    background-color: {c.warning};
+}}
+
+QProgressBar#testLabRunProgress[runState="error"]::chunk {{
+    background-color: {c.danger};
 }}
 
 QGroupBox {{
