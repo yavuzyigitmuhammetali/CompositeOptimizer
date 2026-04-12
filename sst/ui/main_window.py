@@ -84,6 +84,7 @@ from sst.ui.theme import (
     apply_theme_to_app,
     available_theme_ids,
     normalize_theme_id,
+    polish_window_surface,
 )
 from sst.ui.widgets import WorkflowStepper
 from sst.ipc_validation import validate_run_event, validate_worker_message
@@ -3374,6 +3375,7 @@ class MainWindow(QMainWindow):
 
     def _ask_infeasible_resolution_choice(self) -> Optional[str]:
         dialog = QMessageBox(self)
+        polish_window_surface(dialog)
         dialog.setIcon(QMessageBox.Icon.Warning)
         dialog.setWindowTitle(self.tr("Infeasible Result"))
         dialog.setText(
@@ -3390,7 +3392,13 @@ class MainWindow(QMainWindow):
         )
         rules_button = dialog.addButton(self.tr("Relax Rules"), QMessageBox.ButtonRole.AcceptRole)
         layout_button = dialog.addButton(self.tr("Relax Counts"), QMessageBox.ButtonRole.ActionRole)
-        dialog.addButton(QMessageBox.StandardButton.Cancel)
+        cancel_button = dialog.addButton(QMessageBox.StandardButton.Cancel)
+        if rules_button is not None:
+            rules_button.setProperty("role", "primary")
+        if layout_button is not None:
+            layout_button.setProperty("role", "info")
+        if cancel_button is not None:
+            cancel_button.setProperty("role", "secondary")
         dialog.exec()
         clicked = dialog.clickedButton()
         if clicked == rules_button:

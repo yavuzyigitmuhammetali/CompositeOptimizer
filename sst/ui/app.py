@@ -7,7 +7,7 @@ import logging
 import sys
 from importlib import metadata
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import QApplication
 
 from sst.ui.i18n import get_translation_manager
@@ -46,6 +46,7 @@ def _log_runtime_versions() -> None:
 def run_app() -> int:
     """Run the application and return exit code."""
     _log_runtime_versions()
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, True)
     app = QApplication(sys.argv)
     app.setApplicationName("SST Composite Optimizer")
     app.setOrganizationName("Turkish Aerospace Industries - TUSAŞ")

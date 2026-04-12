@@ -11,6 +11,7 @@ THEME_NIGHT = "night"
 THEME_OBSIDIAN = "obsidian"
 THEME_EMBER = "ember"
 DEFAULT_THEME = THEME_LIGHT
+_WINDOW_SURFACE_POLISHER_ATTR = "_sst_window_surface_polisher"
 
 
 def _default_ui_family() -> str:
@@ -337,6 +338,18 @@ def apply_theme_to_app(app, theme_id: str | None) -> str:
     app.setFont(_build_ui_font(tokens))
     app.setPalette(build_palette(normalized, tokens))
     app.setStyleSheet(build_stylesheet(normalized, tokens))
+    polisher = getattr(app, _WINDOW_SURFACE_POLISHER_ATTR, None)
+    if polisher is None:
+        polisher = _WindowSurfacePolisher(app)
+        app.installEventFilter(polisher.filter)
+        setattr(app, _WINDOW_SURFACE_POLISHER_ATTR, polisher)
+    try:
+        for widget in app.topLevelWidgets():
+            if widget is not None and widget.isWindow():
+                if widget.inherits("QDialog") or widget.inherits("QMessageBox"):
+                    polish_window_surface(widget)
+    except Exception:
+        pass
     return normalized
 
 
@@ -356,6 +369,34 @@ def polish_window_surface(widget) -> None:
         style.unpolish(widget)
         style.polish(widget)
     widget.update()
+
+
+class _WindowSurfacePolisher:
+    """Event filter that repaints top-level Qt dialogs with the active theme."""
+
+    def __init__(self, app) -> None:
+        from PySide6.QtCore import QObject
+
+        class _Filter(QObject):
+            def eventFilter(self, watched, event):  # type: ignore[override]
+                try:
+                    from PySide6.QtCore import QEvent
+                    from PySide6.QtWidgets import QWidget
+                except Exception:
+                    return False
+                if event.type() not in {
+                    QEvent.Type.Show,
+                    QEvent.Type.Polish,
+                    QEvent.Type.PolishRequest,
+                }:
+                    return False
+                if not isinstance(watched, QWidget) or not watched.isWindow():
+                    return False
+                if watched.inherits("QDialog") or watched.inherits("QMessageBox"):
+                    polish_window_surface(watched)
+                return False
+
+        self.filter = _Filter(app)
 
 
 def build_stylesheet(theme_id: str | None = None, tokens: ThemeTokens | None = None) -> str:
@@ -398,6 +439,60 @@ QDialog[windowSurface="true"],
 QMessageBox[windowSurface="true"],
 QWidget[windowSurface="true"] {{
     background-color: {c.background};
+}}
+
+QDialogButtonBox {{
+    background: transparent;
+    border: none;
+}}
+
+QMessageBox {{
+    border: 1px solid {c.border};
+    border-radius: 12px;
+}}
+
+QMessageBox QWidget {{
+    color: {c.text_primary};
+    background-color: transparent;
+}}
+
+QMessageBox QLabel {{
+    color: {c.text_primary};
+    background-color: transparent;
+}}
+
+QMessageBox QLabel#qt_msgbox_label {{
+    font-size: {f.body_px + 1}px;
+    font-weight: 600;
+}}
+
+QMessageBox QLabel#qt_msgbox_informativelabel {{
+    color: {c.text_secondary};
+    font-size: {f.body_px}px;
+    font-weight: 500;
+}}
+
+QMessageBox QLabel#qt_msgboxex_icon_label {{
+    background-color: transparent;
+}}
+
+QMessageBox QFrame {{
+    background-color: transparent;
+    border: none;
+}}
+
+QMessageBox QTextEdit,
+QMessageBox QPlainTextEdit {{
+    color: {c.text_primary};
+    background-color: {c.surface};
+    border: 1px solid {c.border};
+    border-radius: 8px;
+    selection-background-color: {c.accent};
+    selection-color: #ffffff;
+}}
+
+QMessageBox QPushButton {{
+    min-width: 96px;
 }}
 
 QWidget {{
@@ -941,6 +1036,19 @@ QPushButton[role="info"] {{
 QPushButton[role="info"]:hover {{
     background-color: {c.info_hover};
     border-color: {c.info_hover};
+}}
+
+QPushButton[role="secondary"] {{
+    background-color: {c.surface_alt};
+    border-color: {c.border};
+    color: {c.text_secondary};
+    font-weight: 600;
+}}
+
+QPushButton[role="secondary"]:hover {{
+    background-color: {c.surface};
+    border-color: {c.text_muted};
+    color: {c.text_primary};
 }}
 
 QAbstractSpinBox, QComboBox, QLineEdit, QTextEdit, QPlainTextEdit {{
