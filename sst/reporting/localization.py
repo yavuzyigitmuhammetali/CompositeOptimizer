@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import lru_cache
 import re
 from typing import Dict, Iterable, Tuple
 
@@ -9,10 +10,12 @@ from .report_translations import EXACT_TRANSLATIONS, REGEX_TRANSLATIONS, UI_TRAN
 from .types import DetailedEvaluationReport
 
 
+@lru_cache(maxsize=32)
 def normalize_report_language(language: str | None) -> str:
     return build_locale_resolution(language).language
 
 
+@lru_cache(maxsize=32)
 def normalize_report_locale(language: str | None) -> str:
     return build_locale_resolution(language).ui_locale
 
@@ -28,7 +31,8 @@ def report_ui_text(key: str, *, language: str, **kwargs: object) -> str:
         return str(template)
 
 
-def _regex_translations(language: str) -> Iterable[Tuple[re.Pattern[str], str]]:
+@lru_cache(maxsize=8)
+def _compiled_regex_translations(language: str) -> Tuple[Tuple[re.Pattern[str], str], ...]:
     lang = normalize_report_language(language)
     entries = REGEX_TRANSLATIONS.get(lang, [])
     out = []
@@ -37,9 +41,14 @@ def _regex_translations(language: str) -> Iterable[Tuple[re.Pattern[str], str]]:
             out.append((re.compile(str(pattern)), str(replacement)))
         except Exception:
             continue
-    return out
+    return tuple(out)
 
 
+def _regex_translations(language: str) -> Iterable[Tuple[re.Pattern[str], str]]:
+    return _compiled_regex_translations(language)
+
+
+@lru_cache(maxsize=4096)
 def _canonicalize_turkish_source_text(value: str) -> str:
     text = str(value)
     exact = EXACT_TRANSLATIONS.get("tr", {})
@@ -58,9 +67,9 @@ def _canonicalize_turkish_source_text(value: str) -> str:
     return text
 
 
-def localize_text(value: str, *, language: str) -> str:
-    lang = normalize_report_language(language)
-    raw_text = str(value)
+@lru_cache(maxsize=8192)
+def _localize_text_cached(raw_text: str, lang: str) -> str:
+    raw_text = str(raw_text)
     text = _canonicalize_turkish_source_text(raw_text)
     if lang == "tr":
         return text
@@ -82,6 +91,10 @@ def localize_text(value: str, *, language: str) -> str:
             except Exception:
                 return replacement
     return text
+
+
+def localize_text(value: str, *, language: str) -> str:
+    return _localize_text_cached(str(value), normalize_report_language(language))
 
 
 def localize_report(report: DetailedEvaluationReport, *, language: str) -> DetailedEvaluationReport:

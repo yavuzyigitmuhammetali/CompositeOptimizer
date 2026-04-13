@@ -4,7 +4,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from .external_evaluator import evaluate_sst_detailed
 from .localization import normalize_report_language
-from .types import EditAuditDelta, RuleDelta, RuleEvaluation, RuleFinding
+from .types import DetailedEvaluationReport, EditAuditDelta, RuleDelta, RuleEvaluation, RuleFinding
 
 
 def _status_counts(report) -> Dict[str, int]:
@@ -215,13 +215,16 @@ def evaluate_sst_edit_delta(
     panel_names: Optional[Sequence[str]] = None,
     materials: Optional[Dict[str, Any]] = None,
     language: str = "tr",
+    baseline_report: Optional[DetailedEvaluationReport] = None,
 ) -> EditAuditDelta:
-    baseline_report = evaluate_sst_detailed(
-        grid=baseline_grid,
-        panel_names=panel_names,
-        materials=materials,
-        language=language,
-    )
+    baseline = baseline_report
+    if baseline is None:
+        baseline = evaluate_sst_detailed(
+            grid=baseline_grid,
+            panel_names=panel_names,
+            materials=materials,
+            language=language,
+        )
     current_report = evaluate_sst_detailed(
         grid=current_grid,
         panel_names=panel_names,
@@ -229,7 +232,7 @@ def evaluate_sst_edit_delta(
         language=language,
     )
 
-    before_by_rule = {str(entry.rule_id): entry for entry in baseline_report.rule_evaluations}
+    before_by_rule = {str(entry.rule_id): entry for entry in baseline.rule_evaluations}
     rule_deltas: List[RuleDelta] = []
     for current in current_report.rule_evaluations:
         previous = before_by_rule.get(str(current.rule_id))
@@ -270,7 +273,7 @@ def evaluate_sst_edit_delta(
             changed = ["The latest edit preserved audit quality; no material score increase or decrease was detected."]
 
     summary_counts = {
-        "baseline": _status_counts(baseline_report),
+        "baseline": _status_counts(baseline),
         "current": _status_counts(current_report),
         "improved_rules": sum(1 for item in rule_deltas if str(item.trend) == "improved"),
         "worsened_rules": sum(1 for item in rule_deltas if str(item.trend) == "worsened"),
@@ -283,7 +286,7 @@ def evaluate_sst_edit_delta(
     highlight_cells.extend(_all_finding_cells(current_report.validations, rule_id="Validation"))
 
     return EditAuditDelta(
-        baseline_report=baseline_report,
+        baseline_report=baseline,
         current_report=current_report,
         summary_counts=summary_counts,
         rule_deltas=rule_deltas,

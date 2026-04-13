@@ -50,6 +50,7 @@ class _EditAuditWorker(QObject):
         materials: Optional[Dict[str, Any]],
         language: str,
         generation: int,
+        baseline_report: Optional[Any] = None,
     ) -> None:
         super().__init__()
         self._baseline_grid = [[str(cell) for cell in row] for row in baseline_grid]
@@ -58,6 +59,7 @@ class _EditAuditWorker(QObject):
         self._materials = dict(materials or {})
         self._language = str(language)
         self._generation = int(generation)
+        self._baseline_report = baseline_report
 
     @Slot()
     def run(self) -> None:
@@ -68,6 +70,7 @@ class _EditAuditWorker(QObject):
                 panel_names=self._panel_names,
                 materials=self._materials,
                 language=self._language,
+                baseline_report=self._baseline_report,
             )
             self.completed.emit({"generation": self._generation, "delta": delta})
         except Exception as exc:
@@ -107,7 +110,10 @@ class SolutionEditDialog(QDialog):
         self._pending_audit_after_finish = False
         self._audit_thread: Optional[QThread] = None
         self._audit_worker: Optional[_EditAuditWorker] = None
+        self._baseline_report_cache: Optional[Any] = None
+        self._baseline_report_cache_language: Optional[str] = None
         self._save_mode: Optional[str] = None
+        self._table_metrics_dirty = True
 
         self._top_row_layout: Optional[QBoxLayout] = None
         self._status_row_layout: Optional[QBoxLayout] = None
@@ -309,6 +315,7 @@ class SolutionEditDialog(QDialog):
         changes_browser = QTextBrowser()
         changes_browser.setOpenExternalLinks(False)
         changes_browser.setReadOnly(True)
+        changes_browser.document().setDefaultFont(self.font())
         self._changes_browser = changes_browser
         tabs.addTab(changes_browser, "")
 
@@ -326,9 +333,9 @@ class SolutionEditDialog(QDialog):
         findings_tree = QTreeWidget()
         findings_tree.setRootIsDecorated(False)
         findings_tree.setAlternatingRowColors(True)
-        findings_tree.setUniformRowHeights(False)
-        findings_tree.setWordWrap(True)
-        findings_tree.setTextElideMode(Qt.TextElideMode.ElideNone)
+        findings_tree.setUniformRowHeights(True)
+        findings_tree.setWordWrap(False)
+        findings_tree.setTextElideMode(Qt.TextElideMode.ElideRight)
         findings_tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         findings_tree.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         findings_tree.header().setStretchLastSection(False)
@@ -344,6 +351,7 @@ class SolutionEditDialog(QDialog):
         finding_detail_browser = QTextBrowser()
         finding_detail_browser.setReadOnly(True)
         finding_detail_browser.setOpenExternalLinks(False)
+        finding_detail_browser.document().setDefaultFont(self.font())
         self._finding_detail_browser = finding_detail_browser
         findings_splitter.addWidget(finding_detail_browser)
         findings_splitter.setStretchFactor(0, 3)
@@ -802,73 +810,115 @@ class SolutionEditDialog(QDialog):
         parts.append(f"<p><strong>{html.escape(self.tr('Message'))}:</strong><br>{html.escape(message or '-')}</p>")
         self._finding_detail_browser.setHtml("".join(parts))
 
+    def _update_table_metrics(self, *, force: bool = False) -> None:
+        if self._table is None or (not force and not self._table_metrics_dirty):
+            return
+        table = self._table
+        text_metrics = table.fontMetrics()
+        header_metrics = table.horizontalHeader().fontMetrics()
+        cell_candidates = ("DROP", "+45", "-45", "90", "0")
+        base_cell_width = max(text_metrics.horizontalAdvance(value) for value in cell_candidates) + 18
+        base_cell_width = min(max(base_cell_width, 48), 76)
+        row_height = max(22, min(30, text_metrics.height() + 8))
+        table.horizontalHeader().setMinimumSectionSize(base_cell_width)
+        table.verticalHeader().setDefaultSectionSize(row_height)
+        for column, label in enumerate(self._header_labels()):
+            header_width = header_metrics.horizontalAdvance(str(label)) + 22
+            table.setColumnWidth(column, min(max(base_cell_width, header_width), 96))
+        for row in range(table.rowCount()):
+            table.setRowHeight(row, row_height)
+        self._table_metrics_dirty = False
+
+    def _update_findings_columns(self) -> None:
+        if self._findings_tree is None:
+            return
+        tree = self._findings_tree
+        metrics = tree.fontMetrics()
+        header_metrics = tree.header().fontMetrics()
+        rule_width = max(
+            header_metrics.horizontalAdvance(self.tr("Rule")) + 18,
+            metrics.horizontalAdvance(self.tr("Validation")) + 26,
+            150,
+        )
+        severity_width = max(
+            header_metrics.horizontalAdvance(self.tr("Severity")) + 18,
+            metrics.horizontalAdvance("CRITICAL") + 24,
+            100,
+        )
+        cells_width = max(
+            header_metrics.horizontalAdvance(self.tr("Cells")) + 18,
+            metrics.horizontalAdvance("R88/P88, R88/P88") + 24,
+            150,
+        )
+        tree.setColumnWidth(0, min(rule_width, 240))
+        tree.setColumnWidth(1, min(severity_width, 120))
+        tree.setColumnWidth(3, min(cells_width, 180))
+
     def _render_grid(self) -> None:
         if self._table is None:
             return
         rows = len(self._current_grid)
         cols = len(self._panel_names)
         self._table.blockSignals(True)
-        self._table.setRowCount(rows)
-        self._table.setColumnCount(cols)
-        self._table.setHorizontalHeaderLabels(self._header_labels())
-        self._table.setVerticalHeaderLabels([str(index + 1) for index in range(rows)])
-        pending = dict(self._pending_selection or {})
-        focus_targets = self._finding_focus_targets()
-        for row in range(rows):
-            for col in range(cols):
-                value = str(self._current_grid[row][col])
-                item = self._table.item(row, col)
-                if item is None:
-                    item = QTableWidgetItem()
-                    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                    self._table.setItem(row, col, item)
-                item.setText(value)
-                item_font = item.font()
-                item_font.setBold(False)
-                item.setFont(item_font)
+        self._table.setUpdatesEnabled(False)
+        try:
+            self._table.setRowCount(rows)
+            self._table.setColumnCount(cols)
+            self._table.setHorizontalHeaderLabels(self._header_labels())
+            self._table.setVerticalHeaderLabels([str(index + 1) for index in range(rows)])
+            pending = dict(self._pending_selection or {})
+            focus_targets = self._finding_focus_targets()
+            for row in range(rows):
+                for col in range(cols):
+                    value = str(self._current_grid[row][col])
+                    item = self._table.item(row, col)
+                    if item is None:
+                        item = QTableWidgetItem()
+                        item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                        self._table.setItem(row, col, item)
+                    item.setText(value)
+                    item_font = item.font()
+                    item_font.setBold(False)
+                    item.setFont(item_font)
 
-                angle_palette = self._angle_cell_palette(value)
-                background = angle_palette["bg"]
-                foreground = angle_palette["fg"]
-                border_color = angle_palette["border"]
+                    angle_palette = self._angle_cell_palette(value)
+                    background = angle_palette["bg"]
+                    foreground = angle_palette["fg"]
+                    border_color = angle_palette["border"]
 
-                if focus_targets is not None and not self._is_focus_target(row=row, column=col, focus_targets=focus_targets):
-                    dimmed = self._dim_cell_palette(angle_palette)
-                    background = dimmed["bg"]
-                    foreground = dimmed["fg"]
-                    border_color = dimmed["border"]
+                    if focus_targets is not None and not self._is_focus_target(row=row, column=col, focus_targets=focus_targets):
+                        dimmed = self._dim_cell_palette(angle_palette)
+                        background = dimmed["bg"]
+                        foreground = dimmed["fg"]
+                        border_color = dimmed["border"]
 
-                if pending:
-                    pending_kind = str(pending.get("kind"))
-                    is_pending = False
-                    if pending_kind == "cell":
-                        is_pending = row == int(pending.get("row", -1)) and col == int(pending.get("col", -1))
-                    elif pending_kind == "row":
-                        is_pending = row == int(pending.get("index", -1))
-                    elif pending_kind == "column":
-                        is_pending = col == int(pending.get("index", -1))
-                    if is_pending:
-                        accent = self.palette().color(QPalette.ColorRole.Highlight)
-                        background = self._mix_colors(background, accent, 0.42)
-                        foreground = self._best_contrast_color(
-                            background,
-                            [foreground, self.palette().color(QPalette.ColorRole.HighlightedText)],
-                        )
-                        border_color = accent
-                        item_font.setBold(True)
-                        item.setFont(item_font)
+                    if pending:
+                        pending_kind = str(pending.get("kind"))
+                        is_pending = False
+                        if pending_kind == "cell":
+                            is_pending = row == int(pending.get("row", -1)) and col == int(pending.get("col", -1))
+                        elif pending_kind == "row":
+                            is_pending = row == int(pending.get("index", -1))
+                        elif pending_kind == "column":
+                            is_pending = col == int(pending.get("index", -1))
+                        if is_pending:
+                            accent = self.palette().color(QPalette.ColorRole.Highlight)
+                            background = self._mix_colors(background, accent, 0.42)
+                            foreground = self._best_contrast_color(
+                                background,
+                                [foreground, self.palette().color(QPalette.ColorRole.HighlightedText)],
+                            )
+                            border_color = accent
+                            item_font.setBold(True)
+                            item.setFont(item_font)
 
-                item.setBackground(background)
-                item.setForeground(QBrush(foreground))
-                item.setData(Qt.ItemDataRole.UserRole, border_color.name())
-        for column in range(cols):
-            self._table.resizeColumnToContents(column)
-            self._table.setColumnWidth(column, min(max(self._table.columnWidth(column) + 8, 44), 72))
-        for row in range(rows):
-            self._table.setRowHeight(row, max(22, min(30, self._table.rowHeight(row))))
-        self._table.resizeRowsToContents()
-        self._table.blockSignals(False)
-        self._apply_workspace_layout()
+                    item.setBackground(background)
+                    item.setForeground(QBrush(foreground))
+                    item.setData(Qt.ItemDataRole.UserRole, border_color.name())
+            self._update_table_metrics()
+        finally:
+            self._table.setUpdatesEnabled(True)
+            self._table.blockSignals(False)
 
     def _on_mode_selected(self, mode: str) -> None:
         self._selection_mode = str(mode)
@@ -977,7 +1027,7 @@ class SolutionEditDialog(QDialog):
         self._pending_selection = None
         self._active_finding_focus = None
         self._render_grid()
-        self._schedule_audit(delay_ms=140)
+        self._schedule_audit(delay_ms=80)
 
     def _schedule_audit(self, *, delay_ms: int) -> None:
         self._audit_generation += 1
@@ -994,13 +1044,18 @@ class SolutionEditDialog(QDialog):
             return
         generation = int(self._audit_generation)
         self._active_generation = generation
+        language = self._resolve_language()
+        baseline_report = None
+        if self._baseline_report_cache is not None and self._baseline_report_cache_language == language:
+            baseline_report = self._baseline_report_cache
         worker = _EditAuditWorker(
             baseline_grid=self._baseline_grid,
             current_grid=self._current_grid,
             panel_names=self._panel_names,
             materials=self._materials,
-            language=self._resolve_language(),
+            language=language,
             generation=generation,
+            baseline_report=baseline_report,
         )
         thread = QThread(self)
         worker.moveToThread(thread)
@@ -1024,6 +1079,8 @@ class SolutionEditDialog(QDialog):
         if generation != self._active_generation or not isinstance(delta, EditAuditDelta):
             return
         self._last_audit_delta = delta
+        self._baseline_report_cache = delta.baseline_report
+        self._baseline_report_cache_language = self._resolve_language()
         self._active_finding_focus = None
         self._render_grid()
         self._render_summary()
@@ -1162,27 +1219,57 @@ class SolutionEditDialog(QDialog):
         if self._findings_tree is None:
             return
         self._findings_tree.blockSignals(True)
-        self._findings_tree.clear()
-        self._findings_tree.setCurrentItem(None)
-        self._set_finding_detail_payload(None)
-        self._findings_tree.setColumnCount(4)
-        self._findings_tree.setHeaderLabels(
-            [
-                self.tr("Rule"),
-                self.tr("Severity"),
-                self.tr("Message"),
-                self.tr("Cells"),
-            ]
-        )
-        if self._last_audit_delta is None:
-            self._findings_tree.blockSignals(False)
-            return
-        for evaluation in self._last_audit_delta.current_report.rule_evaluations:
-            for finding in evaluation.findings:
+        self._findings_tree.setUpdatesEnabled(False)
+        try:
+            self._findings_tree.clear()
+            self._findings_tree.setCurrentItem(None)
+            self._set_finding_detail_payload(None)
+            self._findings_tree.setColumnCount(4)
+            self._findings_tree.setHeaderLabels(
+                [
+                    self.tr("Rule"),
+                    self.tr("Severity"),
+                    self.tr("Message"),
+                    self.tr("Cells"),
+                ]
+            )
+            if self._last_audit_delta is None:
+                return
+            for evaluation in self._last_audit_delta.current_report.rule_evaluations:
+                for finding in evaluation.findings:
+                    cells = ", ".join(f"R{cell.row + 1}/P{cell.panel + 1}" for cell in finding.cells) or "-"
+                    item = QTreeWidgetItem(
+                        [
+                            str(evaluation.display_name),
+                            str(finding.severity).upper(),
+                            str(finding.message),
+                            cells,
+                        ]
+                    )
+                    item.setData(
+                        0,
+                        Qt.ItemDataRole.UserRole,
+                        {
+                            "rule_id": str(evaluation.rule_id),
+                            "display_name": str(evaluation.display_name),
+                            "title": str(finding.title),
+                            "message": str(finding.message),
+                            "severity": str(finding.severity),
+                            "cells": [{"row": int(cell.row), "panel": int(cell.panel)} for cell in finding.cells],
+                            "panels": [int(panel) for panel in finding.panels],
+                            "cells_text": cells,
+                        },
+                    )
+                    palette = self._severity_palette(str(finding.severity))
+                    for column in range(4):
+                        item.setBackground(column, palette["bg"])
+                        item.setForeground(column, palette["fg"])
+                    self._findings_tree.addTopLevelItem(item)
+            for finding in self._last_audit_delta.current_report.validations:
                 cells = ", ".join(f"R{cell.row + 1}/P{cell.panel + 1}" for cell in finding.cells) or "-"
                 item = QTreeWidgetItem(
                     [
-                        str(evaluation.display_name),
+                        self.tr("Validation"),
                         str(finding.severity).upper(),
                         str(finding.message),
                         cells,
@@ -1192,8 +1279,8 @@ class SolutionEditDialog(QDialog):
                     0,
                     Qt.ItemDataRole.UserRole,
                     {
-                        "rule_id": str(evaluation.rule_id),
-                        "display_name": str(evaluation.display_name),
+                        "rule_id": "Validation",
+                        "display_name": self.tr("Validation"),
                         "title": str(finding.title),
                         "message": str(finding.message),
                         "severity": str(finding.severity),
@@ -1207,39 +1294,10 @@ class SolutionEditDialog(QDialog):
                     item.setBackground(column, palette["bg"])
                     item.setForeground(column, palette["fg"])
                 self._findings_tree.addTopLevelItem(item)
-        for finding in self._last_audit_delta.current_report.validations:
-            cells = ", ".join(f"R{cell.row + 1}/P{cell.panel + 1}" for cell in finding.cells) or "-"
-            item = QTreeWidgetItem(
-                [
-                    self.tr("Validation"),
-                    str(finding.severity).upper(),
-                    str(finding.message),
-                    cells,
-                ]
-            )
-            item.setData(
-                0,
-                Qt.ItemDataRole.UserRole,
-                {
-                    "rule_id": "Validation",
-                    "display_name": self.tr("Validation"),
-                    "title": str(finding.title),
-                    "message": str(finding.message),
-                    "severity": str(finding.severity),
-                    "cells": [{"row": int(cell.row), "panel": int(cell.panel)} for cell in finding.cells],
-                    "panels": [int(panel) for panel in finding.panels],
-                    "cells_text": cells,
-                },
-            )
-            palette = self._severity_palette(str(finding.severity))
-            for column in range(4):
-                item.setBackground(column, palette["bg"])
-                item.setForeground(column, palette["fg"])
-            self._findings_tree.addTopLevelItem(item)
-        self._findings_tree.resizeColumnToContents(0)
-        self._findings_tree.resizeColumnToContents(1)
-        self._findings_tree.resizeColumnToContents(3)
-        self._findings_tree.blockSignals(False)
+            self._update_findings_columns()
+        finally:
+            self._findings_tree.setUpdatesEnabled(True)
+            self._findings_tree.blockSignals(False)
 
     def _on_findings_selection_changed(self) -> None:
         if self._findings_tree is None:
@@ -1277,6 +1335,9 @@ class SolutionEditDialog(QDialog):
     def changeEvent(self, event: QEvent) -> None:  # type: ignore[override]
         super().changeEvent(event)
         if event.type() == QEvent.Type.LanguageChange:
+            self._baseline_report_cache = None
+            self._baseline_report_cache_language = None
+            self._table_metrics_dirty = True
             self.retranslate_ui()
             self._schedule_audit(delay_ms=0)
         elif event.type() in {
@@ -1286,6 +1347,7 @@ class SolutionEditDialog(QDialog):
         }:
             if getattr(self, "_applying_theme_styles", False):
                 return
+            self._table_metrics_dirty = True
             self._apply_theme_styles()
             if self._selection_status_label is not None and self._selection_status_label.text():
                 self._set_selection_status(
