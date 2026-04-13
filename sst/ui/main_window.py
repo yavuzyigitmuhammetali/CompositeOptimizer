@@ -112,15 +112,24 @@ class _QtWorkerClient:
 
     def start(self, *, job_id: str, request: Dict[str, Any]) -> None:
         # Defer to avoid starting/stopping QProcess from within readyRead handlers.
+        def _deferred_start() -> None:
+            try:
+                self._window._start_worker_job(
+                    job_id=job_id, request=dict(request), controller_mode=True
+                )
+            except RuntimeError:
+                return
+
         QTimer.singleShot(
             0,
-            lambda: self._window._start_worker_job(
-                job_id=job_id, request=dict(request), controller_mode=True
-            ),
+            _deferred_start,
         )
 
     def stop(self, *, job_id: str) -> None:
-        self._window._request_stop(job_id=job_id)
+        try:
+            self._window._request_stop(job_id=job_id)
+        except RuntimeError:
+            return
 
 
 class _MetricCard(QFrame):
@@ -2829,9 +2838,15 @@ class MainWindow(QMainWindow):
         return str(sys.executable), ["-m", "sst.worker_main"]
 
     def _ensure_worker_process_running(self) -> bool:
-        if self._worker_process is not None and self._worker_process.state() == QProcess.ProcessState.Running:
-            self._debug_log(f"Worker already running pid={int(self._worker_process.processId())}")
-            return True
+        if self._worker_process is not None:
+            try:
+                if self._worker_process.state() == QProcess.ProcessState.Running:
+                    self._debug_log(
+                        f"Worker already running pid={int(self._worker_process.processId())}"
+                    )
+                    return True
+            except RuntimeError:
+                self._worker_process = None
 
         # Clean up any previous process handle.
         self._worker_process = None

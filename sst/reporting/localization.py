@@ -100,7 +100,8 @@ def localize_text(value: str, *, language: str) -> str:
 def localize_report(report: DetailedEvaluationReport, *, language: str) -> DetailedEvaluationReport:
     locale_code = normalize_report_locale(language)
     lang = normalize_report_language(locale_code)
-    report.metadata["language"] = locale_code
+    report.metadata["language"] = lang
+    report.metadata["locale"] = locale_code
 
     report.notes = [localize_text(note, language=lang) for note in report.notes]
 

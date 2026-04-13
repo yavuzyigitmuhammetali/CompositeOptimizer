@@ -54,12 +54,14 @@ def test_results_panel_leaderboard_row_renders_colored_preview(qapp):
 
     image = pixmap.toImage()
     dpr = pixmap.devicePixelRatio()
+    row_height_px = 32
+    header_height_px = int(round((pixmap.height() / dpr) - row_height_px))
 
     # Sample inside each cell (avoid borders/text) and verify we have non-white colors.
     samples = []
     for col in range(5):
         x = int((col * 60 + 10) * dpr)
-        y = int((36 + 10) * dpr)
+        y = int((header_height_px + 10) * dpr)
         assert 0 <= x < image.width()
         assert 0 <= y < image.height()
         samples.append(QColor(image.pixel(x, y)).name().lower())
