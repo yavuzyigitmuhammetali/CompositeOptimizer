@@ -565,9 +565,9 @@ class ConfigurePanelsDialog(QDialog):
 
     def _issue_palette(self, key: str) -> Dict[str, str]:
         seeds = {
-            "0": QColor("#f59e0b"),
-            "+/-45": QColor("#0ea5e9"),
-            "90": QColor("#22c55e"),
+            "0": QColor("#ef4444"),
+            "+/-45": QColor("#f97316"),
+            "90": QColor("#2563eb"),
             "error": QColor("#ef4444"),
         }
         seed = seeds.get(str(key), seeds["error"])

@@ -35,6 +35,14 @@ CANONICAL_EVALUATION_PROFILE: Dict[str, Any] = {
         "drop_uniform_k": 1,
         "drop_package_window": 2,
         "drop_package_k": 1,
+        "material_coupling": {
+            "extensional_warn": 0.05,
+            "extensional_fail": 0.12,
+            "membrane_bending_warn": 0.05,
+            "membrane_bending_fail": 0.12,
+            "bending_twist_warn": 0.05,
+            "bending_twist_fail": 0.12,
+        },
     },
 }
 

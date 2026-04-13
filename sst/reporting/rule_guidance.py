@@ -60,6 +60,10 @@ _RULE_GUIDANCE: Dict[str, Dict[str, Dict[str, str]]] = {
             "definition": "Panel Validation kuralları, panel sırasını, kalınlık tutarlılığını, drop monotonluğunu ve panel bazlı kontrol koşullarını doğrular.",
             "expectation": "Panel kalınlık sırası fiziksel beklentiyle uyumlu olmalı, soldan sağa aktiflik monoton kalmalı, satır/parite/oran denetimleri tutarlı olmalıdır.",
         },
+        "MaterialCouplingDiagnostics": {
+            "definition": "Material Coupling Diagnostics kuralı, malzeme kartları mevcutsa ABD matrisinden türetilen A16/A26, B ve D16/D26 bağlaşım göstergelerini izler.",
+            "expectation": "A16/A26 ve D16/D26 bileşenleri düşük kalmalı, B matrisi mümkün olduğunca zayıf olmalıdır. Yüksek bağlaşım, simetri, balance veya yüzey yerleşimi sorununa işaret eder.",
+        },
         "_default": {
             "definition": "Bu kural, SST'nin üretim ve mekanik performans kısıtlarına uyumluluğunu denetler.",
             "expectation": "Kurala ait metrikler hedef aralıkta tutulmalı ve ihlal oluşturan bölgesel yığınlar düzeltilmelidir.",
@@ -117,6 +121,10 @@ _RULE_GUIDANCE: Dict[str, Dict[str, Dict[str, str]]] = {
         "PanelValidation": {
             "definition": "Panel validation rules verify panel order, thickness consistency, drop monotonic behavior, and panel-level sanity checks.",
             "expectation": "Panel thickness ordering should remain physically consistent, activity should stay monotonic across panels, and row/parity/ratio checks should stay coherent.",
+        },
+        "MaterialCouplingDiagnostics": {
+            "definition": "The material coupling diagnostics rule evaluates ABD-derived A16/A26, B, and D16/D26 coupling indicators when material cards are available.",
+            "expectation": "A16/A26 and D16/D26 should remain low and the B matrix should stay weak. Elevated coupling usually indicates symmetry, balance, or surface-placement issues.",
         },
         "_default": {
             "definition": "This rule checks SST compliance against manufacturability and structural-quality constraints.",
@@ -193,6 +201,11 @@ _RULE_RECOMMENDATIONS: Dict[str, Dict[str, List[str]]] = {
             "DROP aktiflik deseni soldan sağa bozulan satırları tek tek düzeltin.",
             "Satır açı tutarsızlıklarını azaltmak için panel bazlı açı geçişlerini eşleyin.",
         ],
+        "MaterialCouplingDiagnostics": [
+            "A16/A26 oranı yükseldiyse panel içindeki +45/-45 dengesini ve komşu çiftlenmeyi yeniden kurun.",
+            "B matrisi yükseldiyse simetriyi ve orta düzlem çevresindeki drop düzenini yeniden kontrol edin.",
+            "D16/D26 yükseldiyse yüzeye yakın açı yerleşimini ve grouping kararlarını yeniden dengeleyin.",
+        ],
         "_default": [
             "İhlal hücrelerini panel-satır bazında önceliklendirip kademeli düzeltme uygulayın.",
             "Düzeltme sonrası etkileşen kuralları birlikte yeniden değerlendirin.",
@@ -264,6 +277,11 @@ _RULE_RECOMMENDATIONS: Dict[str, Dict[str, List[str]]] = {
             "Reorder panel thickness progression to keep physical monotonic consistency.",
             "Fix rows where left-to-right active/drop monotonic behavior is broken.",
             "Reduce row-level angle inconsistency by harmonizing panel transitions.",
+        ],
+        "MaterialCouplingDiagnostics": [
+            "If A16/A26 rises, restore +45/-45 balance and neighboring pairing in the affected panel.",
+            "If the B matrix rises, re-check symmetry and near-mid-plane drop placement.",
+            "If D16/D26 rises, rebalance surface-near orientations and grouping choices.",
         ],
         "_default": [
             "Prioritize violation cells by panel-row criticality and fix in small controlled steps.",

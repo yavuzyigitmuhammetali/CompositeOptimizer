@@ -136,6 +136,9 @@ EXACT_TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "Satir aci tutarsizligi": "Satır açı tutarsızlığı",
         "Simetri parite uyumsuzlugu": "Simetri parite uyumsuzluğu",
         "Panel oran validasyon uyarisi": "Panel oran doğrulama uyarısı",
+        "Membran-kesme baglasimi yuksek": "Membran-kesme bağlaşımı yüksek",
+        "Membran-egilme baglasimi yuksek": "Membran-eğilme bağlaşımı yüksek",
+        "Egilme-burulma baglasimi yuksek": "Eğilme-burulma bağlaşımı yüksek",
         "Ayna satir farklari ve bu farklarin orta eksene uzakligina gore simetri puani hesaplandi.": "Ayna satır farkları ve bu farkların orta eksene uzaklığına göre simetri puanı hesaplandı.",
         "Her panelde +45/-45 sayi farki ve dengesiz ply satirlarinin orta eksene uzakligi dikkate alindi.": "Her panelde +45/-45 sayı farkı ve dengesiz kat satırlarının orta eksene uzaklığı dikkate alındı.",
         "Her panelde 0, +/-45 ve 90 grup yuzdeleri kanonik 8%-67% araligina gore degerlendirildi.": "Her panelde 0, +/-45 ve 90 grup yüzdeleri kanonik 8%-67% aralığına göre değerlendirildi.",
@@ -149,10 +152,13 @@ EXACT_TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "Drop-off kalite puani; uniform dagilim, paketlenme, simetri/pairing ve valley metrikleri birlikte degerlendirilerek hesaplandi.": "Drop-off kalite puanı; düzgün dağılım, paketlenme, simetri/eşleşme ve valley metrikleri birlikte değerlendirilerek hesaplandı.",
         "Yuzey ve mid-plane yakinindaki drop davranisi, no-surface ve no-near-midplane kriterleri ile puanlandi.": "Yüzeye ve orta düzleme yakın bölgelerdeki drop davranışı, no-surface ve no-near-midplane kriterleriyle puanlandı.",
         "Panel order, drop monotonic, satir tutarliligi, parite ve panel oran validasyonlari birlestirilerek puanlandi.": "Panel sırası, drop monotonluğu, satır tutarlılığı, parite ve panel oran doğrulamaları birlikte puanlandı.",
+        "Malzeme verisi mevcut oldugunda A16/A26, B matrisi ve D16/D26 baglasim gostergeleri normalize edilerek bagimsiz audit skoruna eklendi.": "Malzeme verisi mevcut olduğunda A16/A26, B matrisi ve D16/D26 bağlaşım göstergeleri normalize edilerek bağımsız audit skoruna eklendi.",
         "Drop-Off Strategy & Alt Kurallar": "Drop-Off Stratejisi ve Alt Kurallar",
+        "Rule 13 - Material Coupling Diagnostics": "Kural 13 - Malzeme Bağlaşım Tanıları",
         "Bu rapor harici degerlendirme motoru ile uretilmistir.": "Bu rapor, harici değerlendirme motoru ile üretilmiştir.",
         "Her kural 0-100 araliginda bagimsiz olarak puanlanir; toplam skor yoktur.": "Her kural 0-100 aralığında bağımsız olarak puanlanır; toplam skor yoktur.",
         "Solver penalty bilgileri sadece referans amaclidir.": "Çözücü ceza bilgileri yalnızca referans amaçlıdır.",
+        "Malzeme tanimi mevcut oldugu icin CLT/ABD tabanli baglasim tanilari da eklendi.": "Malzeme tanımı mevcut olduğu için CLT/ABD tabanlı bağlaşım tanıları da eklendi.",
     },
     "en": {
         "Ayna satir uyumsuzlugu": "Mirror row mismatch",
@@ -186,6 +192,9 @@ EXACT_TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "Satir aci tutarsizligi": "Row angle inconsistency",
         "Simetri parite uyumsuzlugu": "Symmetry parity mismatch",
         "Panel oran validasyon uyarisi": "Panel ratio validation warning",
+        "Membran-kesme baglasimi yuksek": "High membrane-shear coupling",
+        "Membran-egilme baglasimi yuksek": "High membrane-bending coupling",
+        "Egilme-burulma baglasimi yuksek": "High bending-twist coupling",
         "Ayna satir farklari ve bu farklarin orta eksene uzakligina gore simetri puani hesaplandi.": "Symmetry score is computed from mirrored-row differences weighted by distance from the mid-plane.",
         "Her panelde +45/-45 sayi farki ve dengesiz ply satirlarinin orta eksene uzakligi dikkate alindi.": "Each panel is evaluated by +45/-45 count difference and the distance of unbalanced plies from the mid-plane.",
         "Her panelde 0, +/-45 ve 90 grup yuzdeleri kanonik 8%-67% araligina gore degerlendirildi.": "Each panel is evaluated for 0, +/-45 and 90 group ratios against the canonical 8%-67% range.",
@@ -199,10 +208,13 @@ EXACT_TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "Drop-off kalite puani; uniform dagilim, paketlenme, simetri/pairing ve valley metrikleri birlikte degerlendirilerek hesaplandi.": "Drop-off quality score is computed by jointly evaluating uniformity, packaging, symmetry/pairing, and valley metrics.",
         "Yuzey ve mid-plane yakinindaki drop davranisi, no-surface ve no-near-midplane kriterleri ile puanlandi.": "Drop behavior near surfaces and mid-plane is scored with no-surface and no-near-midplane criteria.",
         "Panel order, drop monotonic, satir tutarliligi, parite ve panel oran validasyonlari birlestirilerek puanlandi.": "Panel order, drop monotonicity, row consistency, parity, and panel ratio validations are scored together.",
+        "Malzeme verisi mevcut oldugunda A16/A26, B matrisi ve D16/D26 baglasim gostergeleri normalize edilerek bagimsiz audit skoruna eklendi.": "When material data is available, normalized A16/A26, B-matrix, and D16/D26 coupling indicators are added to the independent audit score.",
         "Drop-Off Strategy & Alt Kurallar": "Drop-Off Strategy & Sub-rules",
+        "Rule 13 - Material Coupling Diagnostics": "Rule 13 - Material Coupling Diagnostics",
         "Bu rapor harici degerlendirme motoru ile uretilmistir.": "This report is generated by the external evaluation engine.",
         "Her kural 0-100 araliginda bagimsiz olarak puanlanir; toplam skor yoktur.": "Each rule is scored independently on a 0-100 scale; no total score is produced.",
         "Solver penalty bilgileri sadece referans amaclidir.": "Solver penalty information is shown for reference only.",
+        "Malzeme tanimi mevcut oldugu icin CLT/ABD tabanli baglasim tanilari da eklendi.": "Material definitions were available, so CLT/ABD-based coupling diagnostics were added as well.",
     },
 }
 
@@ -224,6 +236,18 @@ REGEX_TRANSLATIONS: Dict[str, List[Tuple[str, str]]] = {
         (
             r"^Panel (?P<panel>.+) grup (?P<group>.+) orani %(?P<pct>[0-9.]+)\. Beklenen aralik %(?P<min>[0-9.]+)-%(?P<max>[0-9.]+)\.$",
             "Panel {panel} grup {group} oranı %{pct}. Beklenen aralık %{min}-%{max}.",
+        ),
+        (
+            r"^(?P<panel>.+) icin A16/A26 baglasim orani (?P<ratio>[0-9.]+)\. Balance ve \+/-45 ciftlenmesi kontrol edilmeli\.$",
+            "{panel} için A16/A26 bağlaşım oranı {ratio}. Balance ve +/-45 çiftlenmesi kontrol edilmeli.",
+        ),
+        (
+            r"^(?P<panel>.+) icin B matrisi baglasim orani (?P<ratio>[0-9.]+)\. Simetri ve drop-blending duzeni tekrar gozden gecirilmeli\.$",
+            "{panel} için B matrisi bağlaşım oranı {ratio}. Simetri ve drop-blending düzeni tekrar gözden geçirilmeli.",
+        ),
+        (
+            r"^(?P<panel>.+) icin D16/D26 baglasim orani (?P<ratio>[0-9.]+)\. Dis yuzey yerlesimi ve grouping stratejisi gozden gecirilmeli\.$",
+            "{panel} için D16/D26 bağlaşım oranı {ratio}. Dış yüzey yerleşimi ve grouping stratejisi gözden geçirilmeli.",
         ),
         (
             r"^Panel (?P<panel>.+) icin ilk iki yuzey ply belirlenemedi\.$",
@@ -350,6 +374,18 @@ REGEX_TRANSLATIONS: Dict[str, List[Tuple[str, str]]] = {
         (
             r"^Panel (?P<panel>.+) grup (?P<group>.+) orani %(?P<pct>[0-9.]+)\. Beklenen aralik %(?P<min>[0-9.]+)-%(?P<max>[0-9.]+)\.$",
             "Panel {panel}, group {group}: ratio is {pct}% (expected {min}% to {max}%).",
+        ),
+        (
+            r"^(?P<panel>.+) icin A16/A26 baglasim orani (?P<ratio>[0-9.]+)\. Balance ve \+/-45 ciftlenmesi kontrol edilmeli\.$",
+            "{panel}: A16/A26 coupling ratio is {ratio}. Re-check balance and +/-45 pairing.",
+        ),
+        (
+            r"^(?P<panel>.+) icin B matrisi baglasim orani (?P<ratio>[0-9.]+)\. Simetri ve drop-blending duzeni tekrar gozden gecirilmeli\.$",
+            "{panel}: B-matrix coupling ratio is {ratio}. Re-check symmetry and drop blending.",
+        ),
+        (
+            r"^(?P<panel>.+) icin D16/D26 baglasim orani (?P<ratio>[0-9.]+)\. Dis yuzey yerlesimi ve grouping stratejisi gozden gecirilmeli\.$",
+            "{panel}: D16/D26 coupling ratio is {ratio}. Revisit surface placement and grouping strategy.",
         ),
         (
             r"^Panel (?P<panel>.+) icin ilk iki yuzey ply belirlenemedi\.$",

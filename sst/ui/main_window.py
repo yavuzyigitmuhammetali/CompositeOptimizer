@@ -3454,7 +3454,16 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         """Handle window close."""
+        has_running_worker_process = (
+            self._worker_process is not None
+            and self._worker_process.state() == QProcess.ProcessState.Running
+        )
         if self._is_solve_running():
+            if not has_running_worker_process:
+                self._persist_solve_config_to_settings()
+                self._dispose_test_lab_dialog()
+                event.accept()
+                return
             reply = QMessageBox.question(
                 self,
                 self.tr("Confirm Exit"),
@@ -3466,10 +3475,10 @@ class MainWindow(QMainWindow):
                 return
 
             # Process-level fallback on exit.
-            if self._worker_process is not None and self._worker_process.state() == QProcess.ProcessState.Running:
+            if has_running_worker_process:
                 self._force_stop_target = (self._current_job_id or "", int(self._worker_process.processId()))
                 self._on_force_stop_timeout()
-        elif self._worker_process is not None and self._worker_process.state() == QProcess.ProcessState.Running:
+        elif has_running_worker_process:
             self._shutdown_worker_process()
 
         self._persist_solve_config_to_settings()

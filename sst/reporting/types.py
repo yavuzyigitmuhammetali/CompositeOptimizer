@@ -65,6 +65,36 @@ class RuleEvaluation:
 
 
 @dataclass
+class RuleDelta:
+    rule_id: str
+    display_name: str
+    before_score_0_100: float
+    after_score_0_100: float
+    delta_score_0_100: float
+    before_status: str
+    after_status: str
+    before_finding_count: int
+    after_finding_count: int
+    trend: str
+    summary: str
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "rule_id": str(self.rule_id),
+            "display_name": str(self.display_name),
+            "before_score_0_100": round(float(self.before_score_0_100), 2),
+            "after_score_0_100": round(float(self.after_score_0_100), 2),
+            "delta_score_0_100": round(float(self.delta_score_0_100), 2),
+            "before_status": str(self.before_status),
+            "after_status": str(self.after_status),
+            "before_finding_count": int(self.before_finding_count),
+            "after_finding_count": int(self.after_finding_count),
+            "trend": str(self.trend),
+            "summary": str(self.summary),
+        }
+
+
+@dataclass
 class DetailedEvaluationReport:
     metadata: Dict[str, Any]
     grid: List[List[str]]
@@ -86,9 +116,31 @@ class DetailedEvaluationReport:
         }
 
 
+@dataclass
+class EditAuditDelta:
+    baseline_report: DetailedEvaluationReport
+    current_report: DetailedEvaluationReport
+    summary_counts: Dict[str, Any] = field(default_factory=dict)
+    rule_deltas: List[RuleDelta] = field(default_factory=list)
+    change_notes: List[str] = field(default_factory=list)
+    highlight_cells: List[Dict[str, Any]] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "baseline_report": self.baseline_report.to_dict(),
+            "current_report": self.current_report.to_dict(),
+            "summary_counts": dict(self.summary_counts),
+            "rule_deltas": [entry.to_dict() for entry in self.rule_deltas],
+            "change_notes": list(self.change_notes),
+            "highlight_cells": [dict(item) for item in self.highlight_cells],
+        }
+
+
 __all__ = [
     "CellRef",
+    "EditAuditDelta",
     "DetailedEvaluationReport",
+    "RuleDelta",
     "RuleEvaluation",
     "RuleFinding",
 ]

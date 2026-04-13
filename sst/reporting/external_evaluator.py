@@ -1136,6 +1136,214 @@ def _eval_surface_drop_protection(ctx: _Context) -> RuleEvaluation:
     )
 
 
+def _matrix_frobenius(matrix: Sequence[Sequence[Any]]) -> float:
+    total = 0.0
+    for row in matrix:
+        for value in row:
+            try:
+                numeric = float(value)
+            except Exception:
+                numeric = 0.0
+            total += numeric * numeric
+    return total ** 0.5
+
+
+def _matrix_abs_max(matrix: Sequence[Sequence[Any]]) -> float:
+    best = 0.0
+    for row in matrix:
+        for value in row:
+            try:
+                numeric = abs(float(value))
+            except Exception:
+                numeric = 0.0
+            if numeric > best:
+                best = numeric
+    return best
+
+
+def _ratio_score(value: float, *, warn: float, fail: float) -> float:
+    value_f = max(0.0, float(value))
+    warn_f = max(1e-9, float(warn))
+    fail_f = max(warn_f + 1e-9, float(fail))
+    if value_f <= warn_f:
+        return 100.0
+    if value_f <= fail_f:
+        span = fail_f - warn_f
+        return _clamp_score(100.0 - (40.0 * ((value_f - warn_f) / span)))
+    overflow = (value_f - fail_f) / fail_f
+    return _clamp_score(60.0 - (60.0 * overflow))
+
+
+def _safe_matrix_value(matrix: Sequence[Sequence[Any]], row: int, col: int) -> float:
+    try:
+        return float(matrix[row][col])
+    except Exception:
+        return 0.0
+
+
+def _eval_material_coupling(
+    ctx: _Context,
+    *,
+    materials: Dict[str, Any],
+) -> Tuple[Optional[RuleEvaluation], Optional[str], Optional[Dict[str, Any]]]:
+    if not isinstance(materials, dict) or not materials:
+        return None, None, None
+    try:
+        from sst.abd import compute_abd_report
+
+        abd_report = compute_abd_report(
+            grid=ctx.grid,
+            panel_names=ctx.panel_names,
+            materials=materials,
+        )
+    except Exception as exc:
+        return None, str(exc), None
+
+    thresholds = dict(CANONICAL_PROFILE.get("material_coupling") or {})
+    ext_warn = float(thresholds.get("extensional_warn", 0.05))
+    ext_fail = float(thresholds.get("extensional_fail", 0.12))
+    mb_warn = float(thresholds.get("membrane_bending_warn", 0.05))
+    mb_fail = float(thresholds.get("membrane_bending_fail", 0.12))
+    bt_warn = float(thresholds.get("bending_twist_warn", 0.05))
+    bt_fail = float(thresholds.get("bending_twist_fail", 0.12))
+
+    findings: List[RuleFinding] = []
+    component_scores: List[float] = []
+    per_panel: Dict[str, Any] = {}
+    raw_panels = abd_report.panel_results if isinstance(abd_report.panel_results, list) else []
+
+    for panel_idx, panel in enumerate(raw_panels):
+        if not isinstance(panel, dict):
+            continue
+        panel_name = str(panel.get("panel_name") or ctx.panel_names[min(panel_idx, len(ctx.panel_names) - 1)])
+        matrix_a = panel.get("A") if isinstance(panel.get("A"), list) else []
+        matrix_b = panel.get("B") if isinstance(panel.get("B"), list) else []
+        matrix_d = panel.get("D") if isinstance(panel.get("D"), list) else []
+
+        a_ref = max(
+            1e-9,
+            abs(_safe_matrix_value(matrix_a, 0, 0)),
+            abs(_safe_matrix_value(matrix_a, 1, 1)),
+            abs(_safe_matrix_value(matrix_a, 2, 2)),
+            _matrix_abs_max(matrix_a),
+        )
+        d_ref = max(
+            1e-9,
+            abs(_safe_matrix_value(matrix_d, 0, 0)),
+            abs(_safe_matrix_value(matrix_d, 1, 1)),
+            abs(_safe_matrix_value(matrix_d, 2, 2)),
+            _matrix_abs_max(matrix_d),
+        )
+        b_ref = max(1e-9, (_matrix_frobenius(matrix_a) * _matrix_frobenius(matrix_d)) ** 0.5)
+
+        ext_ratio = (
+            (_safe_matrix_value(matrix_a, 0, 2) ** 2 + _safe_matrix_value(matrix_a, 1, 2) ** 2) ** 0.5
+        ) / a_ref
+        bend_ratio = (
+            (_safe_matrix_value(matrix_d, 0, 2) ** 2 + _safe_matrix_value(matrix_d, 1, 2) ** 2) ** 0.5
+        ) / d_ref
+        mb_ratio = _matrix_frobenius(matrix_b) / b_ref
+
+        ext_score = _ratio_score(ext_ratio, warn=ext_warn, fail=ext_fail)
+        mb_score = _ratio_score(mb_ratio, warn=mb_warn, fail=mb_fail)
+        bend_score = _ratio_score(bend_ratio, warn=bt_warn, fail=bt_fail)
+        component_scores.extend([ext_score, mb_score, bend_score])
+
+        per_panel[panel_name] = {
+            "extensional_coupling_ratio": round(ext_ratio, 5),
+            "membrane_bending_ratio": round(mb_ratio, 5),
+            "bending_twist_ratio": round(bend_ratio, 5),
+            "extensional_score": round(ext_score, 2),
+            "membrane_bending_score": round(mb_score, 2),
+            "bending_twist_score": round(bend_score, 2),
+            "A16": round(_safe_matrix_value(matrix_a, 0, 2), 6),
+            "A26": round(_safe_matrix_value(matrix_a, 1, 2), 6),
+            "D16": round(_safe_matrix_value(matrix_d, 0, 2), 6),
+            "D26": round(_safe_matrix_value(matrix_d, 1, 2), 6),
+            "B_frobenius": round(_matrix_frobenius(matrix_b), 6),
+        }
+
+        if ext_ratio > ext_warn:
+            findings.append(
+                RuleFinding(
+                    rule_id="MaterialCouplingDiagnostics",
+                    title="Membran-kesme baglasimi yuksek",
+                    severity="critical" if ext_ratio >= ext_fail else "warning",
+                    message=(
+                        f"{panel_name} icin A16/A26 baglasim orani {ext_ratio:.4f}. "
+                        "Balance ve +/-45 ciftlenmesi kontrol edilmeli."
+                    ),
+                    panels=[panel_idx],
+                    metrics={"ratio": round(ext_ratio, 5), "kind": "A16_A26"},
+                )
+            )
+        if mb_ratio > mb_warn:
+            findings.append(
+                RuleFinding(
+                    rule_id="MaterialCouplingDiagnostics",
+                    title="Membran-egilme baglasimi yuksek",
+                    severity="critical" if mb_ratio >= mb_fail else "warning",
+                    message=(
+                        f"{panel_name} icin B matrisi baglasim orani {mb_ratio:.4f}. "
+                        "Simetri ve drop-blending duzeni tekrar gozden gecirilmeli."
+                    ),
+                    panels=[panel_idx],
+                    metrics={"ratio": round(mb_ratio, 5), "kind": "B"},
+                )
+            )
+        if bend_ratio > bt_warn:
+            findings.append(
+                RuleFinding(
+                    rule_id="MaterialCouplingDiagnostics",
+                    title="Egilme-burulma baglasimi yuksek",
+                    severity="critical" if bend_ratio >= bt_fail else "warning",
+                    message=(
+                        f"{panel_name} icin D16/D26 baglasim orani {bend_ratio:.4f}. "
+                        "Dis yuzey yerlesimi ve grouping stratejisi gozden gecirilmeli."
+                    ),
+                    panels=[panel_idx],
+                    metrics={"ratio": round(bend_ratio, 5), "kind": "D16_D26"},
+                )
+            )
+
+    if not component_scores:
+        return None, None, None
+
+    score = _clamp_score(sum(component_scores) / float(len(component_scores)))
+    raw = {
+        "per_panel": per_panel,
+        "thresholds": {
+            "extensional_warn": ext_warn,
+            "extensional_fail": ext_fail,
+            "membrane_bending_warn": mb_warn,
+            "membrane_bending_fail": mb_fail,
+            "bending_twist_warn": bt_warn,
+            "bending_twist_fail": bt_fail,
+        },
+        "warnings": list(getattr(abd_report, "warnings", []) or []),
+    }
+    explanation = (
+        "Malzeme verisi mevcut oldugunda A16/A26, B matrisi ve D16/D26 baglasim gostergeleri "
+        "normalize edilerek bagimsiz audit skoruna eklendi."
+    )
+    evaluation = _mk_eval(
+        rule_id="MaterialCouplingDiagnostics",
+        display_name="Rule 13 - Material Coupling Diagnostics",
+        score=score,
+        raw_metrics=raw,
+        findings=findings,
+        explanation=explanation,
+        solver_rule_report={},
+        solver_keys=[],
+    )
+    metadata = {
+        "units": dict(getattr(abd_report, "units", {}) or {}),
+        "warnings": list(getattr(abd_report, "warnings", []) or []),
+        "solution_signature": str(getattr(abd_report, "solution_signature", "") or ""),
+    }
+    return evaluation, None, metadata
+
+
 def _eval_panel_validation(ctx: _Context) -> Tuple[RuleEvaluation, List[RuleFinding]]:
     findings: List[RuleFinding] = []
     penalty = 0
@@ -1339,6 +1547,7 @@ def evaluate_sst_detailed(
     grid: Sequence[Sequence[Any]],
     panel_names: Optional[Sequence[str]] = None,
     solver_rule_report: Optional[Dict[str, Any]] = None,
+    materials: Optional[Dict[str, Any]] = None,
     output_dir: Optional[str] = None,
     symmetry_line: bool = True,
     language: str = "tr",
@@ -1366,6 +1575,14 @@ def evaluate_sst_detailed(
     evaluations.append(_eval_interlaminar_disorientation(ctx))
     evaluations.append(_eval_dropoff_strategy(ctx))
     evaluations.append(_eval_surface_drop_protection(ctx))
+    material_diag_error: Optional[str] = None
+    material_diag_metadata: Optional[Dict[str, Any]] = None
+    material_eval, material_diag_error, material_diag_metadata = _eval_material_coupling(
+        ctx,
+        materials=dict(materials or {}),
+    )
+    if material_eval is not None:
+        evaluations.append(material_eval)
     panel_validation_eval, validations = _eval_panel_validation(ctx)
     evaluations.append(panel_validation_eval)
 
@@ -1384,12 +1601,23 @@ def evaluate_sst_detailed(
         "canonical_profile_id": CANONICAL_EVALUATION_PROFILE.get("profile_id"),
         "canonical_profile_source": CANONICAL_EVALUATION_PROFILE.get("source"),
         "canonical_profile": dict(CANONICAL_PROFILE),
+        "materials_provided": bool(materials),
     }
+    if material_diag_metadata is not None:
+        metadata["material_diagnostics"] = dict(material_diag_metadata)
+    if material_diag_error:
+        metadata["material_diagnostics_error"] = str(material_diag_error)
     notes = [
         "Bu rapor harici degerlendirme motoru ile uretilmistir.",
         "Her kural 0-100 araliginda bagimsiz olarak puanlanir; toplam skor yoktur.",
         "Solver penalty bilgileri sadece referans amaclidir.",
     ]
+    if material_diag_metadata is not None:
+        notes.append("Malzeme tanimi mevcut oldugu icin CLT/ABD tabanli baglasim tanilari da eklendi.")
+    elif material_diag_error:
+        notes.append(
+            f"Malzeme tabanli audit tanilari atlandi: {material_diag_error}"
+        )
     report = DetailedEvaluationReport(
         metadata=metadata,
         grid=ctx.grid,
@@ -1403,7 +1631,8 @@ def evaluate_sst_detailed(
                 "coupling_bad": scoring.coupling_bad,
                 "regular_distribution_penalty": scoring.reg_penalty,
                 "same_angle_penalty": scoring.same_angle_adj_total,
-            }
+            },
+            "material_diagnostics": dict(material_diag_metadata or {}),
         },
     )
 
