@@ -26,6 +26,7 @@ def drop_quality_metrics(
     grid: List[List[str]],
     *,
     surface_guard_rows: int = 2,
+    same_angle_order_window: int = 3,
 ) -> Dict[str, object]:
     if not grid:
         return {
@@ -44,6 +45,8 @@ def drop_quality_metrics(
                     },
                     "totals": {"valley_count": 0, "valley_depth_total": 0},
                 },
+                "same_angle_order_conflicts": 0,
+                "alternation_conflicts": 0,
                 "cross_boundary_same_angle": 0,
             },
         }
@@ -194,6 +197,34 @@ def drop_quality_metrics(
                 if a_r1b == a_rb1 and a_r1b != DROP_VALUE:
                     cross_boundary_same_angle += 1
 
+    drop_pos_by_row: List[int] = []
+    for r in range(R):
+        pos = B
+        for b in range(B):
+            if drops_by_boundary[b][r]:
+                pos = b
+                break
+        drop_pos_by_row.append(pos)
+
+    same_angle_order_window = max(3, int(same_angle_order_window))
+    same_angle_order_conflicts = 0
+    for r in range(R - same_angle_order_window + 1):
+        angle_window = [grid[r + offset][0] for offset in range(same_angle_order_window)]
+        angle0 = angle_window[0]
+        if angle0 == DROP_VALUE or any(angle != angle0 for angle in angle_window[1:]):
+            continue
+        pos_window = [drop_pos_by_row[r + offset] for offset in range(same_angle_order_window)]
+        monotone_desc = all(
+            pos_window[idx] > pos_window[idx + 1]
+            for idx in range(same_angle_order_window - 1)
+        )
+        monotone_asc = all(
+            pos_window[idx] < pos_window[idx + 1]
+            for idx in range(same_angle_order_window - 1)
+        )
+        if monotone_desc or monotone_asc:
+            same_angle_order_conflicts += 1
+
     return {
         "per_boundary": per_boundary,
         "totals": {
@@ -210,6 +241,8 @@ def drop_quality_metrics(
                     "valley_depth_total": angle_valley_depth_total,
                 },
             },
+            "same_angle_order_conflicts": same_angle_order_conflicts,
+            "alternation_conflicts": cross_boundary_same_angle,
             "cross_boundary_same_angle": cross_boundary_same_angle,
         },
     }

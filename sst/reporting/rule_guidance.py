@@ -2,67 +2,71 @@ from __future__ import annotations
 
 from typing import Dict, List
 
-from .localization import normalize_report_language
+from .localization import localize_text, normalize_report_language
 from .types import RuleEvaluation
 
 
 _RULE_GUIDANCE: Dict[str, Dict[str, Dict[str, str]]] = {
     "tr": {
         "Symmetry": {
-            "definition": "Simetri kurali, laminatin orta duzlemi etrafinda aynalanmasini ister. Ust taraftaki her ply icin alt tarafta ayni panel konumunda karsilik ply bulunmalidir.",
-            "expectation": "Her panelde ayna satir ciftleri ayni aci degerini tasimaliyidir. Orta eksenden uzaktaki satirlarda olusan uyumsuzluklar, mekanik davranista daha yuksek risk olusturdugu icin daha agir degerlendirilir.",
+            "definition": "Simetri kuralı, laminatın orta düzlemi etrafında aynalanmasını ister. Üst taraftaki her kat için alt tarafta aynı panel konumunda karşılık kat bulunmalıdır.",
+            "expectation": "Her panelde ayna satır çiftleri aynı açı değerini taşımalıdır. Orta eksenden uzaktaki satırlarda oluşan uyumsuzluklar, mekanik davranışta daha yüksek risk oluşturduğu için daha ağır değerlendirilir.",
         },
         "Balance": {
-            "definition": "Balance kurali, +45 ve -45 ply miktarlarinin panel bazinda dengeli olmasini zorunlu tutar.",
-            "expectation": "Her panelde +45 ve -45 sayisi esit veya olabildigince yakin olmalidir. Dengesiz kalan ply'lar orta eksenden uzakta birikirse ceza artar.",
+            "definition": "Balance kuralı, +45 ve -45 kat sayılarının panel bazında dengeli olmasını zorunlu tutar.",
+            "expectation": "Her panelde +45 ve -45 sayısı eşit ya da birbirine çok yakın olmalıdır. Dengesiz kalan katlar orta eksenden uzakta birikirse ceza artar.",
         },
         "OrientationPercentage": {
-            "definition": "Orientation Percentage kurali, 0, +/-45 ve 90 aci gruplarinin kalinlik icindeki oran sinirlarini denetler.",
-            "expectation": "Her panelde aci grup oranlari kanonik alt/ust sinirlar icinde kalmalidir. Bir grubun asiri az veya asiri fazla olmasi anisotropiyi gereksiz buyutur.",
+            "definition": "Orientation Percentage kuralı, 0, +/-45 ve 90 açı gruplarının kalınlık içindeki oran sınırlarını denetler.",
+            "expectation": "Her panelde açı grup oranları kanonik alt/üst sınırlar içinde kalmalıdır. Bir grubun aşırı az veya aşırı fazla olması anizotropiyi gereksiz büyütür.",
         },
         "ExternalPlies": {
-            "definition": "External Plies kurali, dis yuzey ply secimlerinin hasar toleransi ve performans beklentisine uygun olmasini ister.",
-            "expectation": "Ust ve alt yuzeyin ilk iki ply'si +45/-45 ailesinden secilmeli ve mumkunse birbirini dengeleyen cift sekilde yerlesmelidir.",
+            "definition": "External Plies kuralı, dış yüzey kat seçimlerinin hasar toleransı ve performans beklentisine uygun olmasını ister.",
+            "expectation": "Üst ve alt yüzeyin ilk iki katı +45/-45 ailesinden seçilmeli ve mümkünse birbirini dengeleyen çiftler halinde yerleşmelidir.",
         },
         "RegularDistribution": {
-            "definition": "Regular Distribution kurali, ayni aci ply'larinin kalinlik boyunca dengeli dagilmasini kontrol eder.",
-            "expectation": "Ayni acilar belli bir bolgede toplanmamali, kalinlik boyunca daha homojen yayilmalidir. Lokal yiginlar dayanimi bolgesel olarak bozar.",
+            "definition": "Regular Distribution kuralı, aynı açıdaki katların kalınlık boyunca dengeli dağılmasını kontrol eder.",
+            "expectation": "Aynı açılar belli bir bölgede toplanmamalı, kalınlık boyunca daha homojen yayılmalıdır. Lokal yığınlar dayanımı bölgesel olarak bozar.",
         },
         "MaxGrouping": {
-            "definition": "Max Grouping kurali, ard arda ayni acida gelen ply sayisini sinirlar.",
-            "expectation": "Onerilen ust sinir 3, mutlak sinir 4 ard arda ply'dir. Bu limitlerin asilmasi yerel rijitlik dengesini bozabilir.",
+            "definition": "Max Grouping kuralı, art arda aynı açıda gelen kat sayısını sınırlar.",
+            "expectation": "Önerilen üst sınır art arda 3 kat, mutlak sınır ise 4 kattır. Bu limitlerin aşılması yerel rijitlik dengesini bozabilir.",
         },
         "BucklingPlacement": {
-            "definition": "Buckling Placement kurali, burkulma davranisini iyilestirmek icin +/-45 ply konumlarini denetler.",
-            "expectation": "+/-45 ply'lar mumkun oldugunca yuzeylere yakin konumlanmalidir. Orta duzleme yakin +/45 birikimi burkulma direncini zayiflatir.",
+            "definition": "Buckling Placement kuralı, burkulma davranışını iyileştirmek için +/-45 katların konumunu denetler.",
+            "expectation": "+/-45 katlar mümkün olduğunca yüzeylere yakın konumlanmalıdır. Orta düzleme yakın +/-45 birikimi burkulma direncini zayıflatır.",
         },
         "LateralBending": {
-            "definition": "Lateral Bending kurali, yanal egilme sertligi icin 90 ply yerlesimini kontrol eder.",
-            "expectation": "90 ply'lar orta duzlemden uzak, dis bolgelere yakin dagitilmalidir. Merkezde yogunlasan 90 ply etkisiz kalabilir.",
+            "definition": "Lateral Bending kuralı, yanal eğilme rijitliği için 90° katların yerleşimini kontrol eder.",
+            "expectation": "90° katlar orta düzlemden uzak, dış bölgelere yakın dağıtılmalıdır. Merkezde yoğunlaşan 90° katlar etkisiz kalabilir.",
         },
         "Coupling": {
-            "definition": "Coupling kurali, +45/-45 komsu ciftlenmeleri ile uzama-kesme baglasimini azaltmayi hedefler.",
-            "expectation": "+45 ve -45 ply'lar komsu satirlarda ters aci ciftleri olusturmalidir. Ciftsiz kalan ply coupling etkisini artirir.",
+            "definition": "Coupling kuralı, +45/-45 komşu çiftlenmeleri ile uzama-kesme bağlaşımını azaltmayı hedefler.",
+            "expectation": "+45 ve -45 katlar komşu satırlarda ters açı çiftleri oluşturmalıdır. Çiftsiz kalan katlar bağlaşım etkisini artırır.",
         },
         "InterlaminarDisorientation": {
-            "definition": "Interlaminar + Disorientation kurali, komsu ply gecislerindeki keskin aci degisimlerini ve 0/90 komsuluklarini sinirlar.",
-            "expectation": "Komsu aktif ply'larda aci farki kontrollu olmalidir. Ozellikle 0/90 dogrudan komsuluklari ve 45 derece ustu ani gecisler azaltilmalidir.",
+            "definition": "Interlaminar + Disorientation kuralı, komşu kat geçişlerindeki keskin açı değişimlerini ve 0/90 komşuluklarını sınırlar.",
+            "expectation": "Komşu aktif katlarda açı farkı kontrollü olmalıdır. Özellikle 0/90 doğrudan komşulukları ve 45 derece üzeri ani geçişler azaltılmalıdır.",
         },
         "DropOffStrategy": {
-            "definition": "Drop-Off Strategy kurali, drop olaylarinin panel sinirlari boyunca dagitim kalitesini degerlendirir.",
-            "expectation": "Drop event'ler ayni bolgede paketlenmemeli, simetrik ve ciftleme kurallari ile uyumlu ilerlemeli, sawtooth/valley davranisi tutarli olmalidir.",
+            "definition": "Drop-Off Strategy kuralı, drop olaylarının panel sınırları boyunca ne kadar dengeli dağıldığını değerlendirir.",
+            "expectation": "Drop olayları aynı bölgede paketlenmemeli, simetri ve çiftleme kurallarıyla uyumlu ilerlemeli, sawtooth/valley davranışı tutarlı olmalıdır.",
         },
         "SurfaceDropProtection": {
-            "definition": "Surface/Core Protection kurali, dis yuzey ve mid-plane yakini kritik bolgelerde DROP olusumunu engeller.",
-            "expectation": "Yuzey katmanlarinda ve tanimli core koruma satirlarinda DROP olmamalidir. Bu bolgelerdeki drop'lar hasar riski artirir.",
+            "definition": "Surface/Core Protection kuralı, dış yüzeyde ve orta düzleme yakın kritik bölgelerde DROP oluşumunu engeller.",
+            "expectation": "Yüzey katmanlarında ve tanımlı çekirdek koruma satırlarında DROP olmamalıdır. Bu bölgelerdeki drop'lar hasar riskini artırır.",
         },
         "PanelValidation": {
-            "definition": "Panel Validation kurallari, panel sirasini, kalinlik tutarliligini, drop monotonic davranisini ve panel bazli kontrol kosullarini dogrular.",
-            "expectation": "Panel kalinlik sirasi fiziksel beklenti ile uyumlu olmali, soldan saga aktiflik monotonic kalmali, satir/parite/oran denetimleri tutarli olmalidir.",
+            "definition": "Panel Validation kuralları, panel sırasını, kalınlık tutarlılığını, drop monotonluğunu ve panel bazlı kontrol koşullarını doğrular.",
+            "expectation": "Panel kalınlık sırası fiziksel beklentiyle uyumlu olmalı, soldan sağa aktiflik monoton kalmalı, satır/parite/oran denetimleri tutarlı olmalıdır.",
+        },
+        "MaterialCouplingDiagnostics": {
+            "definition": "Material Coupling Diagnostics kuralı, malzeme kartları mevcutsa ABD matrisinden türetilen A16/A26, B ve D16/D26 bağlaşım göstergelerini izler.",
+            "expectation": "A16/A26 ve D16/D26 bileşenleri düşük kalmalı, B matrisi mümkün olduğunca zayıf olmalıdır. Yüksek bağlaşım, simetri, balance veya yüzey yerleşimi sorununa işaret eder.",
         },
         "_default": {
-            "definition": "Bu kural, SST'nin uretim ve mekanik performans kisitlarina uyumlulugunu denetler.",
-            "expectation": "Kurala ait metrikler hedef aralikta tutulmali ve ihlal olusturan bolgesel yiginlar duzeltilmelidir.",
+            "definition": "Bu kural, SST'nin üretim ve mekanik performans kısıtlarına uyumluluğunu denetler.",
+            "expectation": "Kurala ait metrikler hedef aralıkta tutulmalı ve ihlal oluşturan bölgesel yığınlar düzeltilmelidir.",
         },
     },
     "en": {
@@ -118,6 +122,10 @@ _RULE_GUIDANCE: Dict[str, Dict[str, Dict[str, str]]] = {
             "definition": "Panel validation rules verify panel order, thickness consistency, drop monotonic behavior, and panel-level sanity checks.",
             "expectation": "Panel thickness ordering should remain physically consistent, activity should stay monotonic across panels, and row/parity/ratio checks should stay coherent.",
         },
+        "MaterialCouplingDiagnostics": {
+            "definition": "The material coupling diagnostics rule evaluates ABD-derived A16/A26, B, and D16/D26 coupling indicators when material cards are available.",
+            "expectation": "A16/A26 and D16/D26 should remain low and the B matrix should stay weak. Elevated coupling usually indicates symmetry, balance, or surface-placement issues.",
+        },
         "_default": {
             "definition": "This rule checks SST compliance against manufacturability and structural-quality constraints.",
             "expectation": "Rule metrics should remain within target bounds and localized violation clusters should be removed.",
@@ -129,74 +137,79 @@ _RULE_GUIDANCE: Dict[str, Dict[str, Dict[str, str]]] = {
 _RULE_RECOMMENDATIONS: Dict[str, Dict[str, List[str]]] = {
     "tr": {
         "Symmetry": [
-            "Ayna satir ciftlerini panel bazinda esleyip aci farki olan hucreleri birebir duzeltin.",
-            "Orta eksenden uzak satirlardaki simetri ihlallerini onceleyin; puana etkisi daha yuksektir.",
-            "Drop nedeniyle bozulan ayna eslesmeleri icin karsilik satirda kontrollu telafi ply ekleyin.",
+            "Ayna satır çiftlerini panel bazında eşleyip açı farkı olan hücreleri birebir düzeltin.",
+            "Orta eksenden uzak satırlardaki simetri ihlallerini önceleyin; puana etkisi daha yüksektir.",
+            "Drop nedeniyle bozulan ayna eşleşmeleri için karşılık satırda kontrollü telafi katı ekleyin.",
         ],
         "Balance": [
-            "+45/-45 sayilarini panel bazinda esitlenecek sekilde yeniden dagitin.",
-            "Dengesiz kalan acilari merkez yerine dis bolgelere dagitmak yerine once sayisal dengeyi kurun.",
-            "Yeni eklenen veya silinen her +45 icin karsilik -45 etkisini ayni panelde planlayin.",
+            "+45/-45 sayılarını panel bazında eşitlenecek şekilde yeniden dağıtın.",
+            "Dengesiz kalan açıları merkez yerine dış bölgelere dağıtmak yerine önce sayısal dengeyi kurun.",
+            "Yeni eklenen veya silinen her +45 için karşılık -45 etkisini aynı panelde planlayın.",
         ],
         "OrientationPercentage": [
-            "Asiri yuksek grup oranini dusurmek icin baska aci gruplarindan destekleyici ply yerlestirin.",
-            "Asiri dusuk grup oranini, ayni panelde kontrollu eklemelerle alt sinira yaklastirin.",
-            "Oran duzeltmesini tek bolgede toplamak yerine kalinlik boyunca yayin.",
+            "Aşırı yüksek grup oranını düşürmek için diğer açı gruplarından destekleyici katlar ekleyin.",
+            "Aşırı düşük grup oranını, aynı panelde kontrollü eklemelerle alt sınıra yaklaştırın.",
+            "Oran düzeltmesini tek bölgede toplamak yerine kalınlık boyunca yayın.",
         ],
         "ExternalPlies": [
-            "Yuzeydeki ilk iki ply'yi +45/-45 ailesine cekin ve ters aci cifti olusturun.",
-            "Ust ve alt yuzeyde ayni aci tekrarini azaltarak hasar toleransini dengeleyin.",
-            "Yuzey duzeltmesi sonrasi balance ve coupling metriklerini tekrar kontrol edin.",
+            "Yüzeydeki ilk iki katı +45/-45 ailesine çekin ve ters açı çifti oluşturun.",
+            "Üst ve alt yüzeyde aynı açı tekrarını azaltarak hasar toleransını dengeleyin.",
+            "Yüzey düzeltmesi sonrası balance ve coupling metriklerini tekrar kontrol edin.",
         ],
         "RegularDistribution": [
-            "Ayni aci ply'larini kalinlik boyunca daha duzenli araliklarla yeniden yerlestirin.",
-            "Lokal yigin olusan bolgede plileri komsu bosluklara dagitarak sapmayi azaltin.",
-            "Dagilim duzeltmesi yaparken max grouping limitini asmamaya dikkat edin.",
+            "Aynı açıdaki katları kalınlık boyunca daha düzenli aralıklarla yeniden yerleştirin.",
+            "Lokal yığın oluşan bölgede katları komşu boşluklara dağıtarak sapmayı azaltın.",
+            "Dağılım düzeltmesi yaparken max grouping limitini aşmamaya dikkat edin.",
         ],
         "MaxGrouping": [
-            "Uzun ard arda gruplari ara acilar ile bolerek run uzunlugunu limit altina indirin.",
-            "Mutlak limit ustundeki her segmenti once parcalayin, sonra ince ayar yapin.",
-            "Parcalama sonrasi regular distribution ve orientation oranlarini yeniden dengeleyin.",
+            "Uzun art arda grupları ara açılar ile bölerek run uzunluğunu limit altına indirin.",
+            "Mutlak limit üstündeki her segmenti önce parçalayın, sonra ince ayar yapın.",
+            "Parçalama sonrası regular distribution ve orientation oranlarını yeniden dengeleyin.",
         ],
         "BucklingPlacement": [
-            "+/-45 ply'lari orta eksenden dis bolgelere kaydirin.",
-            "Ayni panelde buckling icin kritik dis bolgelerde +45/-45 varligini arttirin.",
-            "Yuzeye tasima islemi sonrasi simetriyi bozmadiginizi kontrol edin.",
+            "+/-45 katları orta eksenden dış bölgelere kaydırın.",
+            "Aynı panelde burkulma açısından kritik dış bölgelerde +45/-45 varlığını artırın.",
+            "Yüzeye taşıma işlemi sonrası simetriyi bozmadığınızı kontrol edin.",
         ],
         "LateralBending": [
-            "90 ply'lari orta bolgeden dis bolgelere tasiyarak moment kolunu buyutun.",
-            "Bir panelde 90 yogunlugu varsa, diger satirlara yayarak etkisini optimize edin.",
-            "Bu duzeltme sirasinda orientation yuzde sinirlarini koruyun.",
+            "90° katları orta bölgeden dış bölgelere taşıyarak moment kolunu büyütün.",
+            "Bir panelde 90 yoğunluğu varsa, diğer satırlara yayarak etkisini optimize edin.",
+            "Bu düzeltme sırasında orientation yüzde sınırlarını koruyun.",
         ],
         "Coupling": [
-            "Ciftsiz +45 veya -45 ply'larin komsu satirina ters aci ekleyin.",
-            "Ayni panelde ciftlenmeyen segmentleri onceleyip lokal coupling etkisini azaltin.",
-            "Ciftleme duzeltmesini simetri ve grouping sinirlariyla birlikte optimize edin.",
+            "Çiftsiz +45 veya -45 katların komşu satırına ters açı ekleyin.",
+            "Aynı panelde çiftlenmeyen segmentleri önceleyip lokal coupling etkisini azaltın.",
+            "Çiftleme düzeltmesini simetri ve grouping sınırlarıyla birlikte optimize edin.",
         ],
         "InterlaminarDisorientation": [
-            "0/90 dogrudan komsuluklarini araya gecis acisi koyarak kirin.",
-            "45 dereceyi asan komsu gecisleri kademeli aci dizisi ile yumusatin.",
-            "Riskli gecisleri once dis bolgelerde degil, kritik komsu katmanlarda azaltin.",
+            "0/90 doğrudan komşuluklarını araya geçiş açısı koyarak kırın.",
+            "45 dereceyi aşan komşu geçişleri kademeli açı dizisi ile yumuşatın.",
+            "Riskli geçişleri önce dış bölgelerde değil, kritik komşu katmanlarda azaltın.",
         ],
         "DropOffStrategy": [
-            "Drop event'leri ayni pencerede yigmaktan kacinin; sinirlara daha duzenli dagitin.",
-            "Ayna satir drop desenini simetrik/pairing uyumlu hale getirin.",
-            "Valley davranisi zayifsa sinirlar arasi gecisleri daha kademeli tasarlayin.",
+            "Drop event'leri aynı pencerede yığmaktan kaçının; sınırlara daha düzenli dağıtın.",
+            "Ayna satır drop desenini simetrik ve eşleşme kurallarıyla uyumlu hale getirin.",
+            "Valley davranışı zayıfsa sınırlar arası geçişleri daha kademeli tasarlayın.",
         ],
         "SurfaceDropProtection": [
-            "Yuzey koruma satirlarindaki DROP'lari kaldirin veya daha ic satirlara tasiyin.",
-            "Mid-plane koruma bolgesine gelen DROP'lari komsu uygun satirlara kaydirin.",
-            "Drop kaydirma sonrasinda panel monotonic ve drop strategy metriklerini tekrar kontrol edin.",
+            "Yüzey koruma satırlarındaki DROP'ları kaldırın veya daha iç satırlara taşıyın.",
+            "Mid-plane koruma bölgesine gelen DROP'ları komşu uygun satırlara kaydırın.",
+            "Drop kaydırma sonrasında panel monotonluğu ve drop stratejisi metriklerini yeniden kontrol edin.",
         ],
         "PanelValidation": [
-            "Panel kalinlik sirasini fiziksel beklenti ile uyumlu monotonic duzene alin.",
-            "DROP aktiflik deseni soldan saga bozulan satirlari tek tek duzeltin.",
-            "Satir aci tutarsizliklarini azaltmak icin panel bazli aci gecislerini esleyin.",
+            "Panel kalınlık sırasını fiziksel beklentiyle uyumlu monoton düzene alın.",
+            "DROP aktiflik deseni soldan sağa bozulan satırları tek tek düzeltin.",
+            "Satır açı tutarsızlıklarını azaltmak için panel bazlı açı geçişlerini eşleyin.",
+        ],
+        "MaterialCouplingDiagnostics": [
+            "A16/A26 oranı yükseldiyse panel içindeki +45/-45 dengesini ve komşu çiftlenmeyi yeniden kurun.",
+            "B matrisi yükseldiyse simetriyi ve orta düzlem çevresindeki drop düzenini yeniden kontrol edin.",
+            "D16/D26 yükseldiyse yüzeye yakın açı yerleşimini ve grouping kararlarını yeniden dengeleyin.",
         ],
         "_default": [
-            "Ihlal hucrelerini panel-satir bazinda onceliklendirip kademeli duzeltme uygulayin.",
-            "Duzeltme sonrasi etkilesen kurallari birlikte yeniden degerlendirin.",
-            "Her iterasyonda buyuk yapisal degisiklik yerine kontrollu mikro degisiklik yapin.",
+            "İhlal hücrelerini panel-satır bazında önceliklendirip kademeli düzeltme uygulayın.",
+            "Düzeltme sonrası etkileşen kuralları birlikte yeniden değerlendirin.",
+            "Her iterasyonda büyük yapısal değişiklik yerine kontrollü mikro değişiklik yapın.",
         ],
     },
     "en": {
@@ -265,6 +278,11 @@ _RULE_RECOMMENDATIONS: Dict[str, Dict[str, List[str]]] = {
             "Fix rows where left-to-right active/drop monotonic behavior is broken.",
             "Reduce row-level angle inconsistency by harmonizing panel transitions.",
         ],
+        "MaterialCouplingDiagnostics": [
+            "If A16/A26 rises, restore +45/-45 balance and neighboring pairing in the affected panel.",
+            "If the B matrix rises, re-check symmetry and near-mid-plane drop placement.",
+            "If D16/D26 rises, rebalance surface-near orientations and grouping choices.",
+        ],
         "_default": [
             "Prioritize violation cells by panel-row criticality and fix in small controlled steps.",
             "Re-evaluate interacting rules together after each change set.",
@@ -281,20 +299,25 @@ def _location_hint(evaluation: RuleEvaluation, *, language: str) -> str | None:
             row = int(cell.row) + 1
             panel = int(cell.panel) + 1
             if language == "tr":
-                return f"Ilk kritik odak panel P{panel}, satir {row} civarindadir."
+                return f"İlk kritik odak panel P{panel}, satır {row} civarındadır."
             return f"First focus area is around panel P{panel}, row {row}."
         if finding.panels:
             panel = int(finding.panels[0]) + 1
             if language == "tr":
-                return f"Ilk odak panel P{panel} uzerindedir."
+                return f"İlk odak panel P{panel} üzerindedir."
             return f"First focus area is on panel P{panel}."
     return None
 
 
 def get_rule_guidance(rule_id: str, *, language: str) -> Dict[str, str]:
     lang = normalize_report_language(language)
-    by_lang = _RULE_GUIDANCE.get(lang, _RULE_GUIDANCE["tr"])
-    return dict(by_lang.get(rule_id, by_lang.get("_default", {})))
+    fallback_key = "en" if lang == "en" else "tr"
+    by_lang = _RULE_GUIDANCE.get(lang, _RULE_GUIDANCE[fallback_key])
+    guidance = dict(by_lang.get(rule_id, by_lang.get("_default", {})))
+    return {
+        key: localize_text(str(value), language=lang)
+        for key, value in guidance.items()
+    }
 
 
 def build_rule_recommendations(evaluation: RuleEvaluation, *, language: str) -> List[str]:
@@ -313,13 +336,15 @@ def build_rule_recommendations(evaluation: RuleEvaluation, *, language: str) -> 
     dynamic: List[str] = []
     if lang == "tr":
         dynamic.append(
-            f"Bulgularin dagilimi: {critical_count} kritik, {warn_count} uyari, {info_count} bilgi. Once kritik ihlalleri kapatin."
+            f"Bulguların dağılımı: {critical_count} kritik, {warn_count} uyarı, {info_count} bilgi. Önce kritik ihlalleri kapatın."
         )
         location = _location_hint(evaluation, language=lang)
         if location:
             dynamic.append(location)
         if float(evaluation.score_0_100) < 70.0:
-            dynamic.append("Bu kural skoru dusuk; lokal yamalar yerine panel bazli yeniden dagitim yaklasimi uygulayin.")
+            dynamic.append(
+                "Bu kural skoru düşük; lokal yamalar yerine panel bazlı yeniden dağıtım yaklaşımı uygulayın."
+            )
     else:
         dynamic.append(
             f"Finding distribution: {critical_count} critical, {warn_count} warning, {info_count} info. Close critical items first."
@@ -330,7 +355,7 @@ def build_rule_recommendations(evaluation: RuleEvaluation, *, language: str) -> 
         if float(evaluation.score_0_100) < 70.0:
             dynamic.append("Rule score is low; prefer panel-level redistribution over tiny local patches.")
 
-    out = dynamic + base
+    out = [localize_text(item, language=lang) for item in (dynamic + base)]
     return out[:6]
 
 

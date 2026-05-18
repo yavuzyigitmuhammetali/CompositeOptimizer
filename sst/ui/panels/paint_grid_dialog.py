@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QDialog,
@@ -28,6 +28,7 @@ from sst.ui.panels.paint_lock_logic import (
     apply_edit_to_explicit,
     build_paint_state,
 )
+from sst.ui.theme import polish_window_surface
 
 
 ValidationCallback = Callable[[List[Dict[str, Any]], PaintState], List[str]]
@@ -59,6 +60,7 @@ class PaintGridDialog(QDialog):
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
+        polish_window_surface(self)
         self._rows = max(0, int(rows))
         self._panels = [dict(panel) for panel in panels]
         self._panel_count = len(self._panels)
@@ -67,6 +69,9 @@ class PaintGridDialog(QDialog):
         self._selected_tool = "90"
 
         self._tool_buttons: Dict[str, QPushButton] = {}
+        self._instructions_label: Optional[QLabel] = None
+        self._tool_group: Optional[QGroupBox] = None
+        self._clear_button: Optional[QPushButton] = None
         self._status_label: Optional[QLabel] = None
         self._stats_label: Optional[QLabel] = None
         self._table: Optional[QTableWidget] = None
@@ -90,33 +95,33 @@ class PaintGridDialog(QDialog):
 
         layout = QVBoxLayout(self)
 
-        instructions = QLabel(
+        self._instructions_label = QLabel(
             self.tr(
                 "Select a tool, then click a cell. Angle tools paint to the left in the same row. "
                 "DROP paints to the right. NULL erases explicit paint."
             )
         )
-        instructions.setWordWrap(True)
-        instructions.setProperty("variant", "muted")
-        layout.addWidget(instructions)
+        self._instructions_label.setWordWrap(True)
+        self._instructions_label.setProperty("variant", "muted")
+        layout.addWidget(self._instructions_label)
 
-        tool_group = QGroupBox(self.tr("Tools"))
-        tool_layout = QHBoxLayout(tool_group)
+        self._tool_group = QGroupBox(self.tr("Tools"))
+        tool_layout = QHBoxLayout(self._tool_group)
         for tool in PAINT_TOOLS:
             button = QPushButton(tool)
             button.setCheckable(True)
             button.setMinimumWidth(70)
             button.clicked.connect(lambda _checked, value=tool: self._on_tool_selected(value))
             self._tool_buttons[tool] = button
-            tool_layout.addWidget(button)
+        tool_layout.addWidget(button)
         tool_layout.addStretch(1)
 
-        clear_btn = QPushButton(self.tr("Clear All"))
-        clear_btn.setProperty("role", "danger")
-        clear_btn.clicked.connect(self._on_clear_all)
-        tool_layout.addWidget(clear_btn)
+        self._clear_button = QPushButton(self.tr("Clear All"))
+        self._clear_button.setProperty("role", "danger")
+        self._clear_button.clicked.connect(self._on_clear_all)
+        tool_layout.addWidget(self._clear_button)
 
-        layout.addWidget(tool_group)
+        layout.addWidget(self._tool_group)
 
         table = QTableWidget(self._rows, self._panel_count)
         panel_headers = [str(panel.get("name") or f"P{idx + 1}") for idx, panel in enumerate(self._panels)]
@@ -252,6 +257,29 @@ class PaintGridDialog(QDialog):
             self._status_label.setProperty("validationState", "ok")
         else:
             self._status_label.setProperty("validationState", "neutral")
+
+    def retranslate_ui(self) -> None:
+        self.setWindowTitle(self.tr("Configure Paint Grid"))
+        if self._instructions_label is not None:
+            self._instructions_label.setText(
+                self.tr(
+                    "Select a tool, then click a cell. Angle tools paint to the left in the same row. "
+                    "DROP paints to the right. NULL erases explicit paint."
+                )
+            )
+        if self._tool_group is not None:
+            self._tool_group.setTitle(self.tr("Tools"))
+        if self._clear_button is not None:
+            self._clear_button.setText(self.tr("Clear All"))
+        if self._details_toggle is not None:
+            self._details_toggle.setText(self.tr("Paint Details"))
+        self._render_stats()
+        self._try_apply_candidate(list(self._state.explicit_cells))
+
+    def changeEvent(self, event: QEvent) -> None:  # type: ignore[override]
+        if event.type() == QEvent.Type.LanguageChange:
+            self.retranslate_ui()
+        super().changeEvent(event)
 
     def _render_from_state(self) -> None:
         if self._table is None:

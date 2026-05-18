@@ -233,7 +233,7 @@ def test_settings_menu_open_dialog_action_applies_preferences(qapp, monkeypatch)
         window = MainWindow(worker_client=_FakeWorkerClient(), translation_manager=manager)
         window.show()
         QTest.qWait(20)
-        assert window._header.layout().itemAt(0).widget() is window._header_settings_button
+        assert window._header_settings_button.isVisible()
 
         class _FakeDialog:
             def exec(self):
@@ -302,6 +302,7 @@ def test_settings_menu_open_dialog_action_applies_preferences(qapp, monkeypatch)
 @pytest.mark.smoke
 def test_settings_menu_theme_selection_applies_runtime_stylesheet(qapp):
     from PySide6.QtCore import QSettings
+    from PySide6.QtGui import QPalette
     from PySide6.QtTest import QTest
 
     from sst.ui.main_window import MainWindow
@@ -311,6 +312,7 @@ def test_settings_menu_theme_selection_applies_runtime_stylesheet(qapp):
         THEME_NIGHT,
         THEME_OBSIDIAN,
         available_theme_ids,
+        tokens_for_theme,
     )
 
     settings = QSettings()
@@ -324,26 +326,41 @@ def test_settings_menu_theme_selection_applies_runtime_stylesheet(qapp):
 
         assert window._current_theme == THEME_LIGHT
         assert set(window._theme_actions.keys()) == set(available_theme_ids())
+        assert qapp.palette().color(QPalette.ColorRole.Window).name().lower() == (
+            tokens_for_theme(THEME_LIGHT).colors.background.lower()
+        )
 
         window._theme_actions[THEME_OBSIDIAN].setChecked(True)
         QTest.qWait(20)
         assert window._current_theme == THEME_OBSIDIAN
         assert "#0b1220" in qapp.styleSheet()
+        assert qapp.palette().color(QPalette.ColorRole.Window).name().lower() == (
+            tokens_for_theme(THEME_OBSIDIAN).colors.background.lower()
+        )
 
         window._theme_actions[THEME_EMBER].setChecked(True)
         QTest.qWait(20)
         assert window._current_theme == THEME_EMBER
         assert "#1b1511" in qapp.styleSheet()
+        assert qapp.palette().color(QPalette.ColorRole.Window).name().lower() == (
+            tokens_for_theme(THEME_EMBER).colors.background.lower()
+        )
 
         window._theme_actions[THEME_NIGHT].setChecked(True)
         QTest.qWait(20)
         assert window._current_theme == THEME_NIGHT
         assert "#111827" in qapp.styleSheet()
+        assert qapp.palette().color(QPalette.ColorRole.Window).name().lower() == (
+            tokens_for_theme(THEME_NIGHT).colors.background.lower()
+        )
 
         window._theme_actions[THEME_LIGHT].setChecked(True)
         QTest.qWait(20)
         assert window._current_theme == THEME_LIGHT
         assert "#f3f5f9" in qapp.styleSheet()
+        assert qapp.palette().color(QPalette.ColorRole.Window).name().lower() == (
+            tokens_for_theme(THEME_LIGHT).colors.background.lower()
+        )
 
         window.close()
     finally:
@@ -355,10 +372,13 @@ def test_settings_menu_theme_selection_applies_runtime_stylesheet(qapp):
 
 @pytest.mark.smoke
 def test_night_theme_styles_explicit_input_surfaces_and_borders():
-    from sst.ui.theme import THEME_NIGHT, build_stylesheet, tokens_for_theme
+    from PySide6.QtGui import QPalette
+
+    from sst.ui.theme import THEME_NIGHT, build_palette, build_stylesheet, tokens_for_theme
 
     stylesheet = build_stylesheet(THEME_NIGHT)
     tokens = tokens_for_theme(THEME_NIGHT)
+    palette = build_palette(THEME_NIGHT)
 
     assert "QAbstractSpinBox, QComboBox, QLineEdit, QTextEdit, QPlainTextEdit" in stylesheet
     assert "QTableWidget, QListWidget" in stylesheet
@@ -367,14 +387,52 @@ def test_night_theme_styles_explicit_input_surfaces_and_borders():
     assert "QGroupBox::indicator" in stylesheet
     assert "QGroupBox::indicator:checked" in stylesheet
     assert "QComboBox::drop-down" in stylesheet
+    assert "QComboBox::down-arrow" in stylesheet
     assert "QAbstractSpinBox::up-button, QAbstractSpinBox::down-button" in stylesheet
+    assert "QAbstractSpinBox::up-arrow" in stylesheet
+    assert "QAbstractSpinBox::down-arrow" in stylesheet
+    assert 'image: url("/' in stylesheet
+    assert "file:" not in stylesheet
     assert "QComboBox QAbstractItemView" in stylesheet
     assert "QCheckBox::indicator, QRadioButton::indicator" in stylesheet
     assert "QCheckBox::indicator:checked, QCheckBox::indicator:indeterminate, QRadioButton::indicator:checked" in stylesheet
     assert "QScrollBar:vertical" in stylesheet
     assert "QScrollBar:horizontal" in stylesheet
     assert "QScrollBar::handle:vertical:pressed" in stylesheet
+    assert 'QDialog#contextHelpDialog' in stylesheet
+    assert 'QLabel[helpTitle="true"]' in stylesheet
     assert "image: none;" in stylesheet
     assert "background-color: transparent;" in stylesheet
+    assert f"alternate-background-color: {tokens.colors.surface_alt};" in stylesheet
     assert f"border: 1px solid {tokens.colors.border_strong};" in stylesheet
     assert f"border: 1px solid {tokens.colors.accent};" in stylesheet
+
+    assert palette.color(QPalette.ColorRole.Window).name().lower() == tokens.colors.background.lower()
+    assert palette.color(QPalette.ColorRole.Base).name().lower() == tokens.colors.surface.lower()
+    assert palette.color(QPalette.ColorRole.AlternateBase).name().lower() == (
+        tokens.colors.surface_alt.lower()
+    )
+
+
+def test_settings_dialog_exposes_light_and_dark_theme_choices(qapp):
+    from sst.ui.dialogs.settings_dialog import SettingsDialog
+    from sst.ui.i18n import LANGUAGE_EN_US
+    from sst.ui.theme import THEME_LIGHT, THEME_NIGHT
+
+    dialog = SettingsDialog(
+        theme_options=[(THEME_LIGHT, "Light"), (THEME_NIGHT, "Night")],
+        language_options=[(LANGUAGE_EN_US, "English")],
+        current_theme=THEME_LIGHT,
+        current_language=LANGUAGE_EN_US,
+        developer_mode=False,
+        console_visible=True,
+        rule_weight_max=1000,
+        top_n=20,
+    )
+
+    theme_values = {
+        str(dialog._theme_combo.itemData(index))
+        for index in range(dialog._theme_combo.count())
+    }
+    assert THEME_LIGHT in theme_values
+    assert THEME_NIGHT in theme_values

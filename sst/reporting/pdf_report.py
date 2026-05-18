@@ -3,10 +3,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Tuple
 
+import matplotlib
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
     HRFlowable,
     Image,
@@ -22,6 +25,23 @@ from reportlab.platypus import (
 from .localization import localize_report, normalize_report_language, report_ui_text
 from .rule_guidance import build_rule_recommendations, get_rule_guidance
 from .types import DetailedEvaluationReport, RuleEvaluation, RuleFinding
+
+
+PDF_FONT_REGULAR = "SSTDejaVuSans"
+PDF_FONT_BOLD = "SSTDejaVuSans-Bold"
+
+
+def _ensure_report_fonts() -> None:
+    registered = set(pdfmetrics.getRegisteredFontNames())
+    if PDF_FONT_REGULAR in registered and PDF_FONT_BOLD in registered:
+        return
+    font_root = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+    regular_path = font_root / "DejaVuSans.ttf"
+    bold_path = font_root / "DejaVuSans-Bold.ttf"
+    if PDF_FONT_REGULAR not in registered:
+        pdfmetrics.registerFont(TTFont(PDF_FONT_REGULAR, str(regular_path)))
+    if PDF_FONT_BOLD not in registered:
+        pdfmetrics.registerFont(TTFont(PDF_FONT_BOLD, str(bold_path)))
 
 
 def _status_color(status: str):
@@ -77,7 +97,7 @@ def _metrics_table(metrics: Dict[str, Any], *, language: str, max_rows: int = 14
             [
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1D3557")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTNAME", (0, 0), (-1, 0), PDF_FONT_BOLD),
                 ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#8D99AE")),
                 ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#F8F9FA")),
                 ("FONTSIZE", (0, 0), (-1, -1), 8),
@@ -111,11 +131,11 @@ def _score_card(evaluation: RuleEvaluation, *, language: str) -> Table:
             [
                 ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#ADB5BD")),
                 ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#F1F3F5")),
-                ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
-                ("FONTNAME", (1, 0), (1, -1), "Helvetica"),
+                ("FONTNAME", (0, 0), (0, -1), PDF_FONT_BOLD),
+                ("FONTNAME", (1, 0), (1, -1), PDF_FONT_REGULAR),
                 ("FONTSIZE", (0, 0), (-1, -1), 9),
                 ("TEXTCOLOR", (1, 2), (1, 2), _status_color(status)),
-                ("FONTNAME", (1, 1), (1, 1), "Helvetica-Bold"),
+                ("FONTNAME", (1, 1), (1, 1), PDF_FONT_BOLD),
             ]
         )
     )
@@ -145,7 +165,7 @@ def _score_overview_table(evaluations: List[RuleEvaluation], *, language: str) -
         [
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#003049")),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTNAME", (0, 0), (-1, 0), PDF_FONT_BOLD),
             ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#6C757D")),
             ("FONTSIZE", (0, 0), (-1, -1), 8),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
@@ -183,7 +203,7 @@ def _solver_reference_table(evaluations: Iterable[RuleEvaluation], *, language: 
             [
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1D3557")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTNAME", (0, 0), (-1, 0), PDF_FONT_BOLD),
                 ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#ADB5BD")),
                 ("FONTSIZE", (0, 0), (-1, -1), 8),
             ]
@@ -213,7 +233,7 @@ def _validation_table(validations: List[RuleFinding], *, language: str) -> Table
             [
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#003049")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTNAME", (0, 0), (-1, 0), PDF_FONT_BOLD),
                 ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#6C757D")),
                 ("FONTSIZE", (0, 0), (-1, -1), 7),
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -429,7 +449,7 @@ def _draw_page_chrome(canvas, doc, *, language: str) -> None:
     canvas.setLineWidth(0.6)
     canvas.line(doc.leftMargin, height - 12 * mm, width - doc.rightMargin, height - 12 * mm)
 
-    canvas.setFont("Helvetica", 8)
+    canvas.setFont(PDF_FONT_REGULAR, 8)
     canvas.setFillColor(colors.HexColor("#495057"))
     canvas.drawString(doc.leftMargin, 8 * mm, report_ui_text("report.footer", language=language))
     canvas.drawRightString(width - doc.rightMargin, 8 * mm, str(canvas.getPageNumber()))
@@ -460,12 +480,19 @@ def build_detailed_pdf_report(
         title=report_title,
     )
 
+    _ensure_report_fonts()
     styles = getSampleStyleSheet()
+    for style_name in ("Normal", "BodyText", "BodySmall"):
+        if style_name in styles:
+            styles[style_name].fontName = PDF_FONT_REGULAR
+    for style_name in ("Title", "Heading1", "Heading2", "Heading3", "Heading4"):
+        if style_name in styles:
+            styles[style_name].fontName = PDF_FONT_BOLD
     styles.add(
         ParagraphStyle(
             name="BodySmall",
             parent=styles["BodyText"],
-            fontName="Helvetica",
+            fontName=PDF_FONT_REGULAR,
             fontSize=9,
             leading=12,
         )
@@ -474,7 +501,7 @@ def build_detailed_pdf_report(
         ParagraphStyle(
             name="CardTitle",
             parent=styles["Heading2"],
-            fontName="Helvetica-Bold",
+            fontName=PDF_FONT_BOLD,
             fontSize=12,
             textColor=colors.HexColor("#1D3557"),
             spaceAfter=4,
@@ -484,7 +511,7 @@ def build_detailed_pdf_report(
         ParagraphStyle(
             name="CoverTitle",
             parent=styles["Title"],
-            fontName="Helvetica-Bold",
+            fontName=PDF_FONT_BOLD,
             fontSize=22,
             leading=26,
             textColor=colors.white,
@@ -605,7 +632,7 @@ def build_detailed_pdf_report(
             [
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#003049")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTNAME", (0, 0), (-1, 0), PDF_FONT_BOLD),
                 ("GRID", (0, 0), (-1, -1), 0.2, colors.HexColor("#6C757D")),
                 ("FONTSIZE", (0, 0), (-1, -1), 7),
             ]

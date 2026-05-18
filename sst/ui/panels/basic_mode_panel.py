@@ -3,10 +3,15 @@ Basic Mode panel for panel configuration.
 """
 from __future__ import annotations
 
+from decimal import Decimal, ROUND_HALF_UP
+import html
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Signal, Qt
+from PySide6.QtCore import QEvent, Signal, Qt
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -25,16 +30,68 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sst.abd import clone_materials_config, default_materials_config, validate_materials_config
 from sst.model.types import CountsSemantics
 from sst.solve.validation import InputValidator
 from sst.ui.adaptive import ViewportClass
+from sst.ui.dialogs.material_setup_dialog import MaterialSetupDialog
 from sst.ui.panels.paint_grid_dialog import PaintGridDialog
 from sst.ui.panels.paint_lock_logic import PaintState, build_paint_state
+from sst.ui.theme import polish_window_surface
 from sst.validation.orientation_percentage import (
     evaluate_orientation_percentage_panels,
-    format_orientation_percentage_message,
-    normalize_orientation_pct_params,
 )
+
+_COUNT_FIELD_ORDER: tuple[str, ...] = ("count0", "count45", "countm45", "count90")
+_RECOMMENDED_MIN_RATIO_PCT = Decimal("0.10")
+_ORIENTATION_GROUP_ORDER: tuple[str, ...] = ("0", "+/-45", "90")
+_ORIENTATION_GROUP_LABELS: dict[str, str] = {
+    "0": "0\u00b0",
+    "+/-45": "\u00b145\u00b0 (+45/-45)",
+    "90": "90\u00b0",
+}
+
+
+def _panel_total(panel: Dict[str, Any]) -> int:
+    return (
+        int(panel.get("count0", 0) or 0)
+        + int(panel.get("count45", 0) or 0)
+        + int(panel.get("countm45", 0) or 0)
+        + int(panel.get("count90", 0) or 0)
+    )
+
+
+def _panel_ratio_pcts(panel: Dict[str, Any]) -> dict[str, Optional[Decimal]]:
+    total = _panel_total(panel)
+    if total <= 0:
+        return {key: None for key in _ORIENTATION_GROUP_ORDER}
+    total_decimal = Decimal(total)
+    return {
+        "0": Decimal(int(panel.get("count0", 0) or 0)) / total_decimal,
+        "+/-45": Decimal(
+            int(panel.get("count45", 0) or 0) + int(panel.get("countm45", 0) or 0)
+        ) / total_decimal,
+        "90": Decimal(int(panel.get("count90", 0) or 0)) / total_decimal,
+    }
+
+
+def _format_ratio_pct(pct: Optional[Decimal], *, digits: int = 0) -> str:
+    if pct is None:
+        return "-"
+    quant = Decimal("1") if digits <= 0 else Decimal("0." + ("0" * (digits - 1)) + "1")
+    value = (pct * 100).quantize(quant, rounding=ROUND_HALF_UP)
+    if digits <= 0:
+        return str(int(value))
+    return format(value, f".{digits}f")
+
+
+def _format_panel_ratio(panel: Dict[str, Any], *, digits: int = 0) -> str:
+    pcts = _panel_ratio_pcts(panel)
+    return "/".join(_format_ratio_pct(pcts[key], digits=digits) for key in _ORIENTATION_GROUP_ORDER)
+
+
+def _orientation_group_label(key: str) -> str:
+    return _ORIENTATION_GROUP_LABELS.get(str(key), str(key))
 
 
 class ConfigurePanelsDialog(QDialog):
@@ -42,16 +99,18 @@ class ConfigurePanelsDialog(QDialog):
 
     def __init__(self, panels: List[Dict[str, Any]], parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
+        polish_window_surface(self)
         self._panels = [dict(p) for p in panels]  # Deep copy
         self._compact_mode = False
         self._warning_messages: List[str] = []
+        self._warning_html_lines: List[str] = []
         self._setup_ui()
         self._load_panels()
 
     def _setup_ui(self) -> None:
         """Set up the UI."""
         self.setWindowTitle(self.tr("Configure Panels"))
-        self.setMinimumSize(600, 400)
+        self.setMinimumSize(760, 400)
 
         layout = QVBoxLayout(self)
 
@@ -66,21 +125,27 @@ class ConfigurePanelsDialog(QDialog):
 
         # Table
         self._table = QTableWidget()
-        self._table.setColumnCount(6)
+        self._table.setColumnCount(7)
         self._table.setHorizontalHeaderLabels([
             self.tr("Panel"),
             self.tr("0\u00b0"),
-            self.tr("90\u00b0"),
             self.tr("+45\u00b0"),
             self.tr("-45\u00b0"),
+            self.tr("90\u00b0"),
             self.tr("Total"),
+            self.tr("Ratio % (0/\u00b145/90)"),
         ])
         self._table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self._table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
         self._table.setColumnWidth(0, 60)
         self._table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
         self._table.setColumnWidth(5, 60)
-        self._table.cellChanged.connect(self._on_cell_changed)
+        self._table.horizontalHeader().setSectionResizeMode(6, QHeaderView.ResizeMode.Fixed)
+        self._table.setColumnWidth(6, 140)
+        self._table.setAlternatingRowColors(True)
+        self._table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectItems)
+        self._table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         layout.addWidget(self._table)
 
         # Validation summary
@@ -88,6 +153,12 @@ class ConfigurePanelsDialog(QDialog):
         self._validation_label.setWordWrap(True)
         self._validation_label.setProperty("variant", "muted")
         layout.addWidget(self._validation_label)
+
+        self._highlight_checkbox = QCheckBox(self.tr("Highlight problematic cells"))
+        self._highlight_checkbox.setProperty("variant", "muted")
+        self._highlight_checkbox.setChecked(False)
+        self._highlight_checkbox.toggled.connect(self._on_highlight_toggled)
+        layout.addWidget(self._highlight_checkbox)
 
         # Collapsible warnings area (collapsed by default for compact UI).
         self._warnings_container = QWidget()
@@ -107,6 +178,7 @@ class ConfigurePanelsDialog(QDialog):
         self._warnings_label = QLabel()
         self._warnings_label.setWordWrap(True)
         self._warnings_label.setProperty("variant", "muted")
+        self._warnings_label.setTextFormat(Qt.TextFormat.RichText)
         warnings_body = QWidget()
         warnings_body_layout = QVBoxLayout(warnings_body)
         warnings_body_layout.setContentsMargins(0, 0, 0, 0)
@@ -136,7 +208,6 @@ class ConfigurePanelsDialog(QDialog):
 
     def _load_panels(self) -> None:
         """Load panels into the table."""
-        self._table.blockSignals(True)
         self._table.setRowCount(len(self._panels))
 
         for row, panel in enumerate(self._panels):
@@ -146,67 +217,88 @@ class ConfigurePanelsDialog(QDialog):
             self._table.setItem(row, 0, name_item)
 
             # Count columns
-            for col, field in enumerate(["count0", "count90", "count45", "countm45"]):
-                item = QTableWidgetItem(str(panel.get(field, 0)))
-                self._table.setItem(row, col + 1, item)
+            for col, field in enumerate(_COUNT_FIELD_ORDER):
+                editor = self._create_count_editor(
+                    row=row,
+                    field=field,
+                    value=int(panel.get(field, 0) or 0),
+                )
+                self._table.setCellWidget(row, col + 1, editor)
 
             # Total (read-only)
-            total = self._calculate_total(panel)
+            total = _panel_total(panel)
             total_item = QTableWidgetItem(str(total))
             total_item.setFlags(total_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             total_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             self._table.setItem(row, 5, total_item)
 
-        self._table.blockSignals(False)
+            ratio_item = QTableWidgetItem(_format_panel_ratio(panel))
+            ratio_item.setFlags(ratio_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            ratio_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._table.setItem(row, 6, ratio_item)
+
         self._validate()
 
     def _calculate_total(self, panel: Dict[str, Any]) -> int:
         """Calculate total thickness for a panel."""
-        return (
-            panel.get("count0", 0) +
-            panel.get("count90", 0) +
-            panel.get("count45", 0) +
-            panel.get("countm45", 0)
+        return _panel_total(panel)
+
+    def _create_count_editor(self, *, row: int, field: str, value: int) -> QSpinBox:
+        editor = QSpinBox()
+        editor.setRange(0, 1_000_000_000)
+        editor.setValue(max(0, int(value)))
+        editor.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        editor.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        editor.valueChanged.connect(
+            lambda new_value, row=row, field=field: self._on_count_changed(
+                row=row,
+                field=field,
+                value=int(new_value),
+            )
         )
+        return editor
 
-    def _on_cell_changed(self, row: int, col: int) -> None:
-        """Handle cell value change."""
-        if col < 1 or col > 4:
-            return
-
-        # Get the new value
-        item = self._table.item(row, col)
-        try:
-            value = int(item.text())
-            if value < 0:
-                value = 0
-                item.setText("0")
-        except ValueError:
-            value = 0
-            item.setText("0")
-
-        # Update the panel
-        field = ["count0", "count90", "count45", "countm45"][col - 1]
-        self._panels[row][field] = value
-
-        # Update total
+    def _on_count_changed(self, *, row: int, field: str, value: int) -> None:
+        self._panels[row][field] = max(0, int(value))
         total = self._calculate_total(self._panels[row])
         total_item = self._table.item(row, 5)
-        if total_item:
+        if total_item is not None:
             total_item.setText(str(total))
-
+        ratio_item = self._table.item(row, 6)
+        if ratio_item is not None:
+            ratio_item.setText(_format_panel_ratio(self._panels[row]))
         self._validate()
 
     def _validate(self) -> Dict[str, List[str]]:
         """Validate the panel configuration."""
         errors: List[str] = []
         warnings: List[str] = []
+        warning_messages: List[str] = []
+        warning_html_lines: List[str] = []
+        cell_highlights: Dict[tuple[int, int], str] = {}
+        row_highlights: Dict[int, str] = {}
+        header_highlights: Dict[int, str] = {}
 
         # Check for empty panels
         for i, panel in enumerate(self._panels):
             total = self._calculate_total(panel)
             if total == 0:
                 errors.append(self.tr("Panel {idx} has zero thickness").format(idx=i + 1))
+                row_highlights.setdefault(i, "error")
+                for col in (0, 5, 6):
+                    cell_highlights.setdefault((i, col), "error")
+                warning_messages.append(
+                    self.tr(
+                        "Panel {index} ({name}) has total ply count 0. Affected fields: panel name, total, and ratio."
+                    ).format(index=i + 1, name=str(panel.get("name") or f"P{i + 1}"))
+                )
+                warning_html_lines.append(
+                    self._build_warning_html(
+                        "error",
+                        self.tr("Total"),
+                        warning_messages[-1],
+                    )
+                )
 
         # Check panel order (thickest to thinnest)
         for i in range(len(self._panels) - 1):
@@ -219,6 +311,22 @@ class ConfigurePanelsDialog(QDialog):
                         t_left=t_left,
                         right=i + 2,
                         t_right=t_right,
+                    )
+                )
+                for row in (i, i + 1):
+                    row_highlights.setdefault(row, "error")
+                    for col in (0, 5, 6):
+                        cell_highlights.setdefault((row, col), "error")
+                warning_messages.append(
+                    self.tr(
+                        "Panel order issue: Panel {left} is thinner than Panel {right}. Affected rows: both panels."
+                    ).format(left=i + 1, right=i + 2)
+                )
+                warning_html_lines.append(
+                    self._build_warning_html(
+                        "error",
+                        self.tr("Total"),
+                        warning_messages[-1],
                     )
                 )
 
@@ -234,15 +342,117 @@ class ConfigurePanelsDialog(QDialog):
                         minus=panel.get("countm45", 0),
                     )
                 )
+                row_highlights.setdefault(i, "+/-45")
+                for col in (0, 2, 3, 6):
+                    cell_highlights.setdefault((i, col), "+/-45")
+                for col in (2, 3):
+                    header_highlights.setdefault(col, "+/-45")
+                warning_messages.append(
+                    self.tr(
+                        "Panel {index} ({name}): +45 and -45 counts are not balanced. Affected fields: +45 and -45."
+                    ).format(index=i + 1, name=str(panel.get("name") or f"P{i + 1}"))
+                )
+                warning_html_lines.append(
+                    self._build_warning_html(
+                        "+/-45",
+                        "\u00b145\u00b0",
+                        warning_messages[-1],
+                    )
+                )
 
         # Orientation percentage warnings (Boeing default bounds)
         bounds, results = evaluate_orientation_percentage_panels(self._panels, None)
         for result in results:
-            if result.ok:
-                continue
-            warnings.append(format_orientation_percentage_message(result, bounds))
+            panel_name = str(result.panel_name or f"P{result.panel_index + 1}")
+            group_columns = {
+                "0": [1],
+                "+/-45": [2, 3],
+                "90": [4],
+            }
+            bounds_summary_added = False
+            for key in _ORIENTATION_GROUP_ORDER:
+                status = result.group_status.get(key, "OK")
+                pct = result.group_pcts.get(key)
+                pct_display = _format_ratio_pct(pct, digits=1)
+                if status in {"LOW", "HIGH"}:
+                    if not bounds_summary_added:
+                        warnings.append(self._format_orientation_bounds_message(result, bounds))
+                        bounds_summary_added = True
+                    row_highlights.setdefault(result.panel_index, key)
+                    for col in [0, *group_columns[key], 6]:
+                        cell_highlights.setdefault((result.panel_index, col), key)
+                    for col in group_columns[key]:
+                        header_highlights.setdefault(col, key)
+                    warning_messages.append(
+                        self.tr(
+                            "Panel {index} ({name}): {group} ratio is {pct}%, which is {state}. Affected fields: matching orientation cells and ratio."
+                        ).format(
+                            index=result.panel_index + 1,
+                            name=panel_name,
+                            group=_orientation_group_label(key),
+                            pct=pct_display,
+                            state=(
+                                self.tr("below the allowed minimum")
+                                if status == "LOW"
+                                else self.tr("above the allowed maximum")
+                            ),
+                        )
+                    )
+                    warning_html_lines.append(
+                        self._build_warning_html(
+                            key,
+                            _orientation_group_label(key),
+                            warning_messages[-1],
+                        )
+                    )
+                if pct is not None and pct < _RECOMMENDED_MIN_RATIO_PCT:
+                    warnings.append(
+                        self.tr(
+                            "Panel {index} ({name}): groups below the recommended {threshold}% minimum for the 0\u00b0 / \u00b145\u00b0 / 90\u00b0 ratio: {details}."
+                        ).format(
+                            index=result.panel_index + 1,
+                            name=panel_name,
+                            threshold=int(_RECOMMENDED_MIN_RATIO_PCT * 100),
+                            details=self.tr("{group}={pct}%").format(
+                                group=_orientation_group_label(key),
+                                pct=pct_display,
+                            ),
+                        )
+                    )
+                    row_highlights.setdefault(result.panel_index, key)
+                    for col in [0, *group_columns[key], 6]:
+                        cell_highlights.setdefault((result.panel_index, col), key)
+                    for col in group_columns[key]:
+                        header_highlights.setdefault(col, key)
+                    warning_messages.append(
+                        self.tr(
+                            "Panel {index} ({name}): {group} ratio fell below the recommended {threshold}% minimum ({pct}%). Affected fields: matching orientation cells and ratio."
+                        ).format(
+                            index=result.panel_index + 1,
+                            name=panel_name,
+                            group=_orientation_group_label(key),
+                            threshold=int(_RECOMMENDED_MIN_RATIO_PCT * 100),
+                            pct=pct_display,
+                        )
+                    )
+                    warning_html_lines.append(
+                        self._build_warning_html(
+                            key,
+                            _orientation_group_label(key),
+                            warning_messages[-1],
+                        )
+                    )
 
-        self._warning_messages = warnings
+        self._warning_messages = warning_messages or warnings
+        self._warning_html_lines = warning_html_lines
+        if self._highlight_checkbox.isChecked():
+            self._apply_issue_highlights(
+                cell_highlights=cell_highlights,
+                row_highlights=row_highlights,
+                header_highlights=header_highlights,
+            )
+        else:
+            self._clear_issue_highlights()
         self._update_warnings_disclosure()
 
         # Update compact validation summary
@@ -270,7 +480,8 @@ class ConfigurePanelsDialog(QDialog):
         return {"errors": errors, "warnings": warnings}
 
     def _update_warnings_disclosure(self) -> None:
-        has_warnings = bool(self._warning_messages)
+        message_count = len(self._warning_html_lines) if self._warning_html_lines else len(self._warning_messages)
+        has_warnings = bool(message_count)
         self._warnings_container.setVisible(has_warnings)
         if not has_warnings:
             self._warnings_toggle.blockSignals(True)
@@ -282,9 +493,13 @@ class ConfigurePanelsDialog(QDialog):
             self._warnings_toggle.setText(self.tr("Warnings"))
             return
 
-        count_text = self.tr("Warnings ({count})").format(count=len(self._warning_messages))
+        count_text = self.tr("Warnings ({count})").format(count=message_count)
         self._warnings_toggle.setText(count_text)
-        self._warnings_label.setText("\n".join(f"\u2022 {msg}" for msg in self._warning_messages))
+        if self._highlight_checkbox.isChecked() and self._warning_html_lines:
+            self._warnings_label.setText("<br/>".join(self._warning_html_lines))
+        else:
+            escaped = [html.escape(msg) for msg in self._warning_messages]
+            self._warnings_label.setText("<br/>".join(f"&bull; {msg}" for msg in escaped))
         self._warnings_scroll.setVisible(self._warnings_toggle.isChecked())
         self._warnings_toggle.setArrowType(
             Qt.ArrowType.DownArrow if self._warnings_toggle.isChecked() else Qt.ArrowType.RightArrow
@@ -294,6 +509,257 @@ class ConfigurePanelsDialog(QDialog):
         self._warnings_scroll.setVisible(bool(expanded))
         self._warnings_toggle.setArrowType(
             Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow
+        )
+
+    def _on_highlight_toggled(self, _: bool) -> None:
+        self._validate()
+
+    @staticmethod
+    def _mix_colors(a: QColor, b: QColor, ratio: float) -> QColor:
+        ratio = max(0.0, min(1.0, float(ratio)))
+        inverse = 1.0 - ratio
+        return QColor(
+            int((a.red() * inverse) + (b.red() * ratio)),
+            int((a.green() * inverse) + (b.green() * ratio)),
+            int((a.blue() * inverse) + (b.blue() * ratio)),
+        )
+
+    @staticmethod
+    def _relative_luminance(color: QColor) -> float:
+        def _channel(value: int) -> float:
+            component = float(value) / 255.0
+            if component <= 0.03928:
+                return component / 12.92
+            return ((component + 0.055) / 1.055) ** 2.4
+
+        return (
+            (0.2126 * _channel(color.red()))
+            + (0.7152 * _channel(color.green()))
+            + (0.0722 * _channel(color.blue()))
+        )
+
+    @classmethod
+    def _contrast_ratio(cls, first: QColor, second: QColor) -> float:
+        l1 = cls._relative_luminance(first)
+        l2 = cls._relative_luminance(second)
+        lighter = max(l1, l2)
+        darker = min(l1, l2)
+        return (lighter + 0.05) / (darker + 0.05)
+
+    @classmethod
+    def _best_contrast_color(cls, background: QColor, candidates: List[QColor]) -> QColor:
+        return max(candidates, key=lambda candidate: cls._contrast_ratio(background, candidate))
+
+    @classmethod
+    def _prefer_color_with_minimum_contrast(
+        cls,
+        background: QColor,
+        preferred: QColor,
+        fallbacks: List[QColor],
+        *,
+        minimum_ratio: float = 4.5,
+    ) -> QColor:
+        if cls._contrast_ratio(background, preferred) >= minimum_ratio:
+            return preferred
+        return cls._best_contrast_color(background, [preferred, *fallbacks])
+
+    def _issue_palette(self, key: str) -> Dict[str, str]:
+        seeds = {
+            "0": QColor("#ef4444"),
+            "+/-45": QColor("#f97316"),
+            "90": QColor("#2563eb"),
+            "error": QColor("#ef4444"),
+        }
+        seed = seeds.get(str(key), seeds["error"])
+        palette = self._table.palette()
+        surface = palette.color(QPalette.ColorRole.Base)
+        surface_alt = palette.color(QPalette.ColorRole.AlternateBase)
+        window = palette.color(QPalette.ColorRole.Window)
+        text_primary = palette.color(QPalette.ColorRole.Text)
+        border = palette.color(QPalette.ColorRole.Mid)
+        border_strong = palette.color(QPalette.ColorRole.Dark)
+        ink_light = QColor("#f8fafc")
+        ink_dark = QColor("#0f172a")
+        is_dark_theme = self._relative_luminance(surface) < 0.35
+
+        bg_source = surface if is_dark_theme else surface_alt
+        bg = self._mix_colors(bg_source, seed, 0.30 if is_dark_theme else 0.18)
+        border_color = self._mix_colors(
+            border_strong if is_dark_theme else border,
+            seed,
+            0.64 if is_dark_theme else 0.56,
+        )
+        semantic_cell_text = self._mix_colors(seed, ink_light if is_dark_theme else ink_dark, 0.74)
+        semantic_body_text = self._mix_colors(seed, ink_light if is_dark_theme else ink_dark, 0.60)
+        cell_fg = self._prefer_color_with_minimum_contrast(
+            bg,
+            semantic_cell_text,
+            [text_primary, ink_light, ink_dark],
+        )
+        body_fg = self._prefer_color_with_minimum_contrast(
+            window,
+            semantic_body_text,
+            [text_primary, ink_light, ink_dark],
+        )
+        line_color = self._mix_colors(border_color, cell_fg, 0.22)
+        return {
+            "bg": bg.name(),
+            "fg": cell_fg.name(),
+            "body_fg": body_fg.name(),
+            "border": border_color.name(),
+            "line": line_color.name(),
+        }
+
+    def _build_warning_html(self, key: str, badge_text: str, message: str) -> str:
+        palette = self._issue_palette(key)
+        badge = (
+            f'<span style="display:inline-block; min-width:56px; text-align:center; '
+            f'padding:1px 6px; margin-right:8px; border-radius:5px; '
+            f'background:{palette["bg"]}; color:{palette["fg"]}; '
+            f'border:1px solid {palette["border"]}; font-weight:600;">'
+            f'{html.escape(str(badge_text))}</span>'
+        )
+        body = (
+            f'<span style="color:{palette["body_fg"]};">'
+            f'{html.escape(str(message))}'
+            f"</span>"
+        )
+        return f"{badge}{body}"
+
+    def _apply_issue_highlights(
+        self,
+        *,
+        cell_highlights: Dict[tuple[int, int], str],
+        row_highlights: Dict[int, str],
+        header_highlights: Dict[int, str],
+    ) -> None:
+        self._clear_issue_highlights()
+
+        for row, key in row_highlights.items():
+            for col in (0, 6):
+                self._highlight_table_cell(row=row, col=col, key=key)
+
+        for (row, col), key in cell_highlights.items():
+            self._highlight_table_cell(row=row, col=col, key=key)
+
+        for col, key in header_highlights.items():
+            header_item = self._table.horizontalHeaderItem(col)
+            if header_item is None:
+                continue
+            palette = self._issue_palette(key)
+            header_item.setBackground(QColor(palette["bg"]))
+            header_item.setForeground(QColor(palette["fg"]))
+
+    def _clear_issue_highlights(self) -> None:
+        for row in range(self._table.rowCount()):
+            for col in range(self._table.columnCount()):
+                item = self._table.item(row, col)
+                if item is not None:
+                    item.setData(Qt.ItemDataRole.BackgroundRole, None)
+                    item.setData(Qt.ItemDataRole.ForegroundRole, None)
+                widget = self._table.cellWidget(row, col)
+                if isinstance(widget, QSpinBox):
+                    widget.setStyleSheet("")
+        for col in range(self._table.columnCount()):
+            header_item = self._table.horizontalHeaderItem(col)
+            if header_item is not None:
+                header_item.setData(Qt.ItemDataRole.BackgroundRole, None)
+                header_item.setData(Qt.ItemDataRole.ForegroundRole, None)
+
+    def _highlight_table_cell(self, *, row: int, col: int, key: str) -> None:
+        palette = self._issue_palette(key)
+        item = self._table.item(row, col)
+        if item is not None:
+            item.setBackground(QColor(palette["bg"]))
+            item.setForeground(QColor(palette["fg"]))
+        widget = self._table.cellWidget(row, col)
+        if isinstance(widget, QSpinBox):
+            widget.setStyleSheet(
+                "QSpinBox {"
+                f"background-color: {palette['bg']};"
+                f"color: {palette['fg']};"
+                f"border: 1px solid {palette['border']};"
+                "border-radius: 6px;"
+                "font-weight: 600;"
+                f"selection-background-color: {palette['line']};"
+                f"selection-color: {palette['fg']};"
+                "}"
+                "QSpinBox:hover {"
+                f"border-color: {palette['line']};"
+                "}"
+                "QSpinBox:focus {"
+                f"border: 1px solid {palette['line']};"
+                "}"
+            )
+
+    def _format_orientation_bounds_message(self, result, bounds) -> str:
+        panel_label = self.tr("Panel {index} ({name})").format(
+            index=result.panel_index + 1,
+            name=result.panel_name,
+        )
+        if not result.defined:
+            return self.tr(
+                "{panel}: 0\u00b0 / \u00b145\u00b0 / 90\u00b0 ratio cannot be calculated because total ply count is 0."
+            ).format(panel=panel_label)
+
+        lines = [
+            self.tr(
+                "{panel}: 0\u00b0 / \u00b145\u00b0 / 90\u00b0 ratio is outside the allowed range. Total ply={total}."
+            ).format(panel=panel_label, total=result.total)
+        ]
+        min_display = bounds.min_display()
+        max_display = bounds.max_display()
+        for key in _ORIENTATION_GROUP_ORDER:
+            count = result.group_counts[key]
+            pct = result.group_pcts[key]
+            pct_display = _format_ratio_pct(pct, digits=1)
+            status = result.group_status.get(key, "OK")
+            if status == "LOW":
+                status_text = self.tr("below minimum {value}%").format(value=min_display)
+            elif status == "HIGH":
+                status_text = self.tr("above maximum {value}%").format(value=max_display)
+            else:
+                status_text = self.tr("OK")
+            lines.append(
+                self.tr("{group}: {count} ply ({pct}%) -> {status}").format(
+                    group=_orientation_group_label(key),
+                    count=count,
+                    pct=pct_display,
+                    status=status_text,
+                )
+            )
+        if min_display is not None and max_display is not None:
+            lines.append(
+                self.tr("Allowed range per group: {min}% to {max}%.").format(
+                    min=min_display,
+                    max=max_display,
+                )
+            )
+        return "\n".join(lines)
+
+    def _recommended_ratio_warning_message(self, result) -> Optional[str]:
+        if not result.defined:
+            return None
+        low_groups: List[str] = []
+        for key in _ORIENTATION_GROUP_ORDER:
+            pct = result.group_pcts.get(key)
+            if pct is None or pct >= _RECOMMENDED_MIN_RATIO_PCT:
+                continue
+            low_groups.append(
+                self.tr("{group}={pct}%").format(
+                    group=_orientation_group_label(key),
+                    pct=_format_ratio_pct(pct, digits=1),
+                )
+            )
+        if not low_groups:
+            return None
+        return self.tr(
+            "Panel {index} ({name}): groups below the recommended {threshold}% minimum for the 0\u00b0 / \u00b145\u00b0 / 90\u00b0 ratio: {details}."
+        ).format(
+            index=result.panel_index + 1,
+            name=result.panel_name,
+            threshold=int(_RECOMMENDED_MIN_RATIO_PCT * 100),
+            details=", ".join(low_groups),
         )
 
     def _on_accept(self) -> None:
@@ -335,13 +801,20 @@ class ConfigurePanelsDialog(QDialog):
             [
                 self.tr("Panel"),
                 self.tr("0\u00b0"),
-                self.tr("90\u00b0"),
                 self.tr("+45\u00b0"),
                 self.tr("-45\u00b0"),
+                self.tr("90\u00b0"),
                 self.tr("Total"),
+                self.tr("Ratio % (0/\u00b145/90)"),
             ]
         )
+        self._highlight_checkbox.setText(self.tr("Highlight problematic cells"))
         self._validate()
+
+    def changeEvent(self, event) -> None:  # type: ignore[override]
+        if event.type() == QEvent.Type.LanguageChange:
+            self.retranslate_ui()
+        super().changeEvent(event)
 
 
 class BasicModePanel(QGroupBox):
@@ -353,6 +826,9 @@ class BasicModePanel(QGroupBox):
         super().__init__(parent)
         self._panels: List[Dict[str, Any]] = []
         self._rules_config: List[Dict[str, Any]] = []
+        self._materials: Dict[str, Any] = default_materials_config()
+        self._material_validation_errors: List[str] = []
+        self._material_validation_warnings: List[str] = []
         self._paint_explicit_cells: List[Dict[str, Any]] = []
         self._paint_rows: int = 0
         self._paint_panel_count: int = 0
@@ -399,6 +875,10 @@ class BasicModePanel(QGroupBox):
         self._paint_button.clicked.connect(self._on_configure_paint_clicked)
         layout.addWidget(self._paint_button)
 
+        self._material_button = QPushButton(self.tr("Material Setup..."))
+        self._material_button.clicked.connect(self._on_configure_materials_clicked)
+        layout.addWidget(self._material_button)
+
         # Summary label
         self._summary_label = QLabel()
         self._summary_label.setWordWrap(True)
@@ -409,6 +889,11 @@ class BasicModePanel(QGroupBox):
         self._paint_summary_label.setWordWrap(True)
         self._paint_summary_label.setProperty("variant", "muted")
         layout.addWidget(self._paint_summary_label)
+
+        self._materials_summary_label = QLabel()
+        self._materials_summary_label.setWordWrap(True)
+        self._materials_summary_label.setProperty("variant", "muted")
+        layout.addWidget(self._materials_summary_label)
 
         # Validation indicators
         self._validation_frame = QGroupBox(self.tr("Validation"))
@@ -426,11 +911,15 @@ class BasicModePanel(QGroupBox):
 
         self._orientation_indicator = QLabel()
         self._orientation_indicator.setWordWrap(True)
-        self._validation_layout.addRow(self.tr("Orientation %:"), self._orientation_indicator)
+        self._validation_layout.addRow(self.tr("0\u00b0 / \u00b145\u00b0 / 90\u00b0 Ratio:"), self._orientation_indicator)
 
         self._paint_indicator = QLabel()
         self._paint_indicator.setWordWrap(True)
         self._validation_layout.addRow(self.tr("Paint Locks:"), self._paint_indicator)
+
+        self._materials_indicator = QLabel()
+        self._materials_indicator.setWordWrap(True)
+        self._validation_layout.addRow(self.tr("Materials:"), self._materials_indicator)
 
         layout.addWidget(self._validation_frame)
 
@@ -572,36 +1061,47 @@ class BasicModePanel(QGroupBox):
         self._update_validation()
         self.panels_changed.emit()
 
+    def _on_configure_materials_clicked(self) -> None:
+        dialog = MaterialSetupDialog(
+            panels=self.get_panels(),
+            materials=self.get_materials(),
+            parent=self,
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._materials = clone_materials_config(dialog.materials_config())
+        self._update_summary()
+        self._update_validation()
+        self.panels_changed.emit()
+
     def _update_summary(self) -> None:
         """Update the summary display."""
         if not self._panels:
             self._summary_label.setText(self.tr("No panels configured"))
             self._paint_summary_label.setText(self.tr("No paint locks"))
+            self._materials_summary_label.setText(self.tr("No material setup"))
             return
 
         lines = []
         for panel in self._panels:
-            total = sum([
-                panel.get("count0", 0),
-                panel.get("count90", 0),
-                panel.get("count45", 0),
-                panel.get("countm45", 0),
-            ])
+            total = _panel_total(panel)
             lines.append(
                 self.tr(
-                    "{name}: T={total} (0:{count0} 90:{count90} +45:{count45} -45:{countm45})"
+                    "{name}: T={total} (0:{count0} +45:{count45} -45:{countm45} 90:{count90}) | Ratio 0/\u00b145/90={ratio}"
                 ).format(
                     name=panel["name"],
                     total=total,
                     count0=panel.get("count0", 0),
-                    count90=panel.get("count90", 0),
                     count45=panel.get("count45", 0),
                     countm45=panel.get("countm45", 0),
+                    count90=panel.get("count90", 0),
+                    ratio=_format_panel_ratio(panel),
                 )
             )
 
         self._summary_label.setText("\n".join(lines))
         self._update_paint_summary()
+        self._update_material_summary()
 
     def _panel_dimensions(self) -> tuple[int, int]:
         row_count = max((self._panel_thickness(panel) for panel in self._panels), default=0)
@@ -725,6 +1225,32 @@ class BasicModePanel(QGroupBox):
         )
         self._paint_summary_label.setProperty("validationState", "ok")
 
+    def _update_material_summary(self) -> None:
+        if not hasattr(self, "_materials_summary_label"):
+            return
+        materials = self.get_materials()
+        cards = materials.get("cards") if isinstance(materials.get("cards"), list) else []
+        panel_overrides = (
+            materials.get("panel_overrides")
+            if isinstance(materials.get("panel_overrides"), list)
+            else []
+        )
+        ply_overrides = (
+            materials.get("ply_overrides")
+            if isinstance(materials.get("ply_overrides"), list)
+            else []
+        )
+        self._materials_summary_label.setText(
+            self.tr(
+                "Materials: {card_count} card(s), global={global_card}, panel overrides={panel_count}, ply overrides={ply_count}"
+            ).format(
+                card_count=len(cards),
+                global_card=str(materials.get("global_card_id") or ""),
+                panel_count=len(panel_overrides),
+                ply_count=len(ply_overrides),
+            )
+        )
+
     def _update_validation(self) -> None:
         """Update validation indicators."""
         self._recompute_paint_state(include_full=True)
@@ -815,20 +1341,21 @@ class BasicModePanel(QGroupBox):
                 "OK",
                 self.tr("No locks"),
             )
+        self._update_material_validation()
 
     def _set_indicator(self, label: QLabel, ok: bool) -> None:
         """Set an indicator label."""
         if ok:
-            label.setText("\u2713 OK")
+            label.setText(self.tr("\u2713 OK"))
             label.setProperty("validationState", "ok")
         else:
-            label.setText("\u2717 Error")
+            label.setText(self.tr("\u2717 Error"))
             label.setProperty("validationState", "error")
 
     def _set_indicator_status(self, label: QLabel, status: str, message: Optional[str] = None) -> None:
         """Set an indicator label with status."""
         if status == "OK":
-            label.setText("\u2713 OK")
+            label.setText(self.tr("\u2713 OK"))
             label.setProperty("validationState", "ok")
         elif status == "WARN":
             text = f"\u26a0 {message}" if message else self.tr("\u26a0 Warning")
@@ -845,20 +1372,132 @@ class BasicModePanel(QGroupBox):
     def _update_orientation_validation(self) -> None:
         bounds, results = evaluate_orientation_percentage_panels(self._panels, None)
         violations = [result for result in results if not result.ok]
-        if not violations:
+        ratio_warnings = {
+            result.panel_index: self._recommended_ratio_warning_message(result)
+            for result in results
+        }
+        issue_results = [
+            result
+            for result in results
+            if (not result.ok) or bool(ratio_warnings.get(result.panel_index))
+        ]
+        if not issue_results:
             self._set_indicator_status(self._orientation_indicator, "OK")
             return
 
-        message = format_orientation_percentage_message(violations[0], bounds)
-        if len(violations) > 1:
-            extra = ", ".join(
-                f"P{res.panel_index + 1}" for res in violations[1:4]
-            )
+        if violations:
+            message = self._format_orientation_bounds_message(violations[0], bounds)
+        else:
+            message = ratio_warnings[issue_results[0].panel_index] or ""
+
+        extra_panels = [f"P{res.panel_index + 1}" for res in issue_results[1:4]]
+        if extra_panels:
+            extra = ", ".join(extra_panels)
             suffix = self.tr("\nAdditional panels: {panels}").format(panels=extra)
-            if len(violations) > 4:
+            if len(issue_results) > 4:
                 suffix += ", ..."
             message += suffix
         self._set_indicator_status(self._orientation_indicator, "WARN", message)
+
+    def _format_orientation_bounds_message(self, result, bounds) -> str:
+        panel_label = self.tr("Panel {index} ({name})").format(
+            index=result.panel_index + 1,
+            name=result.panel_name,
+        )
+        if not result.defined:
+            return self.tr(
+                "{panel}: 0\u00b0 / \u00b145\u00b0 / 90\u00b0 ratio cannot be calculated because total ply count is 0."
+            ).format(panel=panel_label)
+
+        lines = [
+            self.tr(
+                "{panel}: 0\u00b0 / \u00b145\u00b0 / 90\u00b0 ratio is outside the allowed range. Total ply={total}."
+            ).format(panel=panel_label, total=result.total)
+        ]
+        min_display = bounds.min_display()
+        max_display = bounds.max_display()
+        for key in _ORIENTATION_GROUP_ORDER:
+            count = result.group_counts[key]
+            pct = result.group_pcts[key]
+            pct_display = _format_ratio_pct(pct, digits=1)
+            status = result.group_status.get(key, "OK")
+            if status == "LOW":
+                status_text = self.tr("below minimum {value}%").format(value=min_display)
+            elif status == "HIGH":
+                status_text = self.tr("above maximum {value}%").format(value=max_display)
+            else:
+                status_text = self.tr("OK")
+            lines.append(
+                self.tr("{group}: {count} ply ({pct}%) -> {status}").format(
+                    group=_orientation_group_label(key),
+                    count=count,
+                    pct=pct_display,
+                    status=status_text,
+                )
+            )
+        if min_display is not None and max_display is not None:
+            lines.append(
+                self.tr("Allowed range per group: {min}% to {max}%.").format(
+                    min=min_display,
+                    max=max_display,
+                )
+            )
+        return "\n".join(lines)
+
+    def _recommended_ratio_warning_message(self, result) -> Optional[str]:
+        if not result.defined:
+            return None
+        low_groups: List[str] = []
+        for key in _ORIENTATION_GROUP_ORDER:
+            pct = result.group_pcts.get(key)
+            if pct is None or pct >= _RECOMMENDED_MIN_RATIO_PCT:
+                continue
+            low_groups.append(
+                self.tr("{group}={pct}%").format(
+                    group=_orientation_group_label(key),
+                    pct=_format_ratio_pct(pct, digits=1),
+                )
+            )
+        if not low_groups:
+            return None
+        return self.tr(
+            "Panel {index} ({name}): groups below the recommended {threshold}% minimum for the 0\u00b0 / \u00b145\u00b0 / 90\u00b0 ratio: {details}."
+        ).format(
+            index=result.panel_index + 1,
+            name=result.panel_name,
+            threshold=int(_RECOMMENDED_MIN_RATIO_PCT * 100),
+            details=", ".join(low_groups),
+        )
+
+    def _update_material_validation(self) -> None:
+        panel_names = [str(panel.get("name") or "") for panel in self._panels]
+        panel_ply_counts = {
+            str(panel.get("name") or ""): self._panel_thickness(panel)
+            for panel in self._panels
+            if isinstance(panel, dict)
+        }
+        validation = validate_materials_config(
+            self._materials,
+            panel_names=panel_names,
+            panel_ply_counts=panel_ply_counts,
+        )
+        self._material_validation_errors = list(validation.errors)
+        self._material_validation_warnings = list(validation.warnings)
+        if validation.errors:
+            self._set_indicator_status(
+                self._materials_indicator,
+                "ERROR",
+                validation.errors[0],
+            )
+            return
+        if validation.warnings:
+            self._set_indicator_status(
+                self._materials_indicator,
+                "WARN",
+                validation.warnings[0],
+            )
+            return
+        self._set_indicator_status(self._materials_indicator, "OK")
 
     def get_panels(self) -> List[Dict[str, Any]]:
         """Get the panel configurations."""
@@ -911,6 +1550,29 @@ class BasicModePanel(QGroupBox):
         """Update rules configuration for validation display."""
         self._rules_config = list(rules or [])
         self._update_validation()
+
+    def get_materials(self) -> Dict[str, Any]:
+        return clone_materials_config(self._materials)
+
+    def set_materials(
+        self,
+        materials: Optional[Dict[str, Any]],
+        *,
+        emit_changed: bool = True,
+    ) -> bool:
+        self._materials = clone_materials_config(materials)
+        self._update_summary()
+        self._update_validation()
+        if emit_changed:
+            self.panels_changed.emit()
+        return True
+
+    def material_validation(self) -> Dict[str, List[str]]:
+        self._update_material_validation()
+        return {
+            "errors": list(self._material_validation_errors),
+            "warnings": list(self._material_validation_warnings),
+        }
 
     def get_explicit_paint_cells(self) -> List[Dict[str, Any]]:
         return [dict(entry) for entry in self._paint_explicit_cells]
@@ -1014,6 +1676,7 @@ class BasicModePanel(QGroupBox):
         self._count_label.setText(self.tr("Number of Panels:"))
         self._configure_button.setText(self.tr("Configure Panels..."))
         self._paint_button.setText(self.tr("Configure Paint Grid..."))
+        self._material_button.setText(self.tr("Material Setup..."))
         self._validation_frame.setTitle(self.tr("Validation"))
 
         order_label = self._validation_layout.labelForField(self._order_indicator)
@@ -1030,11 +1693,15 @@ class BasicModePanel(QGroupBox):
 
         orientation_label = self._validation_layout.labelForField(self._orientation_indicator)
         if isinstance(orientation_label, QLabel):
-            orientation_label.setText(self.tr("Orientation %:"))
+            orientation_label.setText(self.tr("0\u00b0 / \u00b145\u00b0 / 90\u00b0 Ratio:"))
 
         paint_label = self._validation_layout.labelForField(self._paint_indicator)
         if isinstance(paint_label, QLabel):
             paint_label.setText(self.tr("Paint Locks:"))
+
+        materials_label = self._validation_layout.labelForField(self._materials_indicator)
+        if isinstance(materials_label, QLabel):
+            materials_label.setText(self.tr("Materials:"))
 
         self._update_summary()
         self._update_validation()

@@ -16,6 +16,7 @@ payload = response.to_dict()
 Top-level fields:
 
 - `panels` (required, list): ordered thickest -> thinnest.
+- `materials` (optional, object): lamina cards + override assignments for post-process ABD calculation.
 - `locks` (optional, list): pre-solve hard cell locks (row/panel/value).
 - `rules` (optional, list): rule configs.
 - `drop_off` (optional, object): drop-off strategy profile (soft-only).
@@ -43,6 +44,42 @@ Semantics:
 - Thickness is derived: `T[p] = count0 + count90 + count45 + countm45`.
 - Panels must be listed in non-increasing thickness order (no silent reordering).
 - `DROP` is not an input value in Basic Mode; ply drops arise only from panel thickness differences.
+
+### Materials
+
+Optional material configuration for ABD post-processing:
+
+```json
+{
+  "materials": {
+    "units": { "modulus": "GPa", "length": "mm" },
+    "cards": [
+      {
+        "id": "DEFAULT",
+        "name": "Default UD",
+        "E1": 135.0,
+        "E2": 10.0,
+        "G12": 5.0,
+        "nu12": 0.3,
+        "ply_thickness": 0.125
+      }
+    ],
+    "global_card_id": "DEFAULT",
+    "panel_overrides": [{ "panel_name": "P2", "card_id": "MAT_B" }],
+    "ply_overrides": [{ "panel_name": "P3", "ply_number": 2, "card_id": "MAT_C" }]
+  }
+}
+```
+
+Notes:
+
+- `materials` is ignored by the solver objective/constraints; it is carried through for ABD post-processing.
+- Override precedence is `ply > panel > global`.
+- `ply_number` is 1-based and refers to the active plies in top-to-bottom order for the resolved panel stack.
+- Supported units:
+  - `modulus`: `Pa`, `MPa`, `GPa`
+  - `length`: `m`, `mm`
+- Validation errors in `materials` do not make solve infeasible, but they disable the UI-side `Calculate ABD` action until corrected.
 
 ### Locks
 
@@ -131,21 +168,31 @@ Strategy options:
 
 - `FAST`: anti-packaging + surface guard (lightweight).
 - `SAWTOOTH`: anti-packaging + surface guard + valley sawtooth objective (encourages a zig-zag drop-front with more local minima across boundaries).
+- `SAWTOOTH_ANGLE`: `SAWTOOTH` + per-angle valley shaping.
+- `PLY_DROP_ALTERNATION`: prioritizes alternating same-angle drops across consecutive boundaries, then anti-packaging, then surface guard.
+- `SAME_ANGLE_ORDER_BREAK`: prioritizes breaking monotonic row ordering within the same angle over a configurable row window, then same-angle alternation, anti-packaging, and surface guard.
 
 Strategy id normalization is case-insensitive; spaces and hyphens are normalized to underscores.
-Allowed ids are `FAST` and `SAWTOOTH`.
+Allowed ids are `FAST`, `SAWTOOTH`, `SAWTOOTH_ANGLE`, `PLY_DROP_ALTERNATION`, and `SAME_ANGLE_ORDER_BREAK`.
 Legacy ids (`BALANCED`, `BEST`, `MULTI_PANEL`, `SURFACE_GUARD`, `DROP_AREA_BALANCE`, `SYMMETRIC_UNIFORM`, and known aliases)
 are mapped to `SAWTOOTH` with a note.
+Legacy `SAWTOOTH_CROSS` inputs are accepted as a deprecated alias for `PLY_DROP_ALTERNATION`.
 
 Parameter bounds (clamped if out of range):
 
 - `surface_guard_rows`: 0..R/4 (R = max thickness)
 - `valley_count_weight`: 0..1_000_000 (SAWTOOTH only; multiplied by `drop_off.weight`)
 - `valley_depth_weight`: 0..1_000_000 (SAWTOOTH only; multiplied by `drop_off.weight`)
+- `angle_valley_count_weight`: 0..1_000_000 (SAWTOOTH_ANGLE only)
+- `angle_valley_depth_weight`: 0..1_000_000 (SAWTOOTH_ANGLE only)
+- `cross_boundary_weight`: 0..1_000_000 (`PLY_DROP_ALTERNATION` and `SAME_ANGLE_ORDER_BREAK`)
+- `same_angle_order_window`: 3..1_000_000 (`SAME_ANGLE_ORDER_BREAK` only; default `3`)
 - `strict_strategy_id`: bool (API-only; when true, unknown strategy ids return INVALID_INPUT)
 
 Drop quality metrics are reported under `metrics.drop_quality` and include adjacent pairs, surface drops,
-and sawtooth signals (`valley_count`, `valley_depth_total`) for quick comparisons.
+and sawtooth signals (`valley_count`, `valley_depth_total`). Alternation-oriented results also expose
+`alternation_conflicts` while preserving the legacy raw metric `cross_boundary_same_angle`.
+Order-break-oriented results also expose `same_angle_order_conflicts`.
 Notes and warnings can be emitted for unknown strategy ids, deprecated id mapping, and coefficient scaling/caps.
 The `solver.drop_off` payload includes `notes` and `warnings` (drop-off scoped), and each solution includes
 `notes` with per-rule messages (including DropOffStrategy).
@@ -210,6 +257,14 @@ When `render` is enabled, SST images are generated using the existing visualizat
       "status": "OPTIMAL",
       "objective_value": 120,
       "grid": [["0", "+45"], ["90", "DROP"]],
+      "panel_names": ["P1", "P2"],
+      "materials": {
+        "units": {"modulus": "GPa", "length": "mm"},
+        "cards": [{"id": "DEFAULT", "name": "Default UD", "E1": 135.0, "E2": 10.0, "G12": 5.0, "nu12": 0.3, "ply_thickness": 0.125}],
+        "global_card_id": "DEFAULT",
+        "panel_overrides": [],
+        "ply_overrides": []
+      },
       "rule_report": {"Balance": {"penalty": 0, "count": 0}},
       "notes": {},
       "stats": {},
@@ -249,6 +304,13 @@ When `render` is enabled, SST images are generated using the existing visualizat
     "deterministic": true,
     "num_search_workers": 1,
     "random_seed": 1,
+    "materials": {
+      "units": {"modulus": "GPa", "length": "mm"},
+      "cards": [{"id": "DEFAULT", "name": "Default UD", "E1": 135.0, "E2": 10.0, "G12": 5.0, "nu12": 0.3, "ply_thickness": 0.125}],
+      "global_card_id": "DEFAULT",
+      "panel_overrides": [],
+      "ply_overrides": []
+    },
     "drop_off": {
       "enabled": true,
       "strategy_id": "FAST",

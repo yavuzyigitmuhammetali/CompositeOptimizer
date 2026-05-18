@@ -41,6 +41,8 @@ class RunController:
     Thread-safe core logic; UI should deliver worker messages on a single thread.
     """
 
+    _LIVE_SMART_PERFECT_ZERO_DELAY_MS = 1000
+
     def __init__(
         self,
         *,
@@ -437,6 +439,13 @@ class RunController:
 
             if self._mode == RunMode.LIVE_SMART:
                 now = self._now_ms()
+                if self._best_penalty_so_far == 0:
+                    if self._last_best_update_time_ms is None:
+                        return
+                    elapsed_since_zero_ms = now - self._last_best_update_time_ms
+                    if elapsed_since_zero_ms >= self._LIVE_SMART_PERFECT_ZERO_DELAY_MS:
+                        self._trigger_next_locked(LiveNextReason.PERFECT_ZERO)
+                    return
                 if self._auto_next_time_max_sec > 0:
                     elapsed_since_first_ms = now - self._first_solution_time_ms
                     if elapsed_since_first_ms >= int(self._auto_next_time_max_sec * 1000):
@@ -529,6 +538,11 @@ class RunController:
                 return
 
             now = self._now_ms()
+            if self._best_penalty_so_far == 0:
+                elapsed_since_zero_ms = now - self._last_best_update_time_ms
+                if elapsed_since_zero_ms >= self._LIVE_SMART_PERFECT_ZERO_DELAY_MS:
+                    self._trigger_next_locked(LiveNextReason.PERFECT_ZERO)
+                return
             if self._auto_next_time_max_sec > 0:
                 elapsed_since_first_ms = now - self._first_solution_time_ms
                 if elapsed_since_first_ms >= int(self._auto_next_time_max_sec * 1000):
@@ -769,11 +783,14 @@ class RunController:
 
         self._last_solution_time_ms = timestamp_ms
 
+        base = self._base_request or {}
         payload_for_ui = dict(payload)
         if "panel_names" not in payload_for_ui:
             payload_for_ui["panel_names"] = self._panel_names_from_request_locked()
         if "symmetry_line" not in payload_for_ui:
             payload_for_ui["symmetry_line"] = self._symmetry_line_from_request_locked()
+        if "materials" not in payload_for_ui and isinstance(base, dict):
+            payload_for_ui["materials"] = dict(base.get("materials") or {})
         payload_for_ui.setdefault("run_id", self._run_id)
         payload_for_ui.setdefault("seed", self._seed)
         payload_for_ui.setdefault("mode", self._mode.value if self._mode else None)
@@ -791,7 +808,6 @@ class RunController:
         if found_elapsed_ms is not None:
             payload_for_ui.setdefault("found_elapsed_ms", int(found_elapsed_ms))
 
-        base = self._base_request or {}
         artifacts = base.get("artifacts") if isinstance(base, dict) else None
         if isinstance(artifacts, dict):
             out_dir = artifacts.get("output_dir")

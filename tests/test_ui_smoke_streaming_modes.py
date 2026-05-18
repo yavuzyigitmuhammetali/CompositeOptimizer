@@ -149,7 +149,8 @@ def test_ui_smoke_live_mode_next_increments_seed(qapp, monkeypatch):
         }
     )
     QTest.qWait(10)
-    assert "IMPROVING_CURRENT" in window._phase_label.text()
+    assert window._phase_value_raw == "IMPROVING_CURRENT"
+    assert window._phase_card._value_label.text()
 
     # Next increments seed and starts a new run after DONE.
     window._solve_mode_panel._seed_spin.setValue(10)
@@ -208,9 +209,8 @@ def test_ui_header_best_score_shows_current_and_all_runs(qapp, monkeypatch):
     )
     QTest.qWait(10)
 
-    first_label = window._best_score_label.text()
-    assert "Best Score: 1200" in first_label
-    assert "All Runs: 1200 (run 1)" in first_label
+    assert window._best_score_card._value_label.text() == "1200"
+    assert window._all_runs_card._value_label.text() == "Run 1: 1200"
 
     window._run_controller.next()
     QTest.qWait(10)
@@ -235,9 +235,8 @@ def test_ui_header_best_score_shows_current_and_all_runs(qapp, monkeypatch):
     )
     QTest.qWait(10)
 
-    second_label = window._best_score_label.text()
-    assert "Best Score: 1300" in second_label
-    assert "All Runs: 1200 (run 1)" in second_label
+    assert window._best_score_card._value_label.text() == "1300"
+    assert window._all_runs_card._value_label.text() == "Run 1: 1200"
 
     window._run_controller.on_worker_message(
         {
@@ -251,9 +250,8 @@ def test_ui_header_best_score_shows_current_and_all_runs(qapp, monkeypatch):
     )
     QTest.qWait(10)
 
-    third_label = window._best_score_label.text()
-    assert "Best Score: 1100" in third_label
-    assert "All Runs: 1100 (run 2)" in third_label
+    assert window._best_score_card._value_label.text() == "1100"
+    assert window._all_runs_card._value_label.text() == "Run 2: 1100"
     window.close()
 
 

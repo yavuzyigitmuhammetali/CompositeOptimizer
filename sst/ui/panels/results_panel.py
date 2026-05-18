@@ -7,13 +7,14 @@ import json
 import os
 import tempfile
 import time
+from copy import deepcopy
 from datetime import datetime
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import QObject, QLocale, QSettings, QThread, Signal, Slot, Qt
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QColor, QFont, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -39,8 +40,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sst.leaderboard import signature_from_grid
 from sst.ui.adaptive import ViewportClass
+from sst.ui.dialogs.abd_report_dialog import AbdReportDialog
+from sst.ui.dialogs.solution_edit_dialog import SolutionEditDialog
+from sst.ui.leaderboard_state import leaderboard_entry_fingerprint, leaderboard_fingerprint
 from sst.ui.platform import open_path_in_file_manager
+from sst.ui.theme import polish_window_surface
+from sst.ui.xlsx_export import WorkbookCell, WorksheetSpec, write_workbook
+from sst.locale_utils import build_locale_resolution
 
 
 @dataclass
@@ -57,6 +65,22 @@ class RunSnapshot:
     bans_applied: Optional[int] = None
 
 
+_ALL_RUNS_SELECTOR_DATA = 0
+_VARIANTS_SELECTOR_DATA = "__variants__"
+
+
+class _RunSelectorCombo(QComboBox):
+    def count(self) -> int:  # type: ignore[override]
+        total = int(super().count())
+        has_live_selector = any(self.itemData(idx) is None for idx in range(total))
+        if total > 0 and has_live_selector and self.itemData(0) == _ALL_RUNS_SELECTOR_DATA:
+            return total - 1
+        return total
+
+    def actual_count(self) -> int:
+        return int(super().count())
+
+
 class _DetailedPdfExportWorker(QObject):
     completed = Signal(str)
     failed = Signal(str)
@@ -68,6 +92,7 @@ class _DetailedPdfExportWorker(QObject):
         grid: List[List[str]],
         panel_names: List[str],
         solver_rule_report: Dict[str, Any],
+        materials: Dict[str, Any],
         output_pdf_path: str,
         artifacts_dir: str,
         symmetry_line: bool,
@@ -77,6 +102,7 @@ class _DetailedPdfExportWorker(QObject):
         self.grid = grid
         self.panel_names = panel_names
         self.solver_rule_report = solver_rule_report
+        self.materials = dict(materials)
         self.output_pdf_path = output_pdf_path
         self.artifacts_dir = artifacts_dir
         self.symmetry_line = symmetry_line
@@ -91,6 +117,7 @@ class _DetailedPdfExportWorker(QObject):
                 grid=self.grid,
                 panel_names=self.panel_names,
                 solver_rule_report=self.solver_rule_report,
+                materials=self.materials,
                 output_dir=self.artifacts_dir,
                 symmetry_line=self.symmetry_line,
                 language=self.report_language,
@@ -101,6 +128,40 @@ class _DetailedPdfExportWorker(QObject):
                 language=self.report_language,
             )
             self.completed.emit(self.output_pdf_path)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+        finally:
+            self.finished.emit()
+
+
+class _AbdReportWorker(QObject):
+    completed = Signal(dict)
+    failed = Signal(str)
+    finished = Signal()
+
+    def __init__(
+        self,
+        *,
+        grid: List[List[str]],
+        panel_names: List[str],
+        materials: Dict[str, Any],
+    ) -> None:
+        super().__init__()
+        self.grid = [[str(cell) for cell in row] for row in grid]
+        self.panel_names = [str(name) for name in panel_names]
+        self.materials = dict(materials)
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            from sst.abd import compute_abd_report
+
+            report = compute_abd_report(
+                grid=self.grid,
+                panel_names=self.panel_names,
+                materials=self.materials,
+            )
+            self.completed.emit(report.to_dict())
         except Exception as exc:
             self.failed.emit(str(exc))
         finally:
@@ -128,7 +189,9 @@ class ResultsPanel(QWidget):
         self._runs: Dict[int, RunSnapshot] = {}
         self._selected_run_id: Optional[int] = None
         self._live_session_active: bool = False
-        self._selected_signature_by_run: Dict[Optional[int], Optional[str]] = {}
+        self._selected_signature_by_run: Dict[Any, Optional[str]] = {}
+        self._manual_variants: List[Dict[str, Any]] = []
+        self._manual_variant_counter: int = 0
         self._topn_available: bool = False
         self._topn_expanded: bool = True
         self._compact_mode = False
@@ -136,6 +199,11 @@ class ResultsPanel(QWidget):
         self._detailed_pdf_thread: Optional[QThread] = None
         self._detailed_pdf_worker: Optional[_DetailedPdfExportWorker] = None
         self._detailed_export_available: bool = False
+        self._abd_thread: Optional[QThread] = None
+        self._abd_worker: Optional[_AbdReportWorker] = None
+        self._abd_available: bool = False
+        self._abd_unavailable_reason: str = ""
+        self._abd_report_dialog: Optional[AbdReportDialog] = None
         self._workspace_splitter: Optional[QSplitter] = None
         self._topn_sidebar_width_px: Optional[int] = None
         self._setup_ui()
@@ -157,7 +225,7 @@ class ResultsPanel(QWidget):
 
         run_row = QHBoxLayout()
         self._run_selector_label = QLabel(self.tr("Run:"))
-        self._run_selector_combo = QComboBox()
+        self._run_selector_combo = _RunSelectorCombo()
         self._go_live_button = QPushButton(self.tr("Go to Live"))
         self._go_live_button.clicked.connect(self._go_to_live_run)
         run_row.addWidget(self._run_selector_label)
@@ -184,16 +252,18 @@ class ResultsPanel(QWidget):
 
         # Avoid QComboBox emitting currentIndexChanged during widget construction on some platforms.
         self._run_selector_combo.blockSignals(True)
+        self._run_selector_combo.addItem(self.tr("All (session)"), _ALL_RUNS_SELECTOR_DATA)
         self._run_selector_combo.addItem(self.tr("Live (current run)"), None)
         self._run_selector_combo.setCurrentIndex(0)
         self._run_selector_combo.blockSignals(False)
 
-        self._leaderboard_table = QTableWidget(0, 5)
+        self._leaderboard_table = QTableWidget(0, 6)
         self._leaderboard_table.setHorizontalHeaderLabels(
             [
                 self.tr("Rank"),
-                self.tr("Penalty"),
+                self.tr("Run"),
                 self.tr("Found (s)"),
+                self.tr("Penalty"),
                 self.tr("Solution ID"),
                 self.tr("Signature"),
             ]
@@ -270,6 +340,16 @@ class ResultsPanel(QWidget):
         actions_row = QHBoxLayout()
         actions_row.addStretch()
 
+        self._calculate_abd_button = QPushButton(self.tr("Calculate ABD"))
+        self._calculate_abd_button.clicked.connect(self._on_calculate_abd)
+        self._calculate_abd_button.setEnabled(False)
+        actions_row.addWidget(self._calculate_abd_button)
+
+        self._edit_solution_button = QPushButton(self.tr("Edit Solution…"))
+        self._edit_solution_button.clicked.connect(self._on_edit_solution)
+        self._edit_solution_button.setEnabled(False)
+        actions_row.addWidget(self._edit_solution_button)
+
         self._export_json_button = QPushButton(self.tr("Export JSON"))
         self._export_json_button.clicked.connect(self._on_export_json)
         self._export_json_button.setEnabled(False)
@@ -279,6 +359,11 @@ class ResultsPanel(QWidget):
         self._export_png_button.clicked.connect(self._on_export_png)
         self._export_png_button.setEnabled(False)
         actions_row.addWidget(self._export_png_button)
+
+        self._export_excel_button = QPushButton(self.tr("Export Excel"))
+        self._export_excel_button.clicked.connect(self._on_export_excel)
+        self._export_excel_button.setEnabled(False)
+        actions_row.addWidget(self._export_excel_button)
 
         self._export_detailed_pdf_button = QPushButton(self.tr("Export Detailed PDF"))
         self._export_detailed_pdf_button.clicked.connect(self._on_export_detailed_pdf)
@@ -354,12 +439,15 @@ class ResultsPanel(QWidget):
         """Reset LIVE session history (called on Stop → Start)."""
         self._runs = {}
         self._live_run_id = None
-        self._selected_run_id = None
+        self._selected_run_id = _ALL_RUNS_SELECTOR_DATA
         self._selected_signature_by_run = {}
         self._live_session_active = False
+        self._manual_variants = []
+        self._manual_variant_counter = 0
 
         self._run_selector_combo.blockSignals(True)
         self._run_selector_combo.clear()
+        self._run_selector_combo.addItem(self.tr("All (session)"), _ALL_RUNS_SELECTOR_DATA)
         self._run_selector_combo.addItem(self.tr("Live (current run)"), None)
         self._run_selector_combo.setCurrentIndex(0)
         self._run_selector_combo.blockSignals(False)
@@ -374,6 +462,7 @@ class ResultsPanel(QWidget):
 
         self._save_run_button.setEnabled(False)
         self._save_session_button.setEnabled(False)
+        self._set_abd_available(False, self.tr("Select a solution first."))
 
         self.clear_leaderboard(hide_group=True)
 
@@ -392,6 +481,7 @@ class ResultsPanel(QWidget):
         """Start a new LIVE run (new seed/run_id) inside the current session."""
         run_id_i = int(run_id)
         seed_i = int(seed)
+        was_session_active = bool(self._live_session_active)
 
         self._live_session_active = True
         self._topn_available = True
@@ -399,9 +489,14 @@ class ResultsPanel(QWidget):
         self._run_selector_label.setVisible(True)
         self._run_selector_combo.setVisible(True)
         self._go_live_button.setVisible(True)
+        live_selector_index = self._live_selector_index()
+        had_live_selector = live_selector_index >= 0
+        if live_selector_index < 0:
+            self._run_selector_combo.insertItem(1, self.tr("Live (current run)"), None)
+        else:
+            self._run_selector_combo.setItemText(live_selector_index, self.tr("Live (current run)"))
 
         self._live_run_id = run_id_i
-        self._selected_run_id = None
 
         snapshot = self._runs.get(run_id_i)
         if snapshot is None:
@@ -429,27 +524,28 @@ class ResultsPanel(QWidget):
 
         # Clear only the live view for the new run.
         snapshot.topn_entries = []
-        self._selected_leaderboard_entry = None
-        self._leaderboard_selected_signature = None
         self._selected_signature_by_run[None] = None
 
-        self._run_selector_combo.blockSignals(True)
-        self._run_selector_combo.setCurrentIndex(0)
-        self._run_selector_combo.blockSignals(False)
-        self._update_history_indicator()
-        self._update_session_stats()
+        if not was_session_active:
+            self._selected_run_id = _ALL_RUNS_SELECTOR_DATA
+            self._selected_leaderboard_entry = None
+            self._leaderboard_selected_signature = None
+            self._selected_signature_by_run[_ALL_RUNS_SELECTOR_DATA] = None
+            self._run_selector_combo.blockSignals(True)
+            self._run_selector_combo.setCurrentIndex(0)
+            self._run_selector_combo.blockSignals(False)
+        elif not had_live_selector:
+            self._selected_run_id = None
+            self._selected_leaderboard_entry = None
+            self._leaderboard_selected_signature = self._selected_signature_by_run.get(None)
+            self._run_selector_combo.blockSignals(True)
+            self._run_selector_combo.setCurrentIndex(self._live_selector_index())
+            self._run_selector_combo.blockSignals(False)
+        elif self._selected_run_id is None:
+            self._selected_leaderboard_entry = None
+            self._leaderboard_selected_signature = None
 
-        self.update_leaderboard([])
-        self._preview_label.setText(self.tr("No solution to display"))
-        self._preview_label.setPixmap(QPixmap())
-        self._preview_stack.setCurrentWidget(self._preview_label)
-        self._details_text.setText("")
-        self._export_json_button.setEnabled(False)
-        self._export_png_button.setEnabled(False)
-        self._open_folder_button.setEnabled(False)
-        self._set_detailed_export_available(False)
-
-        self._save_run_button.setEnabled(True)
+        self._refresh_current_view()
         self._save_session_button.setEnabled(True)
 
     def archive_run(self, *, run_id: int, seed: int) -> None:
@@ -461,6 +557,11 @@ class ResultsPanel(QWidget):
             snapshot = RunSnapshot(run_id=run_id_i, seed=seed_i, mode="LIVE")
             self._runs[run_id_i] = snapshot
         snapshot.seed = seed_i
+
+        if self._live_run_id == run_id_i:
+            live_selector_index = self._live_selector_index()
+            if live_selector_index >= 0:
+                self._run_selector_combo.removeItem(live_selector_index)
 
         if self._index_for_run_id(run_id_i) < 0:
             self._run_selector_combo.addItem(
@@ -483,18 +584,27 @@ class ResultsPanel(QWidget):
         snapshot.topn_entries = list(entries)
 
         should_render = False
-        if self._selected_run_id is None and self._live_run_id == run_id_i:
+        if self._selected_run_id == _ALL_RUNS_SELECTOR_DATA:
+            should_render = True
+        elif self._selected_run_id is None and self._live_run_id == run_id_i:
             should_render = True
         if self._selected_run_id is not None and self._selected_run_id == run_id_i:
             should_render = True
         if should_render:
-            self.update_leaderboard(entries)
+            self._refresh_current_view()
         else:
             self._update_history_indicator()
+            self._update_session_stats()
 
     def _index_for_run_id(self, run_id: int) -> int:
-        for idx in range(self._run_selector_combo.count()):
+        for idx in range(self._run_selector_combo.actual_count()):
             if self._run_selector_combo.itemData(idx) == run_id:
+                return idx
+        return -1
+
+    def _live_selector_index(self) -> int:
+        for idx in range(self._run_selector_combo.actual_count()):
+            if self._run_selector_combo.itemData(idx) is None:
                 return idx
         return -1
 
@@ -503,22 +613,46 @@ class ResultsPanel(QWidget):
         if not hasattr(self, "_export_json_button"):
             return
         data = self._run_selector_combo.currentData()
+        if data == _ALL_RUNS_SELECTOR_DATA:
+            self._selected_run_id = _ALL_RUNS_SELECTOR_DATA
+            self._leaderboard_selected_signature = self._selected_signature_by_run.get(
+                _ALL_RUNS_SELECTOR_DATA
+            )
+            self._selected_leaderboard_entry = None
+            self._export_json_button.setEnabled(False)
+            self._export_png_button.setEnabled(False)
+            self._export_excel_button.setEnabled(False)
+            self._edit_solution_button.setEnabled(False)
+            self._open_folder_button.setEnabled(False)
+            self._set_detailed_export_available(False)
+            self._update_abd_button_state()
+            self._refresh_current_view()
+            return
         if data is None:
             self._selected_run_id = None
-            entries: List[Dict[str, Any]] = []
-            if self._live_run_id is not None:
-                snap = self._runs.get(self._live_run_id)
-                if snap is not None:
-                    entries = list(snap.topn_entries)
             self._leaderboard_selected_signature = self._selected_signature_by_run.get(None)
             self._selected_leaderboard_entry = None
             self._export_json_button.setEnabled(False)
             self._export_png_button.setEnabled(False)
+            self._export_excel_button.setEnabled(False)
+            self._edit_solution_button.setEnabled(False)
             self._open_folder_button.setEnabled(False)
             self._set_detailed_export_available(False)
-            self.update_leaderboard(entries)
-            self._update_history_indicator()
-            self._update_session_stats()
+            self._update_abd_button_state()
+            self._refresh_current_view()
+            return
+        if data == _VARIANTS_SELECTOR_DATA:
+            self._selected_run_id = _VARIANTS_SELECTOR_DATA
+            self._leaderboard_selected_signature = self._selected_signature_by_run.get(_VARIANTS_SELECTOR_DATA)
+            self._selected_leaderboard_entry = None
+            self._export_json_button.setEnabled(False)
+            self._export_png_button.setEnabled(False)
+            self._export_excel_button.setEnabled(False)
+            self._edit_solution_button.setEnabled(False)
+            self._open_folder_button.setEnabled(False)
+            self._set_detailed_export_available(False)
+            self._update_abd_button_state()
+            self._refresh_current_view()
             return
 
         try:
@@ -532,14 +666,17 @@ class ResultsPanel(QWidget):
         self._selected_leaderboard_entry = None
         self._export_json_button.setEnabled(False)
         self._export_png_button.setEnabled(False)
+        self._export_excel_button.setEnabled(False)
+        self._edit_solution_button.setEnabled(False)
         self._open_folder_button.setEnabled(False)
         self._set_detailed_export_available(False)
-        self.update_leaderboard(entries)
-        self._update_history_indicator()
-        self._update_session_stats()
+        self._update_abd_button_state()
+        self._refresh_current_view()
 
     def _go_to_live_run(self) -> None:
-        self._run_selector_combo.setCurrentIndex(0)
+        index = self._live_selector_index()
+        if index >= 0:
+            self._run_selector_combo.setCurrentIndex(index)
 
     def _on_topn_toggle_changed(self, expanded: bool) -> None:
         self._topn_expanded = bool(expanded)
@@ -623,36 +760,241 @@ class ResultsPanel(QWidget):
         return 48
 
     def _update_history_indicator(self) -> None:
-        viewing_history = self._selected_run_id is not None
-        self._history_indicator_label.setVisible(bool(viewing_history))
-        self._go_live_button.setEnabled(bool(viewing_history))
+        if not self._live_session_active:
+            self._history_indicator_label.setVisible(False)
+            self._go_live_button.setEnabled(False)
+            return
+        if self._selected_run_id == _ALL_RUNS_SELECTOR_DATA:
+            self._history_indicator_label.setText(
+                self.tr("Showing all unique session results and manual variants — live updates are included automatically")
+            )
+            self._history_indicator_label.setVisible(True)
+            self._go_live_button.setEnabled(True)
+            return
+        if self._variants_view_selected(self._selected_run_id):
+            self._history_indicator_label.setText(
+                self.tr("Viewing manual variants — solver runs continue in background")
+            )
+            self._history_indicator_label.setVisible(True)
+            self._go_live_button.setEnabled(True)
+            return
+        if self._selected_run_id is not None:
+            self._history_indicator_label.setText(
+                self.tr("Viewing Run {run_id} history — live updates continue in background").format(
+                    run_id=int(self._selected_run_id)
+                )
+            )
+            self._history_indicator_label.setVisible(True)
+            self._go_live_button.setEnabled(True)
+            return
+        self._history_indicator_label.setVisible(False)
+        self._go_live_button.setEnabled(False)
 
     def _update_session_stats(self) -> None:
-        snap = self._selected_run_snapshot()
-        if snap is None:
-            self._session_stats_label.setVisible(False)
-            self._session_stats_label.setText("")
-            return
-        if str(snap.mode).upper() != "LIVE_DIVERSIFIED":
+        if not self._live_session_active or not self._runs:
             self._session_stats_label.setVisible(False)
             self._session_stats_label.setText("")
             return
 
         parts: List[str] = []
-        if snap.next_count is not None:
-            parts.append(f"next_count={int(snap.next_count)}")
-        if snap.ban_count is not None:
-            parts.append(f"ban_count={int(snap.ban_count)}")
-        if snap.bans_applied is not None:
-            parts.append(f"bans_applied={int(snap.bans_applied)}")
-        if snap.effective_auto_next_time_sec is not None:
-            parts.append(f"auto_next_time={int(snap.effective_auto_next_time_sec)}s")
-        if snap.effective_auto_next_penalty is not None:
-            parts.append(f"auto_next_penalty≤{int(snap.effective_auto_next_penalty)}")
-        self._session_stats_label.setText(
-            self.tr("Diversified: {stats}").format(stats=", ".join(parts))
-        )
+        if self._selected_run_id == _ALL_RUNS_SELECTOR_DATA:
+            parts.append(
+                self.tr("Session: {solutions} unique solver solutions, {variants} manual variants across {runs} runs.").format(
+                    solutions=len(self._session_unique_entries()),
+                    variants=len(self._manual_variants),
+                    runs=len(self._runs),
+                )
+            )
+            parts.append(self.tr("Lower penalty is better."))
+        elif self._variants_view_selected(self._selected_run_id):
+            parts.append(
+                self.tr("Variants: {count} manual variants in this session.").format(
+                    count=len(self._manual_variants)
+                )
+            )
+            parts.append(self.tr("Manual variants are audit-driven and do not have a solver penalty."))
+        else:
+            snap = self._selected_run_snapshot()
+            if snap is None:
+                self._session_stats_label.setVisible(False)
+                self._session_stats_label.setText("")
+                return
+            label = (
+                self.tr("Current run")
+                if self._selected_run_id is None
+                else self.tr("Run {run_id}").format(run_id=int(snap.run_id))
+            )
+            parts.append(
+                self.tr("{label}: {solutions} unique solutions.").format(
+                    label=label,
+                    solutions=len(snap.topn_entries),
+                )
+            )
+            parts.append(self.tr("Lower penalty is better."))
+            if str(snap.mode).upper() == "LIVE_DIVERSIFIED":
+                diversified_parts: List[str] = []
+                if snap.next_count is not None:
+                    diversified_parts.append(f"next_count={int(snap.next_count)}")
+                if snap.ban_count is not None:
+                    diversified_parts.append(f"ban_count={int(snap.ban_count)}")
+                if snap.bans_applied is not None:
+                    diversified_parts.append(f"bans_applied={int(snap.bans_applied)}")
+                if snap.effective_auto_next_time_sec is not None:
+                    diversified_parts.append(f"auto_next_time={int(snap.effective_auto_next_time_sec)}s")
+                if snap.effective_auto_next_penalty is not None:
+                    diversified_parts.append(f"auto_next_penalty≤{int(snap.effective_auto_next_penalty)}")
+                if diversified_parts:
+                    parts.append(
+                        self.tr("Diversified: {stats}").format(stats=", ".join(diversified_parts))
+                    )
+        self._session_stats_label.setText(" ".join(parts))
         self._session_stats_label.setVisible(True)
+
+    @staticmethod
+    def _normalize_positive_int(value: Any) -> Optional[int]:
+        try:
+            normalized = int(value)
+        except Exception:
+            return None
+        return normalized if normalized > 0 else None
+
+    @staticmethod
+    def _entry_kind(entry: Dict[str, Any]) -> str:
+        return str(entry.get("entry_kind") or "solver")
+
+    @classmethod
+    def _is_manual_variant_entry(cls, entry: Dict[str, Any]) -> bool:
+        return cls._entry_kind(entry) == "manual_variant"
+
+    @staticmethod
+    def _manual_edit_payload(entry: Dict[str, Any]) -> Dict[str, Any]:
+        payload = entry.get("manual_edit")
+        return dict(payload) if isinstance(payload, dict) else {}
+
+    @classmethod
+    def _is_manually_edited_entry(cls, entry: Dict[str, Any]) -> bool:
+        return bool(cls._manual_edit_payload(entry))
+
+    @staticmethod
+    def _variants_view_selected(selected_run_id: Any) -> bool:
+        return selected_run_id == _VARIANTS_SELECTOR_DATA
+
+    def _variants_selector_index(self) -> int:
+        for idx in range(self._run_selector_combo.actual_count()):
+            if self._run_selector_combo.itemData(idx) == _VARIANTS_SELECTOR_DATA:
+                return idx
+        return -1
+
+    def _ensure_variants_selector_entry(self) -> None:
+        idx = self._variants_selector_index()
+        if self._manual_variants:
+            if idx < 0:
+                self._run_selector_combo.addItem(self.tr("Variants"), _VARIANTS_SELECTOR_DATA)
+            else:
+                self._run_selector_combo.setItemText(idx, self.tr("Variants"))
+            return
+        if idx >= 0:
+            self._run_selector_combo.removeItem(idx)
+
+    def _manual_variant_entries(self) -> List[Dict[str, Any]]:
+        return list(self._manual_variants)
+
+    def _entry_run_display_text(self, entry: Dict[str, Any]) -> str:
+        if self._is_manual_variant_entry(entry):
+            return self.tr("Variant")
+        run_id = self._entry_run_id(entry)
+        return "" if run_id is None else str(int(run_id))
+
+    def _entry_penalty_display_text(self, entry: Dict[str, Any]) -> str:
+        if self._is_manual_variant_entry(entry):
+            return self.tr("N/A")
+        value = entry.get("soft_penalty_total", "")
+        return "" if value is None else str(value)
+
+    @staticmethod
+    def _entry_payload(entry: Dict[str, Any]) -> Dict[str, Any]:
+        payload = entry.get("payload")
+        return dict(payload) if isinstance(payload, dict) else {}
+
+    def _entry_run_id(self, entry: Dict[str, Any]) -> Optional[int]:
+        if self._is_manual_variant_entry(entry):
+            return None
+        payload = self._entry_payload(entry)
+        return self._normalize_positive_int(payload.get("run_id", entry.get("run_id")))
+
+    def _entry_sort_key(self, entry: Dict[str, Any]) -> Tuple[int, int, int, int]:
+        payload = self._entry_payload(entry)
+        try:
+            penalty = int(entry.get("soft_penalty_total", 10**9) or 10**9)
+        except Exception:
+            penalty = 10**9
+        try:
+            timestamp = int(
+                entry.get("timestamp_ms", payload.get("timestamp_ms", 10**15)) or 10**15
+            )
+        except Exception:
+            timestamp = 10**15
+        run_id = self._entry_run_id(entry) or 10**9
+        try:
+            solution_id = int(
+                entry.get("solution_id", payload.get("solution_id", 10**9)) or 10**9
+            )
+        except Exception:
+            solution_id = 10**9
+        return (penalty, timestamp, run_id, solution_id)
+
+    def _entry_with_run_context(self, entry: Dict[str, Any], *, fallback_run_id: int) -> Dict[str, Any]:
+        normalized = dict(entry)
+        run_id = self._entry_run_id(entry) or int(fallback_run_id)
+        normalized["run_id"] = run_id
+        payload = self._entry_payload(entry)
+        if payload:
+            payload.setdefault("run_id", run_id)
+            normalized["payload"] = payload
+        return normalized
+
+    def _session_unique_entries(self) -> List[Dict[str, Any]]:
+        unique_entries: Dict[str, Dict[str, Any]] = {}
+        for run_id in sorted(self._runs.keys()):
+            snapshot = self._runs.get(int(run_id))
+            if snapshot is None:
+                continue
+            for entry in snapshot.topn_entries:
+                if not isinstance(entry, dict):
+                    continue
+                normalized = self._entry_with_run_context(entry, fallback_run_id=int(run_id))
+                signature = str(normalized.get("signature", "") or "")
+                identity = signature or leaderboard_entry_fingerprint(normalized)
+                previous = unique_entries.get(identity)
+                if previous is None or self._entry_sort_key(normalized) < self._entry_sort_key(previous):
+                    unique_entries[identity] = normalized
+        return sorted(unique_entries.values(), key=self._entry_sort_key)
+
+    def _current_view_entries(self) -> List[Dict[str, Any]]:
+        if self._variants_view_selected(self._selected_run_id):
+            return self._manual_variant_entries()
+        if self._selected_run_id == _ALL_RUNS_SELECTOR_DATA:
+            return self._manual_variant_entries() + self._session_unique_entries()
+        if self._selected_run_id is None:
+            if self._live_run_id is None:
+                return []
+            snapshot = self._runs.get(int(self._live_run_id))
+            return list(snapshot.topn_entries) if snapshot is not None else []
+        snapshot = self._runs.get(int(self._selected_run_id))
+        return list(snapshot.topn_entries) if snapshot is not None else []
+
+    def _refresh_current_view(self) -> None:
+        self.update_leaderboard(self._current_view_entries())
+        self._update_history_indicator()
+        self._update_session_stats()
+        save_run_enabled = False
+        if self._live_session_active:
+            if self._variants_view_selected(self._selected_run_id):
+                save_run_enabled = bool(self._manual_variants)
+            elif self._selected_run_id != _ALL_RUNS_SELECTOR_DATA:
+                save_run_enabled = self._selected_run_snapshot() is not None
+        self._save_run_button.setEnabled(save_run_enabled)
+        self._save_session_button.setEnabled(bool(self._live_session_active))
 
     def update_live_diversified_effective_thresholds(
         self, *, effective_time_sec: int, effective_penalty: int
@@ -713,30 +1055,15 @@ class ResultsPanel(QWidget):
         self._details_text.setText("")
         self._export_json_button.setEnabled(False)
         self._export_png_button.setEnabled(False)
+        self._export_excel_button.setEnabled(False)
         self._open_folder_button.setEnabled(False)
         self._set_detailed_export_available(False)
+        self._set_abd_available(False, self.tr("Select a solution first."))
 
     def update_leaderboard(self, entries: List[Dict[str, Any]]) -> None:
         if not isinstance(entries, list):
             return
-        fingerprint = []
-        for e in entries:
-            if not isinstance(e, dict):
-                continue
-            payload = e.get("payload") if isinstance(e.get("payload"), dict) else {}
-            raw_found = e.get("found_elapsed_ms", payload.get("found_elapsed_ms"))
-            try:
-                found_ms = int(raw_found) if raw_found is not None else None
-            except Exception:
-                found_ms = None
-            fingerprint.append(
-                (
-                    str(e.get("signature", "")),
-                    int(e.get("soft_penalty_total", 0) or 0),
-                    int(e.get("solution_id", 0) or 0),
-                    found_ms,
-                )
-            )
+        fingerprint = leaderboard_fingerprint(entries)
         if fingerprint == self._leaderboard_fingerprint:
             return
         self._leaderboard_fingerprint = fingerprint
@@ -744,7 +1071,8 @@ class ResultsPanel(QWidget):
         self._leaderboard_table.setRowCount(len(self._leaderboard_entries))
         for row, entry in enumerate(self._leaderboard_entries):
             rank_item = QTableWidgetItem(str(row + 1))
-            penalty_item = QTableWidgetItem(str(entry.get("soft_penalty_total", "")))
+            run_item = QTableWidgetItem(self._entry_run_display_text(entry))
+            penalty_item = QTableWidgetItem(self._entry_penalty_display_text(entry))
             payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
             raw_found = entry.get("found_elapsed_ms", payload.get("found_elapsed_ms"))
             found_text = ""
@@ -757,24 +1085,50 @@ class ResultsPanel(QWidget):
             sol_id_item = QTableWidgetItem(str(entry.get("solution_id", "")))
             sig_item = QTableWidgetItem(str(entry.get("signature", ""))[:16])
             hover_summary = self._build_soft_rule_hover_summary(entry)
-            for item in (rank_item, penalty_item, found_item, sol_id_item, sig_item):
+            for item in (rank_item, run_item, found_item, penalty_item, sol_id_item, sig_item):
                 item.setToolTip(hover_summary)
+            if self._is_manual_variant_entry(entry):
+                font = QFont(rank_item.font())
+                font.setItalic(True)
+                run_item.setFont(font)
+                penalty_item.setFont(font)
+                variant_bg = QColor(self.palette().color(QPalette.ColorRole.AlternateBase))
+                variant_fg = QColor(self.palette().color(QPalette.ColorRole.Text))
+                for item in (rank_item, run_item, found_item, penalty_item, sol_id_item, sig_item):
+                    item.setBackground(variant_bg)
+                    item.setForeground(variant_fg)
             self._leaderboard_table.setItem(row, 0, rank_item)
-            self._leaderboard_table.setItem(row, 1, penalty_item)
+            self._leaderboard_table.setItem(row, 1, run_item)
             self._leaderboard_table.setItem(row, 2, found_item)
-            self._leaderboard_table.setItem(row, 3, sol_id_item)
-            self._leaderboard_table.setItem(row, 4, sig_item)
+            self._leaderboard_table.setItem(row, 3, penalty_item)
+            self._leaderboard_table.setItem(row, 4, sol_id_item)
+            self._leaderboard_table.setItem(row, 5, sig_item)
         self._topn_available = True
         self._update_sidebar_visibility()
 
         # Keep row selection stable while streaming updates arrive.
+        matched_row: Optional[int] = None
         if self._leaderboard_selected_signature:
             for row, entry in enumerate(self._leaderboard_entries):
                 if str(entry.get("signature", "")) == self._leaderboard_selected_signature:
+                    matched_row = row
                     self._leaderboard_table.blockSignals(True)
                     self._leaderboard_table.setCurrentCell(row, 0)
+                    self._leaderboard_table.selectRow(row)
                     self._leaderboard_table.blockSignals(False)
                     break
+        if matched_row is not None:
+            self._apply_leaderboard_selection(self._leaderboard_entries[matched_row], row=matched_row)
+            return
+
+        selected_rows = self._leaderboard_table.selectionModel().selectedRows()
+        if selected_rows:
+            row = int(selected_rows[0].row())
+            if 0 <= row < len(self._leaderboard_entries):
+                self._apply_leaderboard_selection(self._leaderboard_entries[row], row=row)
+                return
+
+        self._clear_leaderboard_selection()
 
     def _extract_soft_rule_penalties(self, entry: Dict[str, Any]) -> List[tuple[str, int]]:
         penalties: Dict[str, int] = {}
@@ -824,7 +1178,328 @@ class ResultsPanel(QWidget):
         remaining = len(shown) - max_lines
         if remaining > 0:
             lines.append(self.tr("... and {count} more").format(count=remaining))
+        manual_summary = self._manual_entry_summary(entry)
+        if manual_summary:
+            lines.append("")
+            lines.append(manual_summary)
         return "\n".join(lines)
+
+    def _manual_entry_summary(self, entry: Dict[str, Any]) -> str:
+        manual_edit = self._manual_edit_payload(entry)
+        if not manual_edit:
+            return ""
+        source_run = manual_edit.get("source_run_id")
+        source_solution = manual_edit.get("source_solution_id")
+        if self._is_manual_variant_entry(entry):
+            return self.tr("Manual variant from Run {run_id}, Solution {solution_id}").format(
+                run_id=source_run if source_run not in (None, "") else "—",
+                solution_id=source_solution if source_solution not in (None, "") else "—",
+            )
+        original_penalty = manual_edit.get("original_solver_penalty", entry.get("soft_penalty_total", ""))
+        return self.tr("Manually edited solver solution. Original solver penalty: {penalty}").format(
+            penalty=original_penalty if original_penalty not in (None, "") else "—"
+        )
+
+    def _find_manual_variant_by_signature(self, signature: str) -> Optional[Dict[str, Any]]:
+        for entry in self._manual_variants:
+            if str(entry.get("signature", "") or "") == str(signature or ""):
+                return entry
+        return None
+
+    def _locate_entry_storage(self, entry: Dict[str, Any]) -> tuple[Optional[List[Dict[str, Any]]], Optional[int]]:
+        if self._is_manual_variant_entry(entry):
+            target_signature = str(entry.get("signature", "") or "")
+            target_solution = str(entry.get("solution_id", "") or "")
+            for index, candidate in enumerate(self._manual_variants):
+                if candidate is entry:
+                    return self._manual_variants, index
+                if target_signature and str(candidate.get("signature", "") or "") != target_signature:
+                    continue
+                if target_solution and str(candidate.get("solution_id", "") or "") != target_solution:
+                    continue
+                return self._manual_variants, index
+            return None, None
+
+        target_signature = str(entry.get("signature", "") or "")
+        target_solution = str(entry.get("solution_id", "") or "")
+        target_run = self._entry_run_id(entry)
+        candidate_runs = [target_run] if target_run is not None else sorted(self._runs.keys())
+        for run_id in candidate_runs:
+            if run_id is None:
+                continue
+            snapshot = self._runs.get(int(run_id))
+            if snapshot is None:
+                continue
+            for index, candidate in enumerate(snapshot.topn_entries):
+                if candidate is entry:
+                    return snapshot.topn_entries, index
+                candidate_signature = str(candidate.get("signature", "") or "")
+                candidate_solution = str(candidate.get("solution_id", "") or "")
+                if target_signature and candidate_signature != target_signature:
+                    continue
+                if target_solution and candidate_solution != target_solution:
+                    continue
+                return snapshot.topn_entries, index
+        return None, None
+
+    def _extract_entry_for_editor(
+        self,
+        entry: Dict[str, Any],
+    ) -> tuple[List[List[str]], List[str], Dict[str, Any]]:
+        payload = self._entry_payload(entry)
+        raw_grid = payload.get("grid")
+        if not isinstance(raw_grid, list) or not raw_grid or not all(isinstance(row, list) for row in raw_grid):
+            raise ValueError(self.tr("No grid payload available for this solution."))
+        grid = [[str(cell) for cell in row] for row in raw_grid]
+        width = len(grid[0])
+        for row_idx, row in enumerate(grid):
+            if len(row) != width:
+                raise ValueError(
+                    self.tr("Selected solution grid has inconsistent width at row {row}.").format(
+                        row=row_idx + 1
+                    )
+                )
+        panel_names = self._resolve_payload_panel_names(payload, width)
+        materials = self._extract_materials_for_payload(payload)
+        return grid, panel_names, materials
+
+    def _build_manual_edit_metadata(
+        self,
+        *,
+        source_entry: Dict[str, Any],
+        save_mode: str,
+        audit_delta: Any,
+        variant_index: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        payload = self._entry_payload(source_entry)
+        existing = self._manual_edit_payload(source_entry)
+        manual_edit: Dict[str, Any] = {
+            "save_mode": str(save_mode),
+            "edited_at_ms": int(time.time() * 1000),
+            "parent_signature": str(source_entry.get("signature", "") or ""),
+            "root_source_signature": str(
+                existing.get("root_source_signature") or source_entry.get("signature", "") or ""
+            ),
+            "source_run_id": existing.get("source_run_id", payload.get("run_id", source_entry.get("run_id"))),
+            "source_solution_id": existing.get(
+                "source_solution_id",
+                payload.get("solution_id", source_entry.get("solution_id")),
+            ),
+            "original_solver_penalty": existing.get(
+                "original_solver_penalty",
+                source_entry.get("soft_penalty_total"),
+            ),
+            "original_solver_status": existing.get(
+                "original_solver_status",
+                source_entry.get("status"),
+            ),
+            "original_solver_rule_report": deepcopy(
+                existing.get("original_solver_rule_report")
+                if isinstance(existing.get("original_solver_rule_report"), dict)
+                else (payload.get("rule_report") if isinstance(payload.get("rule_report"), dict) else {})
+            ),
+            "change_notes": list(getattr(audit_delta, "change_notes", []) or []),
+            "audit_snapshot": (
+                audit_delta.current_report.to_dict()
+                if hasattr(audit_delta, "current_report")
+                else {}
+            ),
+        }
+        if variant_index is not None:
+            manual_edit["variant_index"] = int(variant_index)
+        return manual_edit
+
+    def _manual_variant_solution_id(self, variant_index: int) -> str:
+        return f"V{int(variant_index)}"
+
+    def _entry_export_stem(self, entry: Dict[str, Any], *, prefix: str) -> str:
+        payload = self._entry_payload(entry)
+        solution_id = entry.get("solution_id", payload.get("solution_id", ""))
+        if self._is_manual_variant_entry(entry):
+            return f"{prefix}_variant_{solution_id or 'manual'}"
+        run_id = payload.get("run_id", entry.get("run_id", ""))
+        return f"{prefix}_run{run_id}_id{solution_id}"
+
+    def _build_manual_variant_entry(
+        self,
+        *,
+        source_entry: Dict[str, Any],
+        grid: List[List[str]],
+        panel_names: List[str],
+        materials: Dict[str, Any],
+        audit_delta: Any,
+    ) -> Dict[str, Any]:
+        self._manual_variant_counter += 1
+        variant_index = int(self._manual_variant_counter)
+        payload = deepcopy(self._entry_payload(source_entry))
+        payload["grid"] = [list(row) for row in grid]
+        payload["panel_names"] = [str(name) for name in panel_names]
+        payload["materials"] = dict(materials)
+        payload["mode"] = "MANUAL_VARIANT"
+        payload["solution_id"] = self._manual_variant_solution_id(variant_index)
+        payload.pop("run_id", None)
+        payload["rule_report"] = {}
+
+        manual_edit = self._build_manual_edit_metadata(
+            source_entry=source_entry,
+            save_mode="variant",
+            audit_delta=audit_delta,
+            variant_index=variant_index,
+        )
+        payload["manual_edit"] = deepcopy(manual_edit)
+        signature = signature_from_grid(grid)
+        return {
+            "entry_kind": "manual_variant",
+            "solution_id": self._manual_variant_solution_id(variant_index),
+            "timestamp_ms": int(time.time() * 1000),
+            "mode": "MANUAL_VARIANT",
+            "run_id": None,
+            "seed": source_entry.get("seed", payload.get("seed")),
+            "status": "MANUAL",
+            "soft_penalty_total": None,
+            "soft_breakdown": {},
+            "hard_summary": 0,
+            "signature": signature,
+            "found_elapsed_ms": source_entry.get("found_elapsed_ms", payload.get("found_elapsed_ms")),
+            "payload": payload,
+            "manual_edit": manual_edit,
+        }
+
+    def _apply_manual_replace(
+        self,
+        *,
+        source_entry: Dict[str, Any],
+        grid: List[List[str]],
+        panel_names: List[str],
+        materials: Dict[str, Any],
+        audit_delta: Any,
+    ) -> Optional[str]:
+        storage, index = self._locate_entry_storage(source_entry)
+        if storage is None or index is None:
+            return None
+        payload = deepcopy(self._entry_payload(storage[index]))
+        payload["grid"] = [list(row) for row in grid]
+        payload["panel_names"] = [str(name) for name in panel_names]
+        payload["materials"] = dict(materials)
+        payload["rule_report"] = {}
+
+        manual_edit = self._build_manual_edit_metadata(
+            source_entry=storage[index],
+            save_mode="replace",
+            audit_delta=audit_delta,
+            variant_index=self._manual_edit_payload(storage[index]).get("variant_index")
+            if self._is_manual_variant_entry(storage[index])
+            else None,
+        )
+        payload["manual_edit"] = deepcopy(manual_edit)
+        updated_entry = dict(storage[index])
+        updated_entry["payload"] = payload
+        updated_entry["signature"] = signature_from_grid(grid)
+        updated_entry["manual_edit"] = manual_edit
+        updated_entry["timestamp_ms"] = int(time.time() * 1000)
+        if self._is_manual_variant_entry(updated_entry):
+            updated_entry["entry_kind"] = "manual_variant"
+            updated_entry["status"] = "MANUAL"
+            updated_entry["soft_penalty_total"] = None
+            updated_entry["soft_breakdown"] = {}
+        storage[index] = updated_entry
+        return str(updated_entry.get("signature", "") or "")
+
+    def _on_edit_solution(self) -> None:
+        entry = self._selected_leaderboard_entry
+        if entry is None:
+            return
+        try:
+            grid, panel_names, materials = self._extract_entry_for_editor(entry)
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                self.tr("Edit Solution"),
+                self.tr("Failed to prepare the solution editor: {error}").format(error=exc),
+            )
+            return
+
+        label = self.tr("Solution {solution_id}").format(
+            solution_id=entry.get("solution_id", "—")
+        )
+        dialog = SolutionEditDialog(
+            grid=grid,
+            panel_names=panel_names,
+            materials=materials,
+            entry_label=label,
+            parent=self,
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        result = dialog.edit_result()
+        save_mode = str(result.get("save_mode") or "")
+        edited_grid = result.get("grid")
+        edited_panel_names = result.get("panel_names")
+        edited_materials = result.get("materials")
+        audit_delta = result.get("audit_delta")
+
+        if save_mode not in {"replace", "variant"}:
+            return
+        if not isinstance(edited_grid, list) or not edited_grid:
+            return
+        if not isinstance(edited_panel_names, list) or not edited_panel_names:
+            edited_panel_names = panel_names
+        if not isinstance(edited_materials, dict):
+            edited_materials = materials
+
+        if save_mode == "replace":
+            signature = self._apply_manual_replace(
+                source_entry=entry,
+                grid=edited_grid,
+                panel_names=edited_panel_names,
+                materials=edited_materials,
+                audit_delta=audit_delta,
+            )
+            if not signature:
+                QMessageBox.warning(
+                    self,
+                    self.tr("Edit Solution"),
+                    self.tr("The selected solution could not be updated."),
+                )
+                return
+            self._leaderboard_selected_signature = signature
+            self._selected_signature_by_run[self._selected_run_id] = signature
+            if self._is_manual_variant_entry(entry):
+                self._selected_signature_by_run[_VARIANTS_SELECTOR_DATA] = signature
+            else:
+                source_run_id = self._entry_run_id(entry)
+                if source_run_id is not None:
+                    self._selected_signature_by_run[source_run_id] = signature
+            self._refresh_current_view()
+            return
+
+        signature = signature_from_grid(edited_grid)
+        existing = self._find_manual_variant_by_signature(signature)
+        if existing is None:
+            variant_entry = self._build_manual_variant_entry(
+                source_entry=entry,
+                grid=edited_grid,
+                panel_names=edited_panel_names,
+                materials=edited_materials,
+                audit_delta=audit_delta,
+            )
+            self._manual_variants.insert(0, variant_entry)
+            self._ensure_variants_selector_entry()
+            signature = str(variant_entry.get("signature", "") or "")
+        else:
+            signature = str(existing.get("signature", "") or "")
+
+        current_view = self._selected_run_id
+        self._leaderboard_selected_signature = signature
+        self._selected_signature_by_run[_VARIANTS_SELECTOR_DATA] = signature
+        if current_view not in {_ALL_RUNS_SELECTOR_DATA, _VARIANTS_SELECTOR_DATA}:
+            variants_index = self._variants_selector_index()
+            if variants_index >= 0:
+                self._run_selector_combo.setCurrentIndex(variants_index)
+        else:
+            self._selected_signature_by_run[current_view] = signature
+            self._refresh_current_view()
 
     def _on_leaderboard_selection_changed(self) -> None:
         selected_rows = self._leaderboard_table.selectionModel().selectedRows()
@@ -833,7 +1508,9 @@ class ResultsPanel(QWidget):
         row = int(selected_rows[0].row())
         if row < 0 or row >= len(self._leaderboard_entries):
             return
-        entry = self._leaderboard_entries[row]
+        self._apply_leaderboard_selection(self._leaderboard_entries[row], row=row)
+
+    def _apply_leaderboard_selection(self, entry: Dict[str, Any], *, row: int) -> None:
         self._selected_leaderboard_entry = entry
         signature = str(entry.get("signature", ""))
         if signature:
@@ -841,11 +1518,26 @@ class ResultsPanel(QWidget):
             view_key = self._selected_run_id
             self._selected_signature_by_run[view_key] = signature
         self._render_streaming_solution(entry, rank=row + 1)
-        # Enable actions for the selected streaming solution.
         self._export_json_button.setEnabled(True)
         self._export_png_button.setEnabled(True)
+        self._export_excel_button.setEnabled(True)
+        self._edit_solution_button.setEnabled(True)
         self._open_folder_button.setEnabled(True)
         self._set_detailed_export_available(True)
+        self._update_abd_button_state()
+
+    def _clear_leaderboard_selection(self) -> None:
+        self._selected_leaderboard_entry = None
+        self._leaderboard_selected_signature = None
+        view_key = self._selected_run_id
+        self._selected_signature_by_run.pop(view_key, None)
+        self._export_json_button.setEnabled(False)
+        self._export_png_button.setEnabled(False)
+        self._export_excel_button.setEnabled(False)
+        self._edit_solution_button.setEnabled(False)
+        self._open_folder_button.setEnabled(False)
+        self._set_detailed_export_available(False)
+        self._update_abd_button_state()
 
     def _on_leaderboard_cell_double_clicked(self, row: int, _column: int) -> None:
         if row < 0 or row >= len(self._leaderboard_entries):
@@ -855,6 +1547,7 @@ class ResultsPanel(QWidget):
     def _show_entry_report_dialog(self, *, entry: Dict[str, Any], rank: int) -> None:
         dialog = QDialog(self)
         dialog.setObjectName("solutionReportDialog")
+        polish_window_surface(dialog)
         dialog.setWindowTitle(self.tr("Solution Report - Rank {rank}").format(rank=rank))
         dialog.resize(980, 720)
 
@@ -958,6 +1651,14 @@ class ResultsPanel(QWidget):
         signature = entry.get("signature")
         if signature:
             lines.append(f"  {self.tr('Signature: {signature}').format(signature=str(signature))}")
+        manual_summary = self._manual_entry_summary(entry)
+        if manual_summary:
+            lines.append(f"  {manual_summary}")
+            manual_edit = self._manual_edit_payload(entry)
+            change_notes = manual_edit.get("change_notes")
+            if isinstance(change_notes, list):
+                for note in change_notes[:5]:
+                    lines.append(f"    - {note}")
 
         lines.append("")
         lines.append(self.tr("Soft Rule Penalties:"))
@@ -1068,7 +1769,10 @@ class ResultsPanel(QWidget):
                 self._streaming_preview_pixmap = pixmap
                 self._set_preview_pixmap(pixmap)
             else:
-                self._render_grid(grid_norm)
+                self._render_grid(
+                    grid_norm,
+                    headers=self._resolve_visual_panel_headers(payload=payload, grid=grid_norm),
+                )
         else:
             self._preview_stack.setCurrentWidget(self._preview_label)
             self._preview_label.setText(self.tr("No grid payload available for this solution."))
@@ -1097,6 +1801,9 @@ class ResultsPanel(QWidget):
             lines.append(
                 self.tr("Signature: {signature}…").format(signature=str(signature)[:16])
             )
+        manual_summary = self._manual_entry_summary(entry)
+        if manual_summary:
+            lines.append(manual_summary)
 
         breakdown = entry.get("soft_breakdown")
         if isinstance(breakdown, dict) and breakdown:
@@ -1117,24 +1824,7 @@ class ResultsPanel(QWidget):
         except Exception:
             return None
 
-        panel_names: List[str] = []
-        raw_panels = payload.get("panel_names")
-        if isinstance(raw_panels, list) and all(isinstance(p, str) for p in raw_panels):
-            panel_names = [str(p) for p in raw_panels]
-        elif isinstance(payload.get("panels"), list):
-            candidates = payload.get("panels") or []
-            if all(isinstance(p, str) for p in candidates):
-                panel_names = [str(p) for p in candidates]
-            elif all(isinstance(p, dict) for p in candidates):
-                panel_names = [
-                    str(p.get("name") or f"P{i + 1}") for i, p in enumerate(candidates)
-                ]
-
-        if not panel_names and grid and isinstance(grid[0], list):
-            panel_names = [f"P{i + 1}" for i in range(len(grid[0]))]
-        if grid and panel_names and len(panel_names) != len(grid[0]):
-            # Fall back to generic panel labels to satisfy renderer contract.
-            panel_names = [f"P{i + 1}" for i in range(len(grid[0]))]
+        panel_names = self._resolve_visual_panel_headers(payload=payload, grid=grid)
 
         symmetry_line = bool(payload.get("symmetry_line", True))
 
@@ -1176,12 +1866,367 @@ class ResultsPanel(QWidget):
         self._preview_label.resize(display.size())
         self._preview_stack.setCurrentWidget(self._preview_label)
 
-    def _render_grid(self, grid: List[List[str]]) -> None:
+    @staticmethod
+    def _panel_ply_counts(grid: List[List[str]]) -> List[int]:
+        if not grid or not isinstance(grid[0], list):
+            return []
+        width = len(grid[0])
+        counts = [0] * width
+        for row in grid:
+            for idx in range(min(width, len(row))):
+                cell_value = str(row[idx]).strip()
+                if cell_value and cell_value.upper() != "DROP":
+                    counts[idx] += 1
+        return counts
+
+    @staticmethod
+    def _format_visual_panel_header(panel_name: str, ply_count: int) -> str:
+        return f"{max(0, int(ply_count))} PLY\n({str(panel_name)})"
+
+    @classmethod
+    def _visual_panel_headers_from_names(
+        cls, panel_names: List[str], grid: List[List[str]]
+    ) -> List[str]:
+        counts = cls._panel_ply_counts(grid)
+        if len(panel_names) != len(counts):
+            panel_names = [f"P{i + 1}" for i in range(len(counts))]
+        return [
+            cls._format_visual_panel_header(panel_names[idx], counts[idx])
+            for idx in range(len(counts))
+        ]
+
+    @staticmethod
+    def _resolve_payload_panel_names(payload: Dict[str, Any], width: int) -> List[str]:
+        panel_names: List[str] = []
+        raw_panels = payload.get("panel_names")
+        if isinstance(raw_panels, list) and all(isinstance(p, str) for p in raw_panels):
+            panel_names = [str(p) for p in raw_panels]
+        elif isinstance(payload.get("panels"), list):
+            candidates = payload.get("panels") or []
+            if all(isinstance(p, str) for p in candidates):
+                panel_names = [str(p) for p in candidates]
+            elif all(isinstance(p, dict) for p in candidates):
+                panel_names = [
+                    str(p.get("name") or f"P{i + 1}") for i, p in enumerate(candidates)
+                ]
+        if len(panel_names) != int(width):
+            panel_names = [f"P{i + 1}" for i in range(int(width))]
+        return panel_names
+
+    def _resolve_visual_panel_headers(
+        self, *, payload: Dict[str, Any], grid: List[List[str]]
+    ) -> List[str]:
+        width = len(grid[0]) if grid and isinstance(grid[0], list) else 0
+        panel_names = self._resolve_payload_panel_names(payload, width)
+        return self._visual_panel_headers_from_names(panel_names, grid)
+
+    @staticmethod
+    def _normalize_export_grid(raw_grid: Any) -> List[List[str]]:
+        if not isinstance(raw_grid, list) or not raw_grid or not all(isinstance(row, list) for row in raw_grid):
+            return []
+        width = max((len(row) for row in raw_grid), default=0)
+        if width <= 0:
+            return []
+        return [
+            [str(row[col]) if col < len(row) else "" for col in range(width)]
+            for row in raw_grid
+        ]
+
+    @staticmethod
+    def _format_elapsed_seconds(raw_value: Any) -> str:
+        if raw_value in (None, ""):
+            return ""
+        try:
+            return f"{int(raw_value) / 1000.0:.3f}"
+        except Exception:
+            return str(raw_value)
+
+    @staticmethod
+    def _excel_grid_style_for_value(value: Any) -> str:
+        normalized = str(value or "").strip().upper()
+        if normalized == "0":
+            return "grid_cell_0"
+        if normalized == "90":
+            return "grid_cell_90"
+        if normalized == "+45":
+            return "grid_cell_p45"
+        if normalized == "-45":
+            return "grid_cell_m45"
+        if normalized == "DROP":
+            return "grid_cell_drop"
+        return "grid_cell"
+
+    def _selected_entry_rank(self, entry: Dict[str, Any]) -> Optional[int]:
+        signature = str(entry.get("signature", "") or "")
+        for index, candidate in enumerate(self._leaderboard_entries, start=1):
+            if candidate is entry:
+                return index
+            if signature and str(candidate.get("signature", "") or "") == signature:
+                return index
+        return None
+
+    @staticmethod
+    def _rule_rows_for_export(
+        *,
+        breakdown: Any,
+        rule_report: Any,
+    ) -> List[Tuple[str, int, Any]]:
+        penalties: Dict[str, int] = {}
+        counts: Dict[str, Any] = {}
+        all_names: set[str] = set()
+
+        if isinstance(breakdown, dict):
+            for rule_name, penalty in breakdown.items():
+                if not isinstance(rule_name, str):
+                    continue
+                all_names.add(rule_name)
+                try:
+                    penalties[rule_name] = int(penalty or 0)
+                except Exception:
+                    penalties[rule_name] = 0
+
+        if isinstance(rule_report, dict):
+            for rule_name, report in rule_report.items():
+                if not isinstance(rule_name, str):
+                    continue
+                all_names.add(rule_name)
+                penalty_value: Any = report
+                count_value: Any = ""
+                if isinstance(report, dict):
+                    penalty_value = report.get("penalty", penalties.get(rule_name, 0))
+                    count_value = report.get("count", "")
+                try:
+                    penalties[rule_name] = int(penalty_value or 0)
+                except Exception:
+                    penalties.setdefault(rule_name, 0)
+                if count_value not in (None, ""):
+                    try:
+                        counts[rule_name] = int(count_value)
+                    except Exception:
+                        counts[rule_name] = str(count_value)
+
+        return [
+            (rule_name, penalties.get(rule_name, 0), counts.get(rule_name, ""))
+            for rule_name in sorted(all_names, key=lambda name: (-penalties.get(name, 0), name.lower()))
+        ]
+
+    def _build_excel_grid_sheet(
+        self,
+        *,
+        sheet_name: str,
+        grid: List[List[str]],
+        headers: List[str],
+    ) -> WorksheetSpec:
+        if not grid:
+            rows = [
+                [
+                    WorkbookCell(self.tr("Row"), "bold_center"),
+                ]
+            ]
+            return WorksheetSpec(name=sheet_name, rows=rows, freeze_top_row=True, column_widths=[8])
+
+        width = max((len(row) for row in grid), default=0)
+        if len(headers) != width:
+            headers = [f"P{i + 1}" for i in range(width)]
+
+        rows: List[List[WorkbookCell]] = [
+            [WorkbookCell(self.tr("Row"), "grid_header")]
+            + [WorkbookCell(header, "grid_header") for header in headers]
+        ]
+        for row_index, row in enumerate(grid, start=1):
+            normalized_row = [row[col] if col < len(row) else "" for col in range(width)]
+            rows.append(
+                [WorkbookCell(row_index, "grid_index")]
+                + [
+                    WorkbookCell(value, self._excel_grid_style_for_value(value))
+                    for value in normalized_row
+                ]
+            )
+
+        header_height = 34 if any("\n" in header for header in headers) else 22
+        return WorksheetSpec(
+            name=sheet_name,
+            rows=rows,
+            freeze_top_row=True,
+            column_widths=[8] + [14] * width,
+            row_heights={1: header_height},
+        )
+
+    def _selected_entry_workbook_sheets(self, entry: Dict[str, Any]) -> List[WorksheetSpec]:
+        payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+        grid = self._normalize_export_grid(payload.get("grid"))
+        headers = self._resolve_visual_panel_headers(payload=payload, grid=grid) if grid else []
+        rank = self._selected_entry_rank(entry)
+        status = entry.get("status")
+        if not status and isinstance(payload.get("summary"), dict):
+            status = payload.get("summary", {}).get("status")
+
+        summary_rows: List[List[Any | WorkbookCell]] = [
+            [WorkbookCell(self.tr("Field"), "bold"), WorkbookCell(self.tr("Value"), "bold")],
+        ]
+        if rank is not None:
+            summary_rows.append([self.tr("Rank"), rank])
+        summary_rows.extend(
+            [
+                [self.tr("Run ID"), payload.get("run_id", entry.get("run_id", ""))],
+                [self.tr("Seed"), payload.get("seed", entry.get("seed", ""))],
+                [self.tr("Mode"), payload.get("mode", entry.get("mode", ""))],
+                [self.tr("Solution ID"), entry.get("solution_id", payload.get("solution_id", ""))],
+                [self.tr("Status"), status or ""],
+                [self.tr("Soft penalty"), self._entry_penalty_display_text(entry)],
+                [
+                    self.tr("Found (s)"),
+                    self._format_elapsed_seconds(entry.get("found_elapsed_ms", payload.get("found_elapsed_ms"))),
+                ],
+                [self.tr("Signature"), entry.get("signature", "")],
+                [self.tr("Rows"), len(grid)],
+                [self.tr("Panels"), len(grid[0]) if grid else 0],
+            ]
+        )
+        manual_edit = self._manual_edit_payload(entry)
+        if manual_edit:
+            summary_rows.extend(
+                [
+                    [self.tr("Entry Type"), self.tr("Manual Variant") if self._is_manual_variant_entry(entry) else self.tr("Edited Solver Solution")],
+                    [self.tr("Source Run"), manual_edit.get("source_run_id", "")],
+                    [self.tr("Source Solution"), manual_edit.get("source_solution_id", "")],
+                    [self.tr("Original Solver Penalty"), manual_edit.get("original_solver_penalty", "")],
+                ]
+            )
+
+        sheets = [
+            WorksheetSpec(
+                name=self.tr("Summary"),
+                rows=summary_rows,
+                column_widths=[18, 28],
+            )
+        ]
+        if grid:
+            sheets.append(self._build_excel_grid_sheet(sheet_name=self.tr("Grid"), grid=grid, headers=headers))
+
+        rule_rows = self._rule_rows_for_export(
+            breakdown=entry.get("soft_breakdown"),
+            rule_report=payload.get("rule_report"),
+        )
+        if rule_rows:
+            rule_sheet_rows: List[List[Any | WorkbookCell]] = [
+                [
+                    WorkbookCell(self.tr("Rule"), "bold"),
+                    WorkbookCell(self.tr("Penalty"), "bold"),
+                    WorkbookCell(self.tr("Violations"), "bold"),
+                ]
+            ]
+            for rule_name, penalty, count in rule_rows:
+                rule_sheet_rows.append([rule_name, penalty, count])
+            sheets.append(
+                WorksheetSpec(
+                    name=self.tr("Rule Penalties"),
+                    rows=rule_sheet_rows,
+                    freeze_top_row=True,
+                    column_widths=[28, 12, 12],
+                )
+            )
+        return sheets
+
+    def _results_workbook_sheets(self) -> List[WorksheetSpec]:
+        if self._results is None:
+            raise ValueError(self.tr("No results available for Excel export."))
+
+        raw_solutions = self._results.get("solutions")
+        solutions = [solution for solution in raw_solutions if isinstance(solution, dict)] if isinstance(
+            raw_solutions, list
+        ) else []
+
+        result_rows: List[List[Any | WorkbookCell]] = [
+            [
+                WorkbookCell("#", "bold_center"),
+                WorkbookCell(self.tr("Solution ID"), "bold"),
+                WorkbookCell(self.tr("Status"), "bold"),
+                WorkbookCell(self.tr("Objective"), "bold"),
+                WorkbookCell(self.tr("Found (s)"), "bold"),
+                WorkbookCell(self.tr("Rows"), "bold"),
+                WorkbookCell(self.tr("Panels"), "bold"),
+            ]
+        ]
+
+        sheets: List[WorksheetSpec] = []
+        for index, solution in enumerate(solutions, start=1):
+            grid = self._normalize_export_grid(solution.get("grid"))
+            payload = dict(solution)
+            headers = self._resolve_visual_panel_headers(payload=payload, grid=grid) if grid else []
+
+            status = solution.get("status")
+            if not status and isinstance(solution.get("summary"), dict):
+                status = solution.get("summary", {}).get("status")
+
+            objective = (
+                solution.get("objective")
+                if solution.get("objective") not in (None, "")
+                else solution.get("soft_penalty_total")
+            )
+            if objective in (None, "") and isinstance(solution.get("summary"), dict):
+                objective = solution.get("summary", {}).get("objective_value", "")
+
+            result_rows.append(
+                [
+                    index,
+                    solution.get("solution_id", ""),
+                    status or "",
+                    objective if objective not in (None, "") else "",
+                    self._format_elapsed_seconds(solution.get("found_elapsed_ms")),
+                    len(grid),
+                    len(grid[0]) if grid else 0,
+                ]
+            )
+
+            if grid:
+                sheets.append(
+                    self._build_excel_grid_sheet(
+                        sheet_name=self.tr("Solution {index}").format(index=index),
+                        grid=grid,
+                        headers=headers,
+                    )
+                )
+
+        workbook_sheets: List[WorksheetSpec] = [
+            WorksheetSpec(
+                name=self.tr("Results"),
+                rows=result_rows,
+                freeze_top_row=True,
+                column_widths=[6, 12, 14, 14, 12, 10, 10],
+            )
+        ]
+        warnings = self._results.get("warnings")
+        if isinstance(warnings, list) and warnings:
+            warning_rows: List[List[Any | WorkbookCell]] = [
+                [WorkbookCell(self.tr("Code"), "bold"), WorkbookCell(self.tr("Message"), "bold_wrap")]
+            ]
+            for warning in warnings:
+                if not isinstance(warning, dict):
+                    continue
+                warning_rows.append([warning.get("code", ""), warning.get("message", "")])
+            if len(warning_rows) > 1:
+                workbook_sheets.append(
+                    WorksheetSpec(
+                        name=self.tr("Warnings"),
+                        rows=warning_rows,
+                        freeze_top_row=True,
+                        column_widths=[14, 60],
+                    )
+                )
+        workbook_sheets.extend(sheets)
+        return workbook_sheets
+
+    def _render_grid(self, grid: List[List[str]], *, headers: Optional[List[str]] = None) -> None:
         rows = len(grid)
         cols = max((len(r) for r in grid), default=0)
         self._grid_table.clear()
         self._grid_table.setRowCount(rows)
         self._grid_table.setColumnCount(cols)
+        if headers and len(headers) == cols:
+            self._grid_table.setHorizontalHeaderLabels([str(header) for header in headers])
+        else:
+            self._grid_table.setHorizontalHeaderLabels([f"P{i + 1}" for i in range(cols)])
         for r, row in enumerate(grid):
             for c in range(cols):
                 value = row[c] if c < len(row) else ""
@@ -1212,6 +2257,7 @@ class ResultsPanel(QWidget):
             self._current_index = index
             self._update_preview()
             self._update_details()
+            self._update_abd_button_state()
             self.solution_selected.emit(index)
 
     def _update_preview(self) -> None:
@@ -1311,7 +2357,8 @@ class ResultsPanel(QWidget):
                 )
                 totals = drop_quality.get("totals", {})
                 if totals:
-                    if str(norm).upper() in {"SAWTOOTH", "SAWTOOTH_ANGLE", "SAWTOOTH_CROSS"}:
+                    norm_upper = str(norm).upper()
+                    if norm_upper in {"SAWTOOTH", "SAWTOOTH_ANGLE"}:
                         lines.append(
                             self.tr("  Valleys: {value}").format(value=totals.get("valley_count", "N/A"))
                         )
@@ -1320,7 +2367,7 @@ class ResultsPanel(QWidget):
                                 value=totals.get("valley_depth_total", "N/A")
                             )
                         )
-                    if str(norm).upper() in {"SAWTOOTH_ANGLE", "SAWTOOTH_CROSS"}:
+                    if norm_upper == "SAWTOOTH_ANGLE":
                         angle_totals = totals.get("angle_valleys", {}).get("totals", {})
                         if angle_totals:
                             lines.append(
@@ -1333,10 +2380,19 @@ class ResultsPanel(QWidget):
                                     value=angle_totals.get("valley_depth_total", "N/A")
                                 )
                             )
-                    if str(norm).upper() == "SAWTOOTH_CROSS":
-                        cross_val = totals.get("cross_boundary_same_angle", "N/A")
+                    if norm_upper == "PLY_DROP_ALTERNATION":
+                        cross_val = totals.get("alternation_conflicts", totals.get("cross_boundary_same_angle", "N/A"))
                         lines.append(
-                            self.tr("  Cross-boundary same-angle: {value}").format(value=cross_val)
+                            self.tr("  Alternation conflicts: {value}").format(value=cross_val)
+                        )
+                    if norm_upper == "SAME_ANGLE_ORDER_BREAK":
+                        order_val = totals.get("same_angle_order_conflicts", "N/A")
+                        cross_val = totals.get("alternation_conflicts", totals.get("cross_boundary_same_angle", "N/A"))
+                        lines.append(
+                            self.tr("  Same-angle order conflicts: {value}").format(value=order_val)
+                        )
+                        lines.append(
+                            self.tr("  Alternation conflicts: {value}").format(value=cross_val)
                         )
 
         # Rule report
@@ -1372,8 +2428,142 @@ class ResultsPanel(QWidget):
         self._results = results
         self._artifacts_dir = artifacts_dir
         self._export_json_button.setEnabled(True)
+        self._export_excel_button.setEnabled(True)
         self._open_folder_button.setEnabled(True)
         self._set_detailed_export_available(False)
+        self._update_abd_button_state()
+
+    def _set_abd_available(self, available: bool, reason: str = "") -> None:
+        self._abd_available = bool(available)
+        self._abd_unavailable_reason = str(reason or "")
+        thread = self._abd_thread
+        if thread is not None and thread.isRunning():
+            self._calculate_abd_button.setEnabled(False)
+            self._calculate_abd_button.setToolTip(self.tr("ABD calculation in progress."))
+            return
+        self._calculate_abd_button.setEnabled(self._abd_available)
+        if self._abd_available:
+            self._calculate_abd_button.setToolTip(self.tr("Compute ply-by-ply and panel ABD matrices."))
+        else:
+            self._calculate_abd_button.setToolTip(
+                self._abd_unavailable_reason or self.tr("ABD calculation unavailable.")
+            )
+
+    def _update_abd_button_state(self) -> None:
+        try:
+            self._current_abd_source()
+        except Exception as exc:
+            self._set_abd_available(False, str(exc))
+            return
+        self._set_abd_available(True, "")
+
+    def _current_abd_source(self) -> Tuple[List[List[str]], List[str], Dict[str, Any]]:
+        if self._selected_leaderboard_entry is not None:
+            return self._extract_entry_for_abd(self._selected_leaderboard_entry)
+        return self._extract_current_solution_for_abd()
+
+    def _extract_entry_for_abd(
+        self,
+        entry: Dict[str, Any],
+    ) -> Tuple[List[List[str]], List[str], Dict[str, Any]]:
+        payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+        return self._normalize_abd_source(
+            grid=payload.get("grid"),
+            panel_names=payload.get("panel_names"),
+            materials=self._extract_materials_for_payload(payload),
+        )
+
+    def _extract_current_solution_for_abd(
+        self,
+    ) -> Tuple[List[List[str]], List[str], Dict[str, Any]]:
+        if self._results is None:
+            raise ValueError(self.tr("Select a solution first."))
+        solutions = self._results.get("solutions")
+        if not isinstance(solutions, list) or not solutions:
+            raise ValueError(self.tr("No solved result is available for ABD calculation."))
+        if self._current_index < 0 or self._current_index >= len(solutions):
+            raise ValueError(self.tr("Select a solution first."))
+        solution = solutions[self._current_index]
+        if not isinstance(solution, dict):
+            raise ValueError(self.tr("Selected solution payload is invalid."))
+        materials = {}
+        if isinstance(solution.get("materials"), dict):
+            materials = dict(solution.get("materials") or {})
+        elif isinstance(self._results.get("solver"), dict) and isinstance(
+            self._results.get("solver", {}).get("materials"),
+            dict,
+        ):
+            materials = dict(self._results.get("solver", {}).get("materials") or {})
+        else:
+            materials = self._extract_materials_for_payload({})
+        return self._normalize_abd_source(
+            grid=solution.get("grid"),
+            panel_names=solution.get("panel_names"),
+            materials=materials,
+        )
+
+    def _normalize_abd_source(
+        self,
+        *,
+        grid: Any,
+        panel_names: Any,
+        materials: Dict[str, Any],
+    ) -> Tuple[List[List[str]], List[str], Dict[str, Any]]:
+        if not isinstance(grid, list) or not grid or not all(isinstance(row, list) for row in grid):
+            raise ValueError(self.tr("No grid data available for ABD calculation."))
+        grid_norm = [[str(cell) for cell in row] for row in grid]
+        width = len(grid_norm[0])
+        if width <= 0 or any(len(row) != width for row in grid_norm):
+            raise ValueError(self.tr("Selected solution grid has inconsistent width."))
+        if isinstance(panel_names, list) and len(panel_names) == width:
+            resolved_panel_names = [str(name) for name in panel_names]
+        else:
+            resolved_panel_names = [f"P{i + 1}" for i in range(width)]
+
+        from sst.abd import validate_materials_config
+
+        validation = validate_materials_config(
+            materials,
+            panel_names=resolved_panel_names,
+            panel_ply_counts={
+                resolved_panel_names[idx]: sum(1 for row in grid_norm if row[idx] != "DROP")
+                for idx in range(width)
+            },
+        )
+        if validation.errors:
+            raise ValueError(validation.errors[0])
+        return grid_norm, resolved_panel_names, dict(validation.normalized)
+
+    def _extract_materials_for_payload(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        if isinstance(payload.get("materials"), dict):
+            return dict(payload.get("materials") or {})
+        request_path = payload.get("request_path")
+        request = self._load_request_payload(request_path)
+        if isinstance(request.get("materials"), dict):
+            return dict(request.get("materials") or {})
+        if isinstance(self._results, dict):
+            solver = self._results.get("solver")
+            if isinstance(solver, dict) and isinstance(solver.get("materials"), dict):
+                return dict(solver.get("materials") or {})
+        from sst.abd import default_materials_config
+
+        return default_materials_config()
+
+    def _load_request_payload(self, request_path: Any) -> Dict[str, Any]:
+        candidates: List[Path] = []
+        if isinstance(request_path, str) and request_path:
+            candidates.append(Path(request_path))
+        if self._artifacts_dir is not None:
+            candidates.append(self._artifacts_dir / "request.json")
+        for candidate in candidates:
+            try:
+                if candidate.exists():
+                    raw = json.loads(candidate.read_text(encoding="utf-8"))
+                    if isinstance(raw, dict):
+                        return raw
+            except Exception:
+                continue
+        return {}
 
     def load_images(self, image_files: List[Path]) -> None:
         """Load solution images for display."""
@@ -1401,9 +2591,11 @@ class ResultsPanel(QWidget):
             self._current_index = 0
             self._thumbnails_list.setCurrentRow(0)
             self._export_png_button.setEnabled(True)
+            self._export_excel_button.setEnabled(self._results is not None)
             self._set_detailed_export_available(False)
             self._update_preview()
             self._update_details()
+            self._update_abd_button_state()
 
     def _on_export_json(self) -> None:
         """Export results to JSON file."""
@@ -1419,7 +2611,7 @@ class ResultsPanel(QWidget):
                         export_obj["request"] = json.loads(path.read_text(encoding="utf-8"))
                 except Exception:
                     pass
-            default_name = f"solution_run{payload.get('run_id','')}_id{payload.get('solution_id','')}.json"
+            default_name = f"{self._entry_export_stem(entry, prefix='solution')}.json"
             file_path, _ = QFileDialog.getSaveFileName(
                 self,
                 self.tr("Export Solution"),
@@ -1430,7 +2622,7 @@ class ResultsPanel(QWidget):
                 return
             try:
                 with open(file_path, "w", encoding="utf-8") as f:
-                    json.dump(export_obj, f, indent=2)
+                    json.dump(export_obj, f, indent=2, ensure_ascii=False)
                 QMessageBox.information(
                     self,
                     self.tr("Export Successful"),
@@ -1457,7 +2649,7 @@ class ResultsPanel(QWidget):
         if file_path:
             try:
                 with open(file_path, "w", encoding="utf-8") as f:
-                    json.dump(self._results, f, indent=2)
+                    json.dump(self._results, f, indent=2, ensure_ascii=False)
                 QMessageBox.information(
                     self,
                     self.tr("Export Successful"),
@@ -1470,13 +2662,72 @@ class ResultsPanel(QWidget):
                     self.tr("Failed to export: {error}").format(error=e),
                 )
 
+    def _on_export_excel(self) -> None:
+        if self._selected_leaderboard_entry is not None:
+            entry = self._selected_leaderboard_entry
+            payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+            file_path, _ = QFileDialog.getSaveFileName(
+                self,
+                self.tr("Export Solution Workbook"),
+                f"{self._entry_export_stem(entry, prefix='solution')}.xlsx",
+                self.tr("Excel Files (*.xlsx)"),
+            )
+            if not file_path:
+                return
+            try:
+                write_workbook(file_path, self._selected_entry_workbook_sheets(entry))
+                QMessageBox.information(
+                    self,
+                    self.tr("Export Successful"),
+                    self.tr("Excel exported to {path}").format(path=file_path),
+                )
+            except Exception as exc:
+                QMessageBox.warning(
+                    self,
+                    self.tr("Export Failed"),
+                    self.tr("Failed to export Excel: {error}").format(error=exc),
+                )
+            return
+
+        if self._results is None:
+            return
+
+        file_path, _ = QFileDialog.getSaveFileName(
+            self,
+            self.tr("Export Results Workbook"),
+            "results.xlsx",
+            self.tr("Excel Files (*.xlsx)"),
+        )
+        if not file_path:
+            return
+        try:
+            write_workbook(file_path, self._results_workbook_sheets())
+            QMessageBox.information(
+                self,
+                self.tr("Export Successful"),
+                self.tr("Excel exported to {path}").format(path=file_path),
+            )
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                self.tr("Export Failed"),
+                self.tr("Failed to export Excel: {error}").format(error=exc),
+            )
+
     def _selected_run_snapshot(self) -> Optional[RunSnapshot]:
         if not self._live_session_active or self._live_run_id is None:
+            return None
+        if self._selected_run_id == _ALL_RUNS_SELECTOR_DATA:
+            return None
+        if self._variants_view_selected(self._selected_run_id):
             return None
         run_id = self._live_run_id if self._selected_run_id is None else self._selected_run_id
         if run_id is None:
             return None
-        return self._runs.get(int(run_id))
+        try:
+            return self._runs.get(int(run_id))
+        except Exception:
+            return None
 
     def _set_detailed_export_available(self, available: bool) -> None:
         self._detailed_export_available = bool(available)
@@ -1487,19 +2738,13 @@ class ResultsPanel(QWidget):
         self._export_detailed_pdf_button.setEnabled(self._detailed_export_available)
 
     def _resolve_report_language(self) -> str:
-        code = str(QSettings().value("ui/language", "system") or "system").strip().lower()
-        if code.startswith("tr"):
-            return "tr"
-        if code.startswith("en"):
-            return "en"
-        locale_name = str(QLocale.system().name() or "").strip().lower()
-        if locale_name.startswith("tr"):
-            return "tr"
-        return "en"
+        configured = str(QSettings().value("ui/language", "system") or "system")
+        locale_name = str(QLocale.system().name() or "")
+        return build_locale_resolution(configured, system_locale=locale_name).language
 
     def _extract_entry_for_detailed_report(
         self, entry: Dict[str, Any]
-    ) -> Tuple[List[List[str]], List[str], Dict[str, Any], bool]:
+    ) -> Tuple[List[List[str]], List[str], Dict[str, Any], Dict[str, Any], bool]:
         payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
         raw_grid = payload.get("grid")
         if not isinstance(raw_grid, list) or not raw_grid or not all(isinstance(row, list) for row in raw_grid):
@@ -1520,13 +2765,15 @@ class ResultsPanel(QWidget):
             panel_names = [f"P{i + 1}" for i in range(width)]
 
         solver_rule_report: Dict[str, Any] = {}
-        if isinstance(payload.get("rule_report"), dict):
-            solver_rule_report = dict(payload.get("rule_report") or {})
-        elif isinstance(entry.get("rule_report"), dict):
-            solver_rule_report = dict(entry.get("rule_report") or {})
+        if not self._is_manually_edited_entry(entry):
+            if isinstance(payload.get("rule_report"), dict):
+                solver_rule_report = dict(payload.get("rule_report") or {})
+            elif isinstance(entry.get("rule_report"), dict):
+                solver_rule_report = dict(entry.get("rule_report") or {})
 
+        materials = self._extract_materials_for_payload(payload)
         symmetry_line = bool(payload.get("symmetry_line", True))
-        return grid, panel_names, solver_rule_report, symmetry_line
+        return grid, panel_names, solver_rule_report, materials, symmetry_line
 
     def _on_export_detailed_pdf(self) -> None:
         thread = self._detailed_pdf_thread
@@ -1542,7 +2789,7 @@ class ResultsPanel(QWidget):
             return
 
         try:
-            grid, panel_names, solver_rule_report, symmetry_line = self._extract_entry_for_detailed_report(entry)
+            grid, panel_names, solver_rule_report, materials, symmetry_line = self._extract_entry_for_detailed_report(entry)
         except Exception as exc:
             QMessageBox.warning(
                 self,
@@ -1552,9 +2799,7 @@ class ResultsPanel(QWidget):
             return
 
         payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
-        default_name = (
-            f"detailed_report_run{payload.get('run_id', '')}_id{payload.get('solution_id', '')}.pdf"
-        )
+        default_name = f"{self._entry_export_stem(entry, prefix='detailed_report')}.pdf"
         file_path, _ = QFileDialog.getSaveFileName(
             self,
             self.tr("Export Detailed PDF"),
@@ -1572,6 +2817,7 @@ class ResultsPanel(QWidget):
             grid=grid,
             panel_names=panel_names,
             solver_rule_report=solver_rule_report,
+            materials=materials,
             output_pdf_path=str(output_pdf),
             artifacts_dir=str(artifacts_dir),
             symmetry_line=symmetry_line,
@@ -1622,6 +2868,65 @@ class ResultsPanel(QWidget):
         self._detailed_pdf_thread = None
         self._set_detailed_export_available(self._selected_leaderboard_entry is not None)
 
+    def _on_calculate_abd(self) -> None:
+        thread = self._abd_thread
+        if thread is not None and thread.isRunning():
+            return
+        try:
+            grid, panel_names, materials = self._current_abd_source()
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                self.tr("ABD Calculation"),
+                self.tr("Cannot prepare ABD input: {error}").format(error=exc),
+            )
+            self._update_abd_button_state()
+            return
+
+        worker = _AbdReportWorker(
+            grid=grid,
+            panel_names=panel_names,
+            materials=materials,
+        )
+        thread = QThread(self)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.completed.connect(self._on_abd_completed)
+        worker.failed.connect(self._on_abd_failed)
+        worker.finished.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._on_abd_worker_finished)
+        self._abd_worker = worker
+        self._abd_thread = thread
+        self._set_abd_available(False, self.tr("ABD calculation in progress."))
+        thread.start()
+
+    @Slot(dict)
+    def _on_abd_completed(self, report: Dict[str, Any]) -> None:
+        dialog = AbdReportDialog(report=report, parent=self)
+        dialog.finished.connect(lambda _result=0: self._on_abd_dialog_finished())
+        self._abd_report_dialog = dialog
+        dialog.exec()
+
+    @Slot()
+    def _on_abd_dialog_finished(self) -> None:
+        self._abd_report_dialog = None
+
+    @Slot(str)
+    def _on_abd_failed(self, error: str) -> None:
+        QMessageBox.warning(
+            self,
+            self.tr("ABD Calculation Failed"),
+            self.tr("Failed to compute ABD report: {error}").format(error=error),
+        )
+
+    @Slot()
+    def _on_abd_worker_finished(self) -> None:
+        self._abd_worker = None
+        self._abd_thread = None
+        self._update_abd_button_state()
+
     def _render_entry_png(self, *, entry: Dict[str, Any], output_path: Path) -> None:
         payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
         grid = payload.get("grid")
@@ -1631,12 +2936,7 @@ class ResultsPanel(QWidget):
 
         from sst.visualization.render_sst import render_sst
 
-        panel_names: List[str] = []
-        raw_panels = payload.get("panel_names")
-        if isinstance(raw_panels, list) and all(isinstance(p, str) for p in raw_panels):
-            panel_names = [str(p) for p in raw_panels]
-        if not panel_names and grid_norm and isinstance(grid_norm[0], list):
-            panel_names = [f"P{i + 1}" for i in range(len(grid_norm[0]))]
+        panel_names = self._resolve_visual_panel_headers(payload=payload, grid=grid_norm)
 
         symmetry_line = bool(payload.get("symmetry_line", True))
         render_sst(
@@ -1647,7 +2947,96 @@ class ResultsPanel(QWidget):
             output_path=str(output_path),
         )
 
+    @staticmethod
+    def _write_json_file(path: Path, payload: Dict[str, Any]) -> None:
+        path.write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    def _export_collection_entry(
+        self,
+        *,
+        out_dir: Path,
+        file_prefix: str,
+        entry: Dict[str, Any],
+        rank: int,
+        collection_summary: Dict[str, Any],
+    ) -> None:
+        solution_id = entry.get("solution_id") or rank
+        json_path = out_dir / f"{file_prefix}_{rank}_{solution_id}.json"
+        png_path = out_dir / f"{file_prefix}_{rank}_{solution_id}.png"
+        export_payload: Dict[str, Any] = {
+            "rank": rank,
+            "entry_kind": self._entry_kind(entry),
+            "entry": entry,
+        }
+        export_payload.update(collection_summary)
+        self._write_json_file(json_path, export_payload)
+        try:
+            self._render_entry_png(entry=entry, output_path=png_path)
+        except Exception:
+            pass
+
+    def _manual_variants_export_summary(self) -> Dict[str, Any]:
+        entries = self._manual_variant_entries()
+        return {
+            "collection_kind": "manual_variants",
+            "selector": "variants",
+            "live_run_id": int(self._live_run_id) if self._live_run_id is not None else None,
+            "exported_at_ms": int(time.time() * 1000),
+            "variant_count": len(entries),
+            "topn": [
+                {
+                    "rank": idx + 1,
+                    "solution_id": entry.get("solution_id"),
+                    "soft_penalty_total": self._entry_penalty_display_text(entry),
+                    "found_elapsed_ms": entry.get("found_elapsed_ms"),
+                    "signature": entry.get("signature"),
+                    "status": entry.get("status"),
+                    "entry_kind": self._entry_kind(entry),
+                    "source_run_id": self._manual_edit_payload(entry).get("source_run_id"),
+                    "source_solution_id": self._manual_edit_payload(entry).get("source_solution_id"),
+                }
+                for idx, entry in enumerate(entries)
+            ],
+        }
+
     def _on_save_run(self) -> None:
+        if self._variants_view_selected(self._selected_run_id):
+            entries = self._manual_variant_entries()
+            if not entries:
+                return
+
+            out_dir = QFileDialog.getExistingDirectory(self, self.tr("Save Run Export"), "")
+            if not out_dir:
+                return
+            out_path = Path(out_dir)
+            out_path.mkdir(parents=True, exist_ok=True)
+
+            summary = self._manual_variants_export_summary()
+            self._write_json_file(out_path / "run_summary.json", summary)
+            self._write_json_file(out_path / "variants_summary.json", summary)
+
+            for idx, entry in enumerate(entries):
+                self._export_collection_entry(
+                    out_dir=out_path,
+                    file_prefix="variant",
+                    entry=entry,
+                    rank=idx + 1,
+                    collection_summary={
+                        "collection_kind": "manual_variants",
+                        "selector": "variants",
+                    },
+                )
+
+            QMessageBox.information(
+                self,
+                self.tr("Export Successful"),
+                self.tr("Run exported to {path}").format(path=out_path),
+            )
+            return
+
         snapshot = self._selected_run_snapshot()
         if snapshot is None:
             return
@@ -1669,46 +3058,40 @@ class ResultsPanel(QWidget):
             "effective_auto_next_penalty": snapshot.effective_auto_next_penalty,
             "bans_applied": snapshot.bans_applied,
             "exported_at_ms": int(time.time() * 1000),
+            "collection_kind": "solver_run",
             "topn": [
                 {
                     "rank": idx + 1,
                     "solution_id": e.get("solution_id"),
-                    "soft_penalty_total": e.get("soft_penalty_total"),
+                    "soft_penalty_total": self._entry_penalty_display_text(e),
                     "found_elapsed_ms": e.get("found_elapsed_ms"),
                     "signature": e.get("signature"),
                     "status": e.get("status"),
+                    "entry_kind": self._entry_kind(e),
                 }
                 for idx, e in enumerate(entries)
             ],
         }
-        (out_path / "run_summary.json").write_text(
-            json.dumps(run_summary, indent=2), encoding="utf-8"
-        )
+        self._write_json_file(out_path / "run_summary.json", run_summary)
 
         for idx, entry in enumerate(entries):
-            rank = idx + 1
-            solution_id = entry.get("solution_id") or rank
-            json_path = out_path / f"solution_{rank}_{solution_id}.json"
-            png_path = out_path / f"solution_{rank}_{solution_id}.png"
-
-            solution_obj = {
-                "rank": rank,
-                "run_id": snapshot.run_id,
-                "seed": snapshot.seed,
-                "mode": snapshot.mode,
-                "next_count": snapshot.next_count,
-                "ban_count": snapshot.ban_count,
-                "effective_auto_next_time_sec": snapshot.effective_auto_next_time_sec,
-                "effective_auto_next_penalty": snapshot.effective_auto_next_penalty,
-                "bans_applied": snapshot.bans_applied,
-                "entry": entry,
-            }
-            json_path.write_text(json.dumps(solution_obj, indent=2), encoding="utf-8")
-            try:
-                self._render_entry_png(entry=entry, output_path=png_path)
-            except Exception:
-                # PNG is best-effort; keep JSON export robust.
-                pass
+            self._export_collection_entry(
+                out_dir=out_path,
+                file_prefix="solution",
+                entry=entry,
+                rank=idx + 1,
+                collection_summary={
+                    "run_id": snapshot.run_id,
+                    "seed": snapshot.seed,
+                    "mode": snapshot.mode,
+                    "next_count": snapshot.next_count,
+                    "ban_count": snapshot.ban_count,
+                    "effective_auto_next_time_sec": snapshot.effective_auto_next_time_sec,
+                    "effective_auto_next_penalty": snapshot.effective_auto_next_penalty,
+                    "bans_applied": snapshot.bans_applied,
+                    "collection_kind": "solver_run",
+                },
+            )
 
         QMessageBox.information(
             self,
@@ -1726,9 +3109,10 @@ class ResultsPanel(QWidget):
         root = Path(out_dir) / "session_export"
         runs_root = root / "runs"
         runs_root.mkdir(parents=True, exist_ok=True)
+        variants_root = root / "manual_variants"
 
         archived_run_ids: List[int] = []
-        for idx in range(1, self._run_selector_combo.count()):
+        for idx in range(1, self._run_selector_combo.actual_count()):
             data = self._run_selector_combo.itemData(idx)
             try:
                 if data is not None:
@@ -1741,6 +3125,10 @@ class ResultsPanel(QWidget):
             "exported_at_ms": int(time.time() * 1000),
             "live_run_id": int(self._live_run_id),
             "runs": [],
+            "manual_variants": {
+                "count": len(self._manual_variants),
+                "selector": "variants",
+            },
         }
 
         for run_id in run_ids:
@@ -1762,49 +3150,40 @@ class ResultsPanel(QWidget):
                 "effective_auto_next_penalty": snap.effective_auto_next_penalty,
                 "bans_applied": snap.bans_applied,
                 "exported_at_ms": int(time.time() * 1000),
+                "collection_kind": "solver_run",
                 "topn": [
                     {
                         "rank": idx + 1,
                         "solution_id": e.get("solution_id"),
-                        "soft_penalty_total": e.get("soft_penalty_total"),
+                        "soft_penalty_total": self._entry_penalty_display_text(e),
                         "found_elapsed_ms": e.get("found_elapsed_ms"),
                         "signature": e.get("signature"),
                         "status": e.get("status"),
+                        "entry_kind": self._entry_kind(e),
                     }
                     for idx, e in enumerate(entries)
                 ],
             }
-            (run_dir / "run_summary.json").write_text(
-                json.dumps(run_summary, indent=2), encoding="utf-8"
-            )
+            self._write_json_file(run_dir / "run_summary.json", run_summary)
 
             for idx, entry in enumerate(entries):
-                rank = idx + 1
-                solution_id = entry.get("solution_id") or rank
-                json_path = sol_dir / f"solution_{rank}_{solution_id}.json"
-                png_path = sol_dir / f"solution_{rank}_{solution_id}.png"
-                json_path.write_text(
-                    json.dumps(
-                        {
-                            "rank": rank,
-                            "run_id": snap.run_id,
-                            "seed": snap.seed,
-                            "mode": snap.mode,
-                            "next_count": snap.next_count,
-                            "ban_count": snap.ban_count,
-                            "effective_auto_next_time_sec": snap.effective_auto_next_time_sec,
-                            "effective_auto_next_penalty": snap.effective_auto_next_penalty,
-                            "bans_applied": snap.bans_applied,
-                            "entry": entry,
-                        },
-                        indent=2,
-                    ),
-                    encoding="utf-8",
+                self._export_collection_entry(
+                    out_dir=sol_dir,
+                    file_prefix="solution",
+                    entry=entry,
+                    rank=idx + 1,
+                    collection_summary={
+                        "run_id": snap.run_id,
+                        "seed": snap.seed,
+                        "mode": snap.mode,
+                        "next_count": snap.next_count,
+                        "ban_count": snap.ban_count,
+                        "effective_auto_next_time_sec": snap.effective_auto_next_time_sec,
+                        "effective_auto_next_penalty": snap.effective_auto_next_penalty,
+                        "bans_applied": snap.bans_applied,
+                        "collection_kind": "solver_run",
+                    },
                 )
-                try:
-                    self._render_entry_png(entry=entry, output_path=png_path)
-                except Exception:
-                    pass
 
             session_summary["runs"].append(
                 {
@@ -1821,9 +3200,24 @@ class ResultsPanel(QWidget):
                 }
             )
 
-        (root / "session_summary.json").write_text(
-            json.dumps(session_summary, indent=2), encoding="utf-8"
-        )
+        if self._manual_variants:
+            variants_root.mkdir(parents=True, exist_ok=True)
+            variants_summary = self._manual_variants_export_summary()
+            self._write_json_file(variants_root / "variants_summary.json", variants_summary)
+            session_summary["manual_variants"]["items"] = list(variants_summary.get("topn", []))
+            for idx, entry in enumerate(self._manual_variant_entries()):
+                self._export_collection_entry(
+                    out_dir=variants_root,
+                    file_prefix="variant",
+                    entry=entry,
+                    rank=idx + 1,
+                    collection_summary={
+                        "collection_kind": "manual_variants",
+                        "selector": "variants",
+                    },
+                )
+
+        self._write_json_file(root / "session_summary.json", session_summary)
 
         QMessageBox.information(
             self,
@@ -1845,7 +3239,7 @@ class ResultsPanel(QWidget):
             file_path, _ = QFileDialog.getSaveFileName(
                 self,
                 self.tr("Export Image"),
-                f"solution_run{payload.get('run_id','')}_id{payload.get('solution_id','')}.png",
+                f"{self._entry_export_stem(entry, prefix='solution')}.png",
                 self.tr("PNG Files (*.png)"),
             )
             if not file_path:
@@ -1853,12 +3247,7 @@ class ResultsPanel(QWidget):
             try:
                 from sst.visualization.render_sst import render_sst
 
-                panel_names: List[str] = []
-                raw_panels = payload.get("panel_names")
-                if isinstance(raw_panels, list) and all(isinstance(p, str) for p in raw_panels):
-                    panel_names = [str(p) for p in raw_panels]
-                if not panel_names and grid_norm and isinstance(grid_norm[0], list):
-                    panel_names = [f"P{i + 1}" for i in range(len(grid_norm[0]))]
+                panel_names = self._resolve_visual_panel_headers(payload=payload, grid=grid_norm)
 
                 symmetry_line = bool(payload.get("symmetry_line", True))
                 render_sst(
@@ -1965,11 +3354,15 @@ class ResultsPanel(QWidget):
         self._topn_toggle_button.setText(self.tr("Top-N Live Leaderboard"))
         self._run_selector_label.setText(self.tr("Run:"))
         self._go_live_button.setText(self.tr("Go to Live"))
-        self._history_indicator_label.setText(
-            self.tr("Viewing history — live updates continue in background")
-        )
-        self._run_selector_combo.setItemText(0, self.tr("Live (current run)"))
-        for idx in range(1, self._run_selector_combo.count()):
+        self._ensure_variants_selector_entry()
+        if self._run_selector_combo.actual_count() > 0:
+            self._run_selector_combo.setItemText(0, self.tr("All (session)"))
+        live_selector_index = self._live_selector_index()
+        if live_selector_index >= 0:
+            self._run_selector_combo.setItemText(live_selector_index, self.tr("Live (current run)"))
+        for idx in range(1, self._run_selector_combo.actual_count()):
+            if idx == live_selector_index:
+                continue
             data = self._run_selector_combo.itemData(idx)
             try:
                 run_id = int(data)
@@ -1986,6 +3379,7 @@ class ResultsPanel(QWidget):
         self._leaderboard_table.setHorizontalHeaderLabels(
             [
                 self.tr("Rank"),
+                self.tr("Run"),
                 self.tr("Penalty"),
                 self.tr("Found (s)"),
                 self.tr("Solution ID"),
@@ -1998,14 +3392,19 @@ class ResultsPanel(QWidget):
         if self._preview_stack.currentWidget() == self._preview_label and self._preview_label.pixmap() is None:
             self._preview_label.setText(self.tr("No solution to display"))
 
+        self._calculate_abd_button.setText(self.tr("Calculate ABD"))
+        self._edit_solution_button.setText(self.tr("Edit Solution…"))
         self._export_json_button.setText(self.tr("Export JSON"))
         self._export_png_button.setText(self.tr("Export PNG"))
+        self._export_excel_button.setText(self.tr("Export Excel"))
         self._export_detailed_pdf_button.setText(self.tr("Export Detailed PDF"))
         self._open_folder_button.setText(self.tr("Open Folder"))
         self._save_run_button.setText(self.tr("Save Run…"))
         self._save_session_button.setText(self.tr("Save Session…"))
 
+        self._update_history_indicator()
         self._update_session_stats()
+        self._update_abd_button_state()
 
     def clear(self) -> None:
         """Clear all results."""
@@ -2020,5 +3419,9 @@ class ResultsPanel(QWidget):
         self._details_text.setText("")
         self._export_json_button.setEnabled(False)
         self._export_png_button.setEnabled(False)
+        self._export_excel_button.setEnabled(False)
+        self._edit_solution_button.setEnabled(False)
         self._open_folder_button.setEnabled(False)
         self._set_detailed_export_available(False)
+        self._set_abd_available(False, self.tr("Select a solution first."))
+        self._set_abd_available(False, self.tr("Select a solution first."))

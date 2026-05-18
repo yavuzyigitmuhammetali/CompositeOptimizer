@@ -20,7 +20,7 @@ def test_static_consistency_success(monkeypatch):
     assert result.step_id == TestStepId.STATIC_CONSISTENCY
     assert result.status == StepStatus.SUCCESS
     assert result.is_final is True
-    assert "Statik tutarlilik" in result.summary
+    assert "Static consistency check" in result.summary
 
 
 def test_static_consistency_tags_rule_name_on_error(monkeypatch):

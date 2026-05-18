@@ -8,9 +8,13 @@ from typing import Dict
 from PySide6.QtCore import QLibraryInfo, QLocale, QObject, QSettings, QTranslator, Signal
 from PySide6.QtWidgets import QApplication
 
-LANGUAGE_SYSTEM = "system"
-LANGUAGE_EN_US = "en_US"
-LANGUAGE_TR_TR = "tr_TR"
+from sst.locale_utils import (
+    LANGUAGE_EN_US,
+    LANGUAGE_SYSTEM,
+    LANGUAGE_TR_TR,
+    build_locale_resolution,
+    normalize_requested_language,
+)
 
 
 @dataclass(frozen=True)
@@ -22,7 +26,7 @@ class LanguageOption:
 LANGUAGE_OPTIONS: tuple[LanguageOption, ...] = (
     LanguageOption(LANGUAGE_SYSTEM, "System"),
     LanguageOption(LANGUAGE_EN_US, "English"),
-    LanguageOption(LANGUAGE_TR_TR, "Turkce"),
+    LanguageOption(LANGUAGE_TR_TR, "Türkçe"),
 )
 
 
@@ -38,20 +42,17 @@ class TranslationManager(QObject):
         self._settings = QSettings()
         self._app_translator: QTranslator | None = None
         self._qt_translator: QTranslator | None = None
-        self._current_language: str = LANGUAGE_SYSTEM
+        self._current_language: str = LANGUAGE_EN_US
         self._effective_locale: str = QLocale.system().name()
 
     def supported_languages(self) -> Dict[str, str]:
         return {opt.code: opt.label for opt in LANGUAGE_OPTIONS}
 
     def saved_language(self) -> str:
-        value = self._settings.value("ui/language", LANGUAGE_SYSTEM)
+        value = self._settings.value("ui/language", LANGUAGE_EN_US)
         if isinstance(value, bytes):
             value = value.decode("utf-8", errors="ignore")
-        code = str(value or LANGUAGE_SYSTEM)
-        if code not in self.supported_languages():
-            return LANGUAGE_SYSTEM
-        return code
+        return normalize_requested_language(str(value or LANGUAGE_EN_US), fallback=LANGUAGE_EN_US)
 
     def current_language(self) -> str:
         return self._current_language
@@ -63,18 +64,17 @@ class TranslationManager(QObject):
         self.set_language(self.saved_language(), persist=False)
 
     def set_language(self, code: str, *, persist: bool = True) -> bool:
-        normalized = str(code or LANGUAGE_SYSTEM)
-        if normalized not in self.supported_languages():
-            normalized = LANGUAGE_SYSTEM
-
-        requested_locale = QLocale.system().name() if normalized == LANGUAGE_SYSTEM else normalized
-        locale_candidates = self._locale_candidates(requested_locale)
+        normalized = normalize_requested_language(code, fallback=LANGUAGE_SYSTEM)
+        resolution = build_locale_resolution(
+            normalized,
+            system_locale=QLocale.system().name(),
+        )
 
         app_translator = QTranslator(self)
         app_loaded = self._load_translator(
             translator=app_translator,
             prefix="sst_",
-            locale_candidates=locale_candidates,
+            locale_candidates=list(resolution.translator_candidates),
             directory=self._i18n_dir,
         )
 
@@ -82,7 +82,7 @@ class TranslationManager(QObject):
         qt_loaded = self._load_translator(
             translator=qt_translator,
             prefix="qtbase_",
-            locale_candidates=locale_candidates,
+            locale_candidates=list(resolution.translator_candidates),
             directory=Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)),
         )
 
@@ -100,7 +100,7 @@ class TranslationManager(QObject):
             self._app.installTranslator(self._app_translator)
 
         self._current_language = normalized
-        self._effective_locale = locale_candidates[0]
+        self._effective_locale = resolution.ui_locale
 
         if persist:
             self._settings.setValue("ui/language", normalized)
@@ -110,19 +110,7 @@ class TranslationManager(QObject):
 
     @staticmethod
     def _locale_candidates(locale: str) -> list[str]:
-        base = str(locale or "").strip()
-        if not base:
-            base = LANGUAGE_EN_US
-        parts = base.split("_", maxsplit=1)
-        language_only = parts[0]
-        candidates = [base]
-        if language_only and language_only not in candidates:
-            candidates.append(language_only)
-        if LANGUAGE_EN_US not in candidates:
-            candidates.append(LANGUAGE_EN_US)
-        if "en" not in candidates:
-            candidates.append("en")
-        return candidates
+        return list(build_locale_resolution(locale, system_locale=locale).translator_candidates)
 
     @staticmethod
     def _load_translator(

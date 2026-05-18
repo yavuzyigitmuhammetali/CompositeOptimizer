@@ -187,15 +187,22 @@ artifacts/ui_runs/<timestamp>_<job_id>/
 
 ### Internationalization (i18n)
 
-The UI uses Qt's translation mechanism. Translation files are in `i18n/`:
-- `sst_en_US.ts` - English (US) template
+The UI uses Qt's translation mechanism and ships with:
+- `en_US`
+- `tr_TR`
+
+Translation files are in `i18n/`:
+- `sst_en_US.ts`
+- `sst_tr_TR.ts`
 
 To add a new language:
-1. Copy `sst_en_US.ts` to `sst_<locale>.ts`
-2. Translate strings using Qt Linguist
-3. Compile with `lrelease` to generate `.qm` files
+1. Add a new `sst_<locale>.ts` file in `i18n/`
+2. Refresh sources with `pyside6-lupdate`
+3. Translate the new `.ts` file in Qt Linguist or your preferred workflow
+4. Compile `.qm` files with `pyside6-lrelease`
+5. Run `python -m tools.i18n_audit` before shipping
 
-Currently shipping English-only.
+Display-layer localization applies to UI text, dialogs, validation/help content, and report/export captions. Machine-facing JSON/request/session keys remain English and stable by design.
 
 ## Drop-Off Strategies (Basic Mode)
 
@@ -206,16 +213,24 @@ Default behavior (if not specified) is `FAST`.
 **Strategies:**
 - `FAST`: anti-packaging + surface guard.
 - `SAWTOOTH`: anti-packaging + surface guard + valley sawtooth objective (encourages a zig-zag drop-front with more local minima across boundaries).
+- `SAWTOOTH_ANGLE`: `SAWTOOTH` + per-angle valley shaping.
+- `PLY_DROP_ALTERNATION`: prioritizes alternating same-angle drops across consecutive boundaries, then anti-packaging, then surface guard.
+- `SAME_ANGLE_ORDER_BREAK`: prioritizes breaking monotonic row ordering within the same angle over a configurable row window, then same-angle alternation, anti-packaging, and surface guard.
 
 **Strategy id normalization / aliases:**
 - Case-insensitive; spaces and hyphens normalized to underscores.
-- Allowed ids: `FAST`, `SAWTOOTH`.
+- Allowed ids: `FAST`, `SAWTOOTH`, `SAWTOOTH_ANGLE`, `PLY_DROP_ALTERNATION`, `SAME_ANGLE_ORDER_BREAK`.
 - Legacy ids (`BALANCED`, `BEST`, `MULTI_PANEL`, `SURFACE_GUARD`, `DROP_AREA_BALANCE`, `SYMMETRIC_UNIFORM`, and known aliases) map to `SAWTOOTH` with a note.
+- Legacy `SAWTOOTH_CROSS` maps to `PLY_DROP_ALTERNATION` with a note.
 
 **Key params (clamped):**
 - `surface_guard_rows`: 0..R/4 (R = max thickness). UI uses the default.
 - `valley_count_weight`: int >= 0 (SAWTOOTH only; UI control)
 - `valley_depth_weight`: int >= 0 (SAWTOOTH only; UI control)
+- `angle_valley_count_weight`: int >= 0 (SAWTOOTH_ANGLE only; UI control)
+- `angle_valley_depth_weight`: int >= 0 (SAWTOOTH_ANGLE only; UI control)
+- `cross_boundary_weight`: int >= 0 (`PLY_DROP_ALTERNATION` and `SAME_ANGLE_ORDER_BREAK`; UI control)
+- `same_angle_order_window`: int >= 3 (`SAME_ANGLE_ORDER_BREAK` only; UI control, default `3`)
 - `strict_strategy_id`: bool (API-only; when true, unknown strategy ids return INVALID_INPUT)
 
 **Drop quality metrics (compare strategies):**

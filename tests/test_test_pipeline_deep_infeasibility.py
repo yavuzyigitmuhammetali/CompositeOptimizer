@@ -73,9 +73,11 @@ def test_deep_infeasibility_prunes_supersets_after_single_hit(monkeypatch):
 
     assert result.step_id == TestStepId.INFEASIBILITY_ANALYSIS
     assert result.status == StepStatus.WARNING
-    assert any("Symmetry kurali kapatildiginda imkansizlik giderildi." in msg for msg in result.messages)
+    assert any(
+        "Disabling Symmetry resolves the infeasibility." in msg for msg in result.messages
+    )
     assert not any(
-        "DropOffPairing + Symmetry kurallari birlikte kapatildiginda imkansizlik giderildi." in msg
+        "Disabling DropOffPairing + Symmetry together resolves the infeasibility." in msg
         for msg in result.messages
     )
     assert result.data is not None
@@ -129,7 +131,10 @@ def test_deep_infeasibility_prunes_triples_after_pair_hit(monkeypatch):
 
     assert result.step_id == TestStepId.INFEASIBILITY_ANALYSIS
     assert result.status == StepStatus.WARNING
-    assert any("A + D kurallari birlikte kapatildiginda imkansizlik giderildi." in msg for msg in result.messages)
+    assert any(
+        "Disabling A + D together resolves the infeasibility." in msg
+        for msg in result.messages
+    )
     assert result.data is not None
     assert result.data.get("tested_combinations") == 12
     assert result.data.get("skipped_combinations") == 3

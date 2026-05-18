@@ -7,12 +7,12 @@ import logging
 import sys
 from importlib import metadata
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import QApplication
 
 from sst.ui.i18n import get_translation_manager
 from sst.ui.main_window import MainWindow
-from sst.ui.theme import DEFAULT_THEME, build_stylesheet, normalize_theme_id
+from sst.ui.theme import DEFAULT_THEME, apply_theme_to_app, normalize_theme_id
 
 
 def _startup_logger() -> logging.Logger:
@@ -46,14 +46,14 @@ def _log_runtime_versions() -> None:
 def run_app() -> int:
     """Run the application and return exit code."""
     _log_runtime_versions()
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, True)
     app = QApplication(sys.argv)
     app.setApplicationName("SST Composite Optimizer")
     app.setOrganizationName("Turkish Aerospace Industries - TUSAŞ")
     app.setApplicationVersion("1.0.0")
-    app.setStyle("Fusion")
     theme_value = QSettings().value("ui/theme", DEFAULT_THEME)
     theme_id = normalize_theme_id(str(theme_value or DEFAULT_THEME))
-    app.setStyleSheet(build_stylesheet(theme_id))
+    apply_theme_to_app(app, theme_id)
 
     translation_manager = get_translation_manager(app)
     translation_manager.apply_startup_language()

@@ -192,6 +192,108 @@ def test_rule_panel_sawtooth_angle_shows_angle_valley_weight_controls(qapp):
 
 
 @pytest.mark.smoke
+def test_rule_panel_ply_drop_alternation_shows_cross_weight_control(qapp):
+    from PySide6.QtTest import QTest
+
+    from sst.ui.panels.rule_panel import RuleSetPanel
+
+    panel = RuleSetPanel()
+    panel.show()
+    QTest.qWait(20)
+
+    assert panel._drop_strategy_combo is not None
+    assert panel._drop_cross_boundary_spin is not None
+    assert panel._drop_same_angle_order_window_spin is not None
+    assert panel._drop_valley_count_spin is not None
+    assert panel._drop_valley_depth_spin is not None
+
+    alt_idx = panel._drop_strategy_combo.findData("PLY_DROP_ALTERNATION")
+    assert alt_idx >= 0
+    panel._drop_strategy_combo.setCurrentIndex(alt_idx)
+    QTest.qWait(20)
+    assert panel._drop_cross_boundary_spin.isVisible()
+    assert not panel._drop_same_angle_order_window_spin.isVisible()
+    assert not panel._drop_valley_count_spin.isVisible()
+    assert not panel._drop_valley_depth_spin.isVisible()
+
+    panel._drop_cross_boundary_spin.setValue(6)
+    cfg = panel.get_drop_off_config()
+    params = cfg.get("params") or {}
+    assert cfg.get("strategy_id") == "PLY_DROP_ALTERNATION"
+    assert int(params.get("cross_boundary_weight")) == 6
+    assert "valley_count_weight" not in params
+
+    assert panel.set_profile_config(
+        rules=[],
+        drop_off={
+            "enabled": True,
+            "strategy_id": "SAWTOOTH_CROSS",
+            "weight": 10,
+            "params": {"cross_boundary_weight": 12},
+        },
+        emit_changed=False,
+    )
+    cfg = panel.get_drop_off_config()
+    params = cfg.get("params") or {}
+    assert cfg.get("strategy_id") == "PLY_DROP_ALTERNATION"
+    assert int(params.get("cross_boundary_weight")) == 12
+
+    panel.close()
+
+
+@pytest.mark.smoke
+def test_rule_panel_same_angle_order_break_shows_cross_weight_control(qapp):
+    from PySide6.QtTest import QTest
+
+    from sst.ui.panels.rule_panel import RuleSetPanel
+
+    panel = RuleSetPanel()
+    panel.show()
+    QTest.qWait(20)
+
+    assert panel._drop_strategy_combo is not None
+    assert panel._drop_cross_boundary_spin is not None
+    assert panel._drop_same_angle_order_window_spin is not None
+
+    idx = panel._drop_strategy_combo.findData("SAME_ANGLE_ORDER_BREAK")
+    assert idx >= 0
+    panel._drop_strategy_combo.setCurrentIndex(idx)
+    QTest.qWait(20)
+    assert panel._drop_cross_boundary_spin.isVisible()
+    assert panel._drop_same_angle_order_window_spin.isVisible()
+    assert not panel._drop_valley_count_spin.isVisible()
+    assert not panel._drop_valley_depth_spin.isVisible()
+
+    panel._drop_cross_boundary_spin.setValue(8)
+    panel._drop_same_angle_order_window_spin.setValue(5)
+    cfg = panel.get_drop_off_config()
+    params = cfg.get("params") or {}
+    assert cfg.get("strategy_id") == "SAME_ANGLE_ORDER_BREAK"
+    assert int(params.get("cross_boundary_weight")) == 8
+    assert int(params.get("same_angle_order_window")) == 5
+
+    assert panel.set_profile_config(
+        rules=[],
+        drop_off={
+            "enabled": True,
+            "strategy_id": "SAME_ANGLE_ORDER_BREAK",
+            "weight": 10,
+            "params": {
+                "cross_boundary_weight": 12,
+                "same_angle_order_window": 6,
+            },
+        },
+        emit_changed=False,
+    )
+    cfg = panel.get_drop_off_config()
+    params = cfg.get("params") or {}
+    assert int(params.get("cross_boundary_weight")) == 12
+    assert int(params.get("same_angle_order_window")) == 6
+
+    panel.close()
+
+
+@pytest.mark.smoke
 def test_rule_panel_cards_drive_detail_editor_and_selection(qapp):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
@@ -288,6 +390,7 @@ def test_rule_panel_detail_help_button_has_hover_and_full_props_dialog(qapp, mon
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
 
+    from sst.ui.i18n import LANGUAGE_EN_US, get_translation_manager
     from sst.ui.panels.rule_panel import RuleSetPanel
 
     opened = []
@@ -304,6 +407,9 @@ def test_rule_panel_detail_help_button_has_hover_and_full_props_dialog(qapp, mon
 
     monkeypatch.setattr("sst.ui.widgets.help_hint.ContextHelpDialog.exec", _fake_exec, raising=True)
 
+    manager = get_translation_manager(qapp)
+    manager.set_language(LANGUAGE_EN_US, persist=False)
+
     panel = RuleSetPanel()
     panel.show()
     QTest.qWait(20)
@@ -312,7 +418,7 @@ def test_rule_panel_detail_help_button_has_hover_and_full_props_dialog(qapp, mon
     help_button = panel._rule_detail_help_button
     assert help_button.text() == "?"
     assert help_button.isVisible()
-    assert "detay" in help_button.toolTip().lower()
+    assert "click for strategy meanings" in help_button.toolTip().lower()
 
     # Drop-Off card is selected by default; help should include strategy props.
     help_button.click()
@@ -325,13 +431,14 @@ def test_rule_panel_detail_help_button_has_hover_and_full_props_dialog(qapp, mon
     card = panel._rule_cards["GeneralDisorientation"]
     QTest.mouseClick(card, Qt.MouseButton.LeftButton)
     QTest.qWait(10)
-    assert "Limit angle change" in help_button.toolTip()
+    assert "limits orientation jumps between neighboring plies" in help_button.toolTip().lower()
 
     help_button.click()
-    assert "GeneralDisorientation" in opened[-1]["title"]
+    assert "Adjacent Angle Change" in opened[-1]["title"]
     assert any("max_delta_deg" in line for line in opened[-1]["detail_lines"])
     assert any("allow_pm45_adjacency" in line for line in opened[-1]["detail_lines"])
-    assert any("Current Config" in line for line in opened[-1]["detail_lines"])
+    assert any("Current selection" in line for line in opened[-1]["detail_lines"])
+    assert not any("Tikla" in line or "Kisa ozet" in line for line in opened[-1]["detail_lines"])
 
     # Every rule card should provide a short hover hint when selected.
     for rule_key, rule_card in panel._rule_cards.items():
@@ -341,6 +448,47 @@ def test_rule_panel_detail_help_button_has_hover_and_full_props_dialog(qapp, mon
         assert help_button.toolTip().strip()
 
     panel.close()
+
+
+@pytest.mark.smoke
+def test_context_help_dialog_uses_scroll_layout_and_fits_screen(qapp):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from sst.ui.widgets.help_hint import ContextHelpContent, ContextHelpDialog
+
+    dialog = ContextHelpDialog(
+        content=ContextHelpContent(
+            short_hint="hint",
+            title="Rule Details",
+            intro_text="A long-form explanation should remain readable on smaller screens.",
+            detail_lines=(
+                "Purpose:",
+                "Explain the rule in plain language.",
+                "Parameters:",
+                "Alpha: First setting.",
+                "Beta: Second setting.",
+                "Technical keys:",
+                "rule_id=demo",
+                "param_alpha=true",
+            )
+            * 8,
+            visual_title="At a glance",
+            visual_lines=("Short summary", "Actionable next step"),
+            closing_note="Closing note",
+        )
+    )
+    dialog.show()
+    QTest.qWait(20)
+
+    assert dialog._scroll_area is not None
+    assert dialog._scroll_area.widgetResizable()
+    assert dialog._scroll_area.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    available = dialog._available_geometry()
+    assert dialog.width() <= available.width()
+    assert dialog.height() <= available.height()
+
+    dialog.close()
 
 
 @pytest.mark.smoke
@@ -371,7 +519,7 @@ def test_configure_panels_dialog_collapses_warning_details_by_default(qapp):
         == Qt.ScrollBarPolicy.ScrollBarAsNeeded
     )
     assert dialog._warnings_toggle.text().startswith("Warnings (")
-    assert "\u2022 " in dialog._warnings_label.text()
+    assert "&bull;" in dialog._warnings_label.text()
 
     dialog._warnings_toggle.setChecked(True)
     QTest.qWait(10)

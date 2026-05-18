@@ -186,21 +186,23 @@ def test_running_solve_locks_steps_1_2_3_and_unlocks_when_done(qapp, monkeypatch
 
 
 @pytest.mark.smoke
-def test_infeasible_result_redirects_to_rules_and_shows_warning(qapp, monkeypatch):
+def test_infeasible_result_redirects_to_rules_and_opens_rule_relaxation_test_lab(qapp, monkeypatch):
     from PySide6.QtTest import QTest
 
     worker = _FakeWorkerClient()
     from sst.ui.main_window import MainWindow, WorkflowStep
+    from sst.ui.test_pipeline.types import TestStepId
 
-    warnings = []
-
-    def _warning(_parent, title, text, *args, **kwargs):
-        warnings.append((str(title), str(text)))
-        return 0
-
-    monkeypatch.setattr("sst.ui.main_window.QMessageBox.warning", _warning)
+    opened_steps = []
 
     window = MainWindow(worker_client=worker)
+    monkeypatch.setattr(window, "_ask_infeasible_resolution_choice", lambda: "rules", raising=False)
+    monkeypatch.setattr(
+        window,
+        "_open_test_lab_dialog",
+        lambda *, auto_start_step=None: opened_steps.append(auto_start_step),
+        raising=False,
+    )
     _patch_window_for_smoke(
         window,
         solve_cfg={"mode": "test", "top_n": 3, "random_seed": 13},
@@ -222,29 +224,29 @@ def test_infeasible_result_redirects_to_rules_and_shows_warning(qapp, monkeypatc
     QTest.qWait(10)
 
     assert window._current_step == int(WorkflowStep.RULES)
-    assert warnings
-    assert "Imkansizlik durumu var" in warnings[-1][1]
-    assert "Test Lab" in warnings[-1][1]
+    assert opened_steps == [TestStepId.INFEASIBILITY_ANALYSIS]
 
     window.close()
 
 
 @pytest.mark.smoke
-def test_live_idle_infeasible_stops_solve_and_redirects_to_rules(qapp, monkeypatch):
+def test_live_idle_infeasible_stops_solve_and_opens_layout_relaxation_test_lab(qapp, monkeypatch):
     from PySide6.QtTest import QTest
 
     worker = _FakeWorkerClient()
     from sst.ui.main_window import MainWindow, WorkflowStep
+    from sst.ui.test_pipeline.types import TestStepId
 
-    warnings = []
-
-    def _warning(_parent, title, text, *args, **kwargs):
-        warnings.append((str(title), str(text)))
-        return 0
-
-    monkeypatch.setattr("sst.ui.main_window.QMessageBox.warning", _warning)
+    opened_steps = []
 
     window = MainWindow(worker_client=worker)
+    monkeypatch.setattr(window, "_ask_infeasible_resolution_choice", lambda: "layout", raising=False)
+    monkeypatch.setattr(
+        window,
+        "_open_test_lab_dialog",
+        lambda *, auto_start_step=None: opened_steps.append(auto_start_step),
+        raising=False,
+    )
     _patch_window_for_smoke(
         window,
         solve_cfg={
@@ -275,10 +277,69 @@ def test_live_idle_infeasible_stops_solve_and_redirects_to_rules(qapp, monkeypat
     assert not window._solve_mode_panel._is_running
     assert window._controller_mode_active is False
     assert window._current_step == int(WorkflowStep.RULES)
-    assert warnings
-    assert "Imkansizlik durumu var" in warnings[-1][1]
+    assert opened_steps == [TestStepId.LAYOUT_ADVISOR]
 
     window.close()
+
+
+@pytest.mark.smoke
+def test_layout_suggestion_apply_updates_counts_without_clearing_paint(qapp):
+    from sst.ui.main_window import MainWindow, WorkflowStep
+
+    window = MainWindow(worker_client=_FakeWorkerClient())
+    try:
+        assert window._basic_mode_panel.set_panels(
+            [
+                {"name": "P1", "count0": 2, "count90": 2, "count45": 0, "countm45": 0},
+                {"name": "P2", "count0": 1, "count90": 1, "count45": 0, "countm45": 0},
+            ],
+            emit_changed=False,
+        )
+        window._basic_mode_panel.set_rules_config([])
+        assert window._basic_mode_panel.set_explicit_paint_cells(
+            [{"row": 0, "panel": 1, "value": "90"}],
+            emit_changed=False,
+        )
+        window._go_to_step(int(WorkflowStep.RULES), source="test")
+
+        applied = window._apply_test_lab_layout_suggestion(
+            {
+                "total_deviation": 4,
+                "panel_counts": [
+                    {"name": "P1", "count0": 1, "count90": 1, "count45": 1, "countm45": 1},
+                    {"name": "P2", "count0": 0, "count90": 1, "count45": 1, "countm45": 0},
+                ],
+            }
+        )
+
+        assert applied is True
+        panels = window._basic_mode_panel.get_panels()
+        assert panels[0]["count0"] == 1
+        assert panels[0]["count45"] == 1
+        assert panels[1]["count90"] == 1
+        assert panels[1]["count45"] == 1
+        assert window._basic_mode_panel.get_explicit_paint_cells() == [
+            {"row": 0, "panel": 1, "value": "90"}
+        ]
+        assert window._current_step == int(WorkflowStep.INPUTS)
+    finally:
+        window.close()
+
+
+@pytest.mark.smoke
+def test_disable_test_lab_rules_turns_off_selected_rules(qapp):
+    from sst.ui.main_window import MainWindow
+
+    window = MainWindow(worker_client=_FakeWorkerClient())
+    try:
+        assert window._rule_panel._rule_widgets["MaxGrouping"].get_config()["enabled"] is True
+
+        applied = window._disable_test_lab_rules(["MaxGrouping"])
+
+        assert applied is True
+        assert window._rule_panel._rule_widgets["MaxGrouping"].get_config()["enabled"] is False
+    finally:
+        window.close()
 
 
 @pytest.mark.smoke
