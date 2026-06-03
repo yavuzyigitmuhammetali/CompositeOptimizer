@@ -113,7 +113,7 @@ class PaintGridDialog(QDialog):
             button.setMinimumWidth(70)
             button.clicked.connect(lambda _checked, value=tool: self._on_tool_selected(value))
             self._tool_buttons[tool] = button
-        tool_layout.addWidget(button)
+            tool_layout.addWidget(button)
         tool_layout.addStretch(1)
 
         self._clear_button = QPushButton(self.tr("Clear All"))

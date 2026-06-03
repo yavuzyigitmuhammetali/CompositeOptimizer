@@ -30,12 +30,14 @@ def qapp():
 @pytest.mark.smoke
 def test_paint_grid_dialog_click_flow(qapp):
     from sst.ui.panels.paint_grid_dialog import PaintGridDialog
+    from sst.ui.panels.paint_lock_logic import PAINT_TOOLS
 
     panels = [
         {"name": "P1", "count0": 2, "count90": 2, "count45": 0, "countm45": 0, "thickness": 4},
         {"name": "P2", "count0": 1, "count90": 1, "count45": 0, "countm45": 0, "thickness": 2},
     ]
     dialog = PaintGridDialog(rows=4, panels=panels, rules_config=[], explicit_cells=[])
+    assert all(dialog._tool_buttons[tool].parentWidget() is dialog._tool_group for tool in PAINT_TOOLS)
     assert dialog._details_toggle is not None
     assert dialog._details_scroll is not None
     assert not dialog._details_toggle.isChecked()
