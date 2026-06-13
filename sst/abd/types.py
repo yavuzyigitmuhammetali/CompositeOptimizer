@@ -30,4 +30,3 @@ class AbdReport:
             "warnings": [str(item) for item in self.warnings],
             "solution_signature": str(self.solution_signature),
         }
-

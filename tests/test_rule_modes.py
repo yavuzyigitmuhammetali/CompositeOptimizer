@@ -71,7 +71,10 @@ def test_symmetry_hard_and_soft():
         targets=[{"0": 2, "90": 1, "+45": 1, "-45": 0}],
     )
     assert baseline.rule_report["Symmetry"]["penalty"] > 0
-    assert soft.rule_report["Symmetry"]["penalty"] < baseline.rule_report["Symmetry"]["penalty"]
+    assert (
+        soft.rule_report["Symmetry"]["penalty"]
+        < baseline.rule_report["Symmetry"]["penalty"]
+    )
 
 
 def test_balance_hard_and_soft():
@@ -144,13 +147,14 @@ def test_external_plies_hard_and_soft():
         targets=[{"0": 1, "90": 1, "+45": 1, "-45": 1}],
     )
     assert baseline.rule_report["ExternalPlies"]["penalty"] > 0
-    assert soft.rule_report["ExternalPlies"]["penalty"] < baseline.rule_report["ExternalPlies"]["penalty"]
+    assert (
+        soft.rule_report["ExternalPlies"]["penalty"]
+        < baseline.rule_report["ExternalPlies"]["penalty"]
+    )
 
 
 def test_external_plies_two_surface_layers_hard():
-    rule = ExternalPliesRule(
-        RuleConfig(mode="HARD", params={"n_surface_plies": 2})
-    )
+    rule = ExternalPliesRule(RuleConfig(mode="HARD", params={"n_surface_plies": 2}))
     sol = _solve_case(
         [4],
         rules=[rule],
@@ -161,9 +165,7 @@ def test_external_plies_two_surface_layers_hard():
 
 
 def test_external_plies_both_surfaces_hard():
-    rule = ExternalPliesRule(
-        RuleConfig(mode="HARD", params={"both_surfaces": True})
-    )
+    rule = ExternalPliesRule(RuleConfig(mode="HARD", params={"both_surfaces": True}))
     sol = _solve_case(
         [4],
         rules=[rule],
@@ -197,7 +199,10 @@ def test_interlaminar_hard_and_soft():
         fixed_grid=[["0"], ["90"], ["+45"], ["-45"]],
     )
     assert baseline.rule_report["InterlaminarShear"]["penalty"] > 0
-    assert soft.rule_report["InterlaminarShear"]["penalty"] < baseline.rule_report["InterlaminarShear"]["penalty"]
+    assert (
+        soft.rule_report["InterlaminarShear"]["penalty"]
+        < baseline.rule_report["InterlaminarShear"]["penalty"]
+    )
 
 
 def test_interlaminar_variant_allows_pm45_adjacency():
@@ -243,7 +248,10 @@ def test_coupling_soft_penalty_minimized():
         fixed_grid=[["+45"], ["0"], ["90"], ["-45"]],
     )
     assert baseline.rule_report["Coupling"]["penalty"] > 0
-    assert soft.rule_report["Coupling"]["penalty"] < baseline.rule_report["Coupling"]["penalty"]
+    assert (
+        soft.rule_report["Coupling"]["penalty"]
+        < baseline.rule_report["Coupling"]["penalty"]
+    )
     metrics = score_sst(soft.grid, band_k=None)
     assert metrics.coupling_bad <= score_sst(baseline.grid, band_k=None).coupling_bad
     assert metrics.coupling_bad == soft.rule_report["Coupling"]["count"]
@@ -285,7 +293,10 @@ def test_regular_distribution_soft_penalty_minimized():
         fixed_grid=[["0"], ["0"], ["90"], ["90"]],
     )
     assert baseline.rule_report["RegularDistribution"]["penalty"] > 0
-    assert soft.rule_report["RegularDistribution"]["penalty"] < baseline.rule_report["RegularDistribution"]["penalty"]
+    assert (
+        soft.rule_report["RegularDistribution"]["penalty"]
+        < baseline.rule_report["RegularDistribution"]["penalty"]
+    )
 
 
 def test_regular_distribution_hard_downgrades_to_soft():
@@ -328,7 +339,10 @@ def test_dropoff_uniform_soft_penalty_minimized():
         ],
     )
     assert baseline.rule_report["DropOffUniform"]["penalty"] > 0
-    assert soft.rule_report["DropOffUniform"]["penalty"] < baseline.rule_report["DropOffUniform"]["penalty"]
+    assert (
+        soft.rule_report["DropOffUniform"]["penalty"]
+        < baseline.rule_report["DropOffUniform"]["penalty"]
+    )
 
 
 def test_dropoff_package_soft_penalty_minimized():
@@ -359,7 +373,10 @@ def test_dropoff_package_soft_penalty_minimized():
         targets=targets,
     )
     assert baseline.rule_report["DropOffPackage"]["penalty"] > 0
-    assert soft.rule_report["DropOffPackage"]["penalty"] < baseline.rule_report["DropOffPackage"]["penalty"]
+    assert (
+        soft.rule_report["DropOffPackage"]["penalty"]
+        < baseline.rule_report["DropOffPackage"]["penalty"]
+    )
 
 
 def test_buckling_placement_prefers_pm45_surfaces():
@@ -394,10 +411,18 @@ def test_buckling_placement_distance_power_prefers_outer():
 
     targets = [{"0": 2, "90": 0, "+45": 3, "-45": 3}]
     rule_p1 = BucklingPlacementRule(
-        RuleConfig(mode="SOFT", weight=5, params={"distance_power": 1, "ignore_first_n_surface": 1})
+        RuleConfig(
+            mode="SOFT",
+            weight=5,
+            params={"distance_power": 1, "ignore_first_n_surface": 1},
+        )
     )
     rule_p2 = BucklingPlacementRule(
-        RuleConfig(mode="SOFT", weight=5, params={"distance_power": 2, "ignore_first_n_surface": 1})
+        RuleConfig(
+            mode="SOFT",
+            weight=5,
+            params={"distance_power": 2, "ignore_first_n_surface": 1},
+        )
     )
     sol_p1 = _solve_case([8], rules=[rule_p1], targets=targets)
     sol_p2 = _solve_case([8], rules=[rule_p2], targets=targets)
@@ -419,9 +444,7 @@ def test_buckling_placement_row_map_aggregates_weights():
     for r in range(r_model):
         row = []
         for p in range(p_count):
-            row.append(
-                [model.NewBoolVar(f"cell_{r}_{p}_{a}") for a in range(4)]
-            )
+            row.append([model.NewBoolVar(f"cell_{r}_{p}_{a}") for a in range(4)])
         cell_is.append(row)
     rule = BucklingPlacementRule(
         RuleConfig(
@@ -537,7 +560,10 @@ def test_same_angle_adjacency_soft_penalty_minimized():
         fixed_grid=[["0"], ["0"], ["90"], ["90"]],
     )
     assert baseline.rule_report["SameAngleAdjacency"]["penalty"] > 0
-    assert soft.rule_report["SameAngleAdjacency"]["penalty"] < baseline.rule_report["SameAngleAdjacency"]["penalty"]
+    assert (
+        soft.rule_report["SameAngleAdjacency"]["penalty"]
+        < baseline.rule_report["SameAngleAdjacency"]["penalty"]
+    )
 
 
 def test_same_angle_adjacency_hard_downgrades_to_soft():

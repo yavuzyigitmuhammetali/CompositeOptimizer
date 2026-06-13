@@ -91,7 +91,10 @@ def test_live_done_without_stop_keeps_running_and_next_enabled(qapp, monkeypatch
         {
             "type": "SOLUTION",
             "job_id": job_id,
-            "payload": {"grid": [["0"]], "rule_report": {"R": {"penalty": 3, "count": 1}}},
+            "payload": {
+                "grid": [["0"]],
+                "rule_report": {"R": {"penalty": 3, "count": 1}},
+            },
         }
     )
     QTest.qWait(10)
@@ -99,7 +102,11 @@ def test_live_done_without_stop_keeps_running_and_next_enabled(qapp, monkeypatch
 
     # DONE without explicit Stop/Next should not transition the UI to stopped.
     window._run_controller.on_worker_message(
-        {"type": "DONE", "job_id": job_id, "payload": {"status": "OPTIMAL", "elapsed_s": 0.1}}
+        {
+            "type": "DONE",
+            "job_id": job_id,
+            "payload": {"status": "OPTIMAL", "elapsed_s": 0.1},
+        }
     )
     QTest.qWait(10)
 
@@ -142,7 +149,10 @@ def test_live_next_clears_leaderboard_on_new_run_started(qapp, monkeypatch):
         {
             "type": "SOLUTION",
             "job_id": job_id,
-            "payload": {"grid": [["0"]], "rule_report": {"R": {"penalty": 3, "count": 1}}},
+            "payload": {
+                "grid": [["0"]],
+                "rule_report": {"R": {"penalty": 3, "count": 1}},
+            },
         }
     )
     QTest.qWait(10)
@@ -166,7 +176,10 @@ def test_live_next_clears_leaderboard_on_new_run_started(qapp, monkeypatch):
         {
             "type": "SOLUTION",
             "job_id": new_job,
-            "payload": {"grid": [["90"]], "rule_report": {"R": {"penalty": 1, "count": 1}}},
+            "payload": {
+                "grid": [["90"]],
+                "rule_report": {"R": {"penalty": 1, "count": 1}},
+            },
         }
     )
     QTest.qWait(10)
@@ -209,7 +222,10 @@ def test_live_perfect_zero_triggers_next_and_clears_after_done(qapp, monkeypatch
         {
             "type": "SOLUTION",
             "job_id": job_id,
-            "payload": {"grid": [["0"]], "rule_report": {"R": {"penalty": 0, "count": 0}}},
+            "payload": {
+                "grid": [["0"]],
+                "rule_report": {"R": {"penalty": 0, "count": 0}},
+            },
         }
     )
     QTest.qWait(10)
@@ -224,4 +240,3 @@ def test_live_perfect_zero_triggers_next_and_clears_after_done(qapp, monkeypatch
     assert worker.last_job_id != job_id
     assert window._results_panel._leaderboard_table.rowCount() == 0
     window.close()
-

@@ -12,7 +12,11 @@ def test_validate_run_event_rejects_unknown_type():
 def test_validate_run_event_requires_payload_fields():
     ok, err = validate_run_event({"type": "TEST_RUN_STARTED", "payload": {"run_id": 1}})
     assert not ok
-    assert "payload.seed" in err or "payload.top_n" in err or "payload.start_time_ms" in err
+    assert (
+        "payload.seed" in err
+        or "payload.top_n" in err
+        or "payload.start_time_ms" in err
+    )
 
 
 def test_validate_worker_message_accepts_solution():
@@ -26,4 +30,3 @@ def test_validate_worker_message_rejects_missing_payload():
     ok, err = validate_worker_message({"type": "SOLUTION", "job_id": "abc"})
     assert not ok
     assert "payload" in err
-

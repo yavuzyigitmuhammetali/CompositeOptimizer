@@ -77,7 +77,10 @@ def test_dropoff_sawtooth_angle_prefers_angle_coherent_valleys():
     m_b = drop_quality_metrics(grid_b, surface_guard_rows=0)["totals"]
     assert m_a["valley_count"] == m_b["valley_count"]
     assert m_a["valley_depth_total"] == m_b["valley_depth_total"]
-    assert m_a["angle_valleys"]["totals"]["valley_count"] < m_b["angle_valleys"]["totals"]["valley_count"]
+    assert (
+        m_a["angle_valleys"]["totals"]["valley_count"]
+        < m_b["angle_valleys"]["totals"]["valley_count"]
+    )
 
     saw_rule = DropOffStrategyRule(
         RuleConfig(
@@ -95,7 +98,10 @@ def test_dropoff_sawtooth_angle_prefers_angle_coherent_valleys():
     saw_b = _solve_case(T, rule=saw_rule, targets=targets, fixed_grid=grid_b)
     assert saw_a.status in ("OPTIMAL", "FEASIBLE")
     assert saw_b.status in ("OPTIMAL", "FEASIBLE")
-    assert saw_a.rule_report["DropOffStrategy"]["penalty"] == saw_b.rule_report["DropOffStrategy"]["penalty"]
+    assert (
+        saw_a.rule_report["DropOffStrategy"]["penalty"]
+        == saw_b.rule_report["DropOffStrategy"]["penalty"]
+    )
 
     angle_rule = DropOffStrategyRule(
         RuleConfig(
@@ -115,7 +121,10 @@ def test_dropoff_sawtooth_angle_prefers_angle_coherent_valleys():
     angle_b = _solve_case(T, rule=angle_rule, targets=targets, fixed_grid=grid_b)
     assert angle_a.status in ("OPTIMAL", "FEASIBLE")
     assert angle_b.status in ("OPTIMAL", "FEASIBLE")
-    assert angle_b.rule_report["DropOffStrategy"]["penalty"] < angle_a.rule_report["DropOffStrategy"]["penalty"]
+    assert (
+        angle_b.rule_report["DropOffStrategy"]["penalty"]
+        < angle_a.rule_report["DropOffStrategy"]["penalty"]
+    )
 
 
 def test_ply_drop_alternation_penalizes_staircase():
@@ -171,5 +180,11 @@ def test_ply_drop_alternation_penalizes_staircase():
     cross_b = _solve_case(T, rule=cross_rule, targets=targets, fixed_grid=grid_b)
     assert cross_a.status in ("OPTIMAL", "FEASIBLE")
     assert cross_b.status in ("OPTIMAL", "FEASIBLE")
-    assert cross_a.rule_report["DropOffStrategy"]["penalty"] > cross_b.rule_report["DropOffStrategy"]["penalty"]
-    assert cross_a.rule_report["DropOffStrategy"]["strategy_id_normalized"] == "PLY_DROP_ALTERNATION"
+    assert (
+        cross_a.rule_report["DropOffStrategy"]["penalty"]
+        > cross_b.rule_report["DropOffStrategy"]["penalty"]
+    )
+    assert (
+        cross_a.rule_report["DropOffStrategy"]["strategy_id_normalized"]
+        == "PLY_DROP_ALTERNATION"
+    )

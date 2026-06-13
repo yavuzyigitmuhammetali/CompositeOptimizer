@@ -20,7 +20,9 @@ class LocaleResolution:
     translator_candidates: tuple[str, ...]
 
 
-def normalize_requested_language(code: str | None, *, fallback: str = LANGUAGE_EN_US) -> str:
+def normalize_requested_language(
+    code: str | None, *, fallback: str = LANGUAGE_EN_US
+) -> str:
     text = str(code or "").strip()
     if not text:
         return fallback

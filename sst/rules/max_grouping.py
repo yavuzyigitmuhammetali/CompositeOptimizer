@@ -57,7 +57,9 @@ class MaxGroupingRule(Rule):
             )
             return
         drop_symbol = 4
-        start_state, accept_states, transitions = _build_group_automaton(max_group, drop_symbol)
+        start_state, accept_states, transitions = _build_group_automaton(
+            max_group, drop_symbol
+        )
         for p in range(P):
             symbols = []
             for r in range(R_full):
@@ -116,9 +118,7 @@ class MaxGroupingRule(Rule):
                         0, max_group, f"group_run_next_{p}_{r}_{k}"
                     )
                     _enforce_if(model.Add(run_next <= run[k]), assumption)
-                    _enforce_if(
-                        model.Add(run_next <= max_group * same_adj), assumption
-                    )
+                    _enforce_if(model.Add(run_next <= max_group * same_adj), assumption)
                     _enforce_if(
                         model.Add(run_next >= run[k] - max_group * (1 - same_adj)),
                         assumption,

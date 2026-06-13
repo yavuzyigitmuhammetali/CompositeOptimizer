@@ -65,7 +65,9 @@ class GeneralDisorientationRule(Rule):
             if not rows_full:
                 return [], prev_init
             prev_angle = [
-                model.NewIntVar(0, none_symbol, f"disorient_prev_angle_{panel}_{seg_label}_{i}")
+                model.NewIntVar(
+                    0, none_symbol, f"disorient_prev_angle_{panel}_{seg_label}_{i}"
+                )
                 for i in range(len(rows_full) + 1)
             ]
             model.Add(prev_angle[0] == prev_init)
@@ -75,9 +77,13 @@ class GeneralDisorientationRule(Rule):
                 kept = active[r_idx][panel]
                 angle_i = angle[r_idx]
 
-                prev_has = model.NewBoolVar(f"disorient_prev_has_{panel}_{seg_label}_{offset}")
+                prev_has = model.NewBoolVar(
+                    f"disorient_prev_has_{panel}_{seg_label}_{offset}"
+                )
                 model.Add(prev_angle[offset] != none_symbol).OnlyEnforceIf(prev_has)
-                model.Add(prev_angle[offset] == none_symbol).OnlyEnforceIf(prev_has.Not())
+                model.Add(prev_angle[offset] == none_symbol).OnlyEnforceIf(
+                    prev_has.Not()
+                )
 
                 should_check = _bool_and(
                     model,
@@ -85,7 +91,9 @@ class GeneralDisorientationRule(Rule):
                     f"disorient_should_{panel}_{seg_label}_{offset}",
                 )
 
-                violation = model.NewBoolVar(f"disorient_violation_{panel}_{seg_label}_{offset}")
+                violation = model.NewBoolVar(
+                    f"disorient_violation_{panel}_{seg_label}_{offset}"
+                )
                 model.Add(violation == 0).OnlyEnforceIf(should_check.Not())
                 model.AddAllowedAssignments(
                     [prev_angle[offset], angle_i], bad_pairs
@@ -96,7 +104,9 @@ class GeneralDisorientationRule(Rule):
                 segment_violations.append(violation)
 
                 model.Add(prev_angle[offset + 1] == angle_i).OnlyEnforceIf(kept)
-                model.Add(prev_angle[offset + 1] == prev_angle[offset]).OnlyEnforceIf(kept.Not())
+                model.Add(prev_angle[offset + 1] == prev_angle[offset]).OnlyEnforceIf(
+                    kept.Not()
+                )
             return segment_violations, prev_angle[len(rows_full)]
 
         for p in range(P):
@@ -144,7 +154,9 @@ class GeneralDisorientationRule(Rule):
                 model.Add(mid_sum == 0).OnlyEnforceIf(mid_empty)
                 model.Add(mid_sum >= 1).OnlyEnforceIf(mid_empty.Not())
 
-            prev_init_bot = model.NewIntVar(0, none_symbol, f"disorient_prev_init_bot_{p}")
+            prev_init_bot = model.NewIntVar(
+                0, none_symbol, f"disorient_prev_init_bot_{p}"
+            )
             if mid_empty is None:
                 model.Add(prev_init_bot == prev_end)
             else:
@@ -169,7 +181,7 @@ class GeneralDisorientationRule(Rule):
         max_delta = params.get("max_delta_deg", 45)
         try:
             max_delta = float(max_delta)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             raise ValueError("max_delta_deg must be a number")
         if max_delta < 0:
             raise ValueError("max_delta_deg must be >= 0")
@@ -206,7 +218,9 @@ class GeneralDisorientationRule(Rule):
                         for value in values:
                             b_idx = _normalize_angle_value(value)
                             if b_idx is None:
-                                raise ValueError("DROP is not allowed in allowed_matrix")
+                                raise ValueError(
+                                    "DROP is not allowed in allowed_matrix"
+                                )
                             allowed.add((a_idx, b_idx))
                             allowed.add((b_idx, a_idx))
                 elif isinstance(allow_matrix, (list, tuple)):

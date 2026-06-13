@@ -47,10 +47,28 @@ def test_profile_repository_migrates_legacy_left_ui_store(tmp_path: Path):
                 "name": "Legacy",
                 "payload": {
                     "panels": [
-                        {"name": "P1", "count0": 10, "count90": 10, "count45": 5, "countm45": 5}
+                        {
+                            "name": "P1",
+                            "count0": 10,
+                            "count90": 10,
+                            "count45": 5,
+                            "countm45": 5,
+                        }
                     ],
-                    "rules": [{"key": "Balance", "enabled": True, "mode": "SOFT", "weight": 111}],
-                    "drop_off": {"enabled": True, "strategy_id": "FAST", "weight": 9, "params": {}},
+                    "rules": [
+                        {
+                            "key": "Balance",
+                            "enabled": True,
+                            "mode": "SOFT",
+                            "weight": 111,
+                        }
+                    ],
+                    "drop_off": {
+                        "enabled": True,
+                        "strategy_id": "FAST",
+                        "weight": 9,
+                        "params": {},
+                    },
                     "solve": {"mode": "test", "top_n": 3},
                 },
                 "created_at_ms": 1000,
@@ -143,7 +161,10 @@ def test_split_profiles_new_save_reload_roundtrip(qapp, monkeypatch, tmp_path: P
     scopes = saved_raw.get("scopes") or {}
     assert "Rule Alpha" in (((scopes.get("rule_set") or {}).get("profiles")) or {})
     assert "Input Alpha" in (((scopes.get("basic_inputs") or {}).get("profiles")) or {})
-    basic_payload = (((scopes.get("basic_inputs") or {}).get("profiles") or {}).get("Input Alpha") or {}).get("payload") or {}
+    basic_payload = (
+        ((scopes.get("basic_inputs") or {}).get("profiles") or {}).get("Input Alpha")
+        or {}
+    ).get("payload") or {}
     paint_payload = basic_payload.get("paint") or {}
     assert paint_payload.get("version") == 1
     assert isinstance(paint_payload.get("explicit_cells"), list)
@@ -164,7 +185,9 @@ def test_split_profiles_new_save_reload_roundtrip(qapp, monkeypatch, tmp_path: P
 
 
 @pytest.mark.smoke
-def test_split_profiles_dirty_tracking_is_independent(qapp, monkeypatch, tmp_path: Path):
+def test_split_profiles_dirty_tracking_is_independent(
+    qapp, monkeypatch, tmp_path: Path
+):
     from PySide6.QtTest import QTest
 
     from sst.ui.main_window import MainWindow

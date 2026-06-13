@@ -101,7 +101,9 @@ def test_abd_multi_panel_drop_is_computed_per_panel():
 def test_abd_override_precedence_and_ply_number_semantics():
     materials = _material_config()
     materials["panel_overrides"] = [{"panel_name": "P1", "card_id": "MAT_B"}]
-    materials["ply_overrides"] = [{"panel_name": "P1", "ply_number": 2, "card_id": "MAT_C"}]
+    materials["ply_overrides"] = [
+        {"panel_name": "P1", "ply_number": 2, "card_id": "MAT_C"}
+    ]
     report = compute_abd_report(
         grid=[["0"], ["90"]],
         panel_names=["P1"],
@@ -110,7 +112,9 @@ def test_abd_override_precedence_and_ply_number_semantics():
 
     plies = report["ply_results"]
     assert [ply["card_id"] for ply in plies] == ["MAT_B", "MAT_C"]
-    assert math.isclose(float(report["panel_results"][0]["total_thickness"]), 0.7, rel_tol=1e-9)
+    assert math.isclose(
+        float(report["panel_results"][0]["total_thickness"]), 0.7, rel_tol=1e-9
+    )
 
 
 def test_abd_unit_conversion_preserves_canonical_values():

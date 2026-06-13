@@ -7,7 +7,12 @@ from ortools.sat.python import cp_model
 
 from sst.model.adjacency import build_adjacency
 from sst.model.constraints import add_core_constraints
-from sst.model.helpers import _bool_and, _bool_or, _enforce_if, scale_lexicographic_tiers
+from sst.model.helpers import (
+    _bool_and,
+    _bool_or,
+    _enforce_if,
+    scale_lexicographic_tiers,
+)
 from sst.model.types import (
     ANGLE_INDEX,
     ANGLE_STRINGS,
@@ -15,6 +20,7 @@ from sst.model.types import (
     SSTSolution,
     normalize_counts_semantics,
 )
+from sst.model.normalization import normalize_targets
 from sst.model.variables import build_variables
 from sst.rules.base import Rule, _normalize_angle_value
 from sst.rules.coupling import CouplingRule
@@ -104,26 +110,10 @@ class SSTProblem:
         self.use_half_laminate = use_half_laminate
         self.random_seed = random_seed
 
-    def _normalize_targets(self, targets: Optional[Sequence[object]]) -> List[List[int]]:
-        if targets is None:
-            raise ValueError("targets are required for exact-count Basic Mode.")
-        if len(targets) != self.P:
-            raise ValueError("targets length must match panel count")
-        normalized = []
-        for entry in targets:
-            if isinstance(entry, dict):
-                counts = [0, 0, 0, 0]
-                for key, val in entry.items():
-                    idx = _normalize_angle_value(key)
-                    if idx is None:
-                        raise ValueError("DROP not allowed in targets")
-                    counts[idx] = int(val)
-                normalized.append(counts)
-            else:
-                if len(entry) != 4:
-                    raise ValueError("targets entries must have 4 values")
-                normalized.append([int(v) for v in entry])
-        return normalized
+    def _normalize_targets(
+        self, targets: Optional[Sequence[object]]
+    ) -> List[List[int]]:
+        return normalize_targets(targets, self.P, missing="error")
 
     def _is_heavy_rule(self, rule: Rule) -> bool:
         return isinstance(
@@ -292,7 +282,9 @@ class SSTProblem:
         explain_infeasibility: bool,
         time_limit_s: Optional[float],
         adjacency_band_k: Optional[int],
-    ) -> Tuple[Optional[SSTSolution], Optional[int], Optional[SSTSolution], Optional[int]]:
+    ) -> Tuple[
+        Optional[SSTSolution], Optional[int], Optional[SSTSolution], Optional[int]
+    ]:
         return staged.compute_interlaminar_optima(
             self,
             solve_with_retry=solve_with_retry,
@@ -379,9 +371,7 @@ class SSTProblem:
                         [angle_is[r][idx90], angle_is[r + 1][idx0]],
                         f"shear_total_case2_{p}_{r}",
                     )
-                    bad = _bool_or(
-                        model, [case1, case2], f"shear_total_bad_{p}_{r}"
-                    )
+                    bad = _bool_or(model, [case1, case2], f"shear_total_bad_{p}_{r}")
                     violation = _bool_and(
                         model,
                         [pair_active, bad],
@@ -565,9 +555,13 @@ class SSTProblem:
                     plus_count = int(self.targets[p][plus_idx])
                     minus_count = int(self.targets[p][minus_idx])
                     if plus_count > 0 and minus_count == 0:
-                        missing_opposites.append(f"panel {p} has +45={plus_count} but -45=0")
+                        missing_opposites.append(
+                            f"panel {p} has +45={plus_count} but -45=0"
+                        )
                     elif minus_count > 0 and plus_count == 0:
-                        missing_opposites.append(f"panel {p} has -45={minus_count} but +45=0")
+                        missing_opposites.append(
+                            f"panel {p} has -45={minus_count} but +45=0"
+                        )
                 if missing_opposites:
                     _append_note(
                         "Coupling",
@@ -622,9 +616,9 @@ class SSTProblem:
                 if not rule.supports_soft:
                     assumption = None
                     if assumption_fn is not None:
-                        if isinstance(rule, MaxGroupingRule) and not rule.config.params.get(
-                            "assumption_friendly", False
-                        ):
+                        if isinstance(
+                            rule, MaxGroupingRule
+                        ) and not rule.config.params.get("assumption_friendly", False):
                             notes.setdefault(
                                 rule.name,
                                 "Assumptions not supported for automaton constraints.",
@@ -677,7 +671,10 @@ class SSTProblem:
         if (
             (objective_rule_names and "InterlaminarShearTotal" in objective_rule_names)
             or (penalty_equalities and "InterlaminarShearTotal" in penalty_equalities)
-            or (penalty_upper_bounds and "InterlaminarShearTotal" in penalty_upper_bounds)
+            or (
+                penalty_upper_bounds
+                and "InterlaminarShearTotal" in penalty_upper_bounds
+            )
         ):
             weight = 1
             for rule in rules_to_apply:
@@ -777,9 +774,7 @@ class SSTProblem:
         if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             grid = self._extract_grid(solver, vars, data)
             objective_value = (
-                int(solver.ObjectiveValue())
-                if has_objective_in_model
-                else 0
+                int(solver.ObjectiveValue()) if has_objective_in_model else 0
             )
         else:
             grid = []
@@ -789,8 +784,10 @@ class SSTProblem:
                 for rule in rules_to_apply
                 if rule.config.enabled and rule.config.mode.upper() == "HARD"
             ]
-            if hard_names and "DropOffPairing" in hard_names and (
-                "DropOffSymmetry" in hard_names or "Symmetry" in hard_names
+            if (
+                hard_names
+                and "DropOffPairing" in hard_names
+                and ("DropOffSymmetry" in hard_names or "Symmetry" in hard_names)
             ):
                 notes.setdefault(
                     "infeasible_hint",
@@ -959,7 +956,9 @@ class SSTProblem:
 
                 angle_val = raw_angles[r]
                 if angle_val is None:
-                    raise ValueError("Ban.angle cannot be null when a row has active plies.")
+                    raise ValueError(
+                        "Ban.angle cannot be null when a row has active plies."
+                    )
                 try:
                     a = int(angle_val)
                 except Exception:

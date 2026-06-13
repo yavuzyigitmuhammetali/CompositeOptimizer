@@ -39,13 +39,26 @@ def test_build_request_uses_writable_appdata_when_frozen(qapp, monkeypatch, tmp_
     import sst.ui.main_window as mw
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(mw.QStandardPaths, "writableLocation", lambda *_args: str(tmp_path))
+    monkeypatch.setattr(
+        mw.QStandardPaths, "writableLocation", lambda *_args: str(tmp_path)
+    )
 
     window = mw.MainWindow(worker_client=_FakeWorkerClient())
-    monkeypatch.setattr(window._basic_mode_panel, "get_panels", lambda: [], raising=False)
-    monkeypatch.setattr(window._rule_panel, "get_rules_config", lambda: [], raising=False)
-    monkeypatch.setattr(window._rule_panel, "get_drop_off_config", lambda: {}, raising=False)
-    monkeypatch.setattr(window._solve_mode_panel, "get_solve_config", lambda: {"mode": "live", "random_seed": 1}, raising=False)
+    monkeypatch.setattr(
+        window._basic_mode_panel, "get_panels", lambda: [], raising=False
+    )
+    monkeypatch.setattr(
+        window._rule_panel, "get_rules_config", lambda: [], raising=False
+    )
+    monkeypatch.setattr(
+        window._rule_panel, "get_drop_off_config", lambda: {}, raising=False
+    )
+    monkeypatch.setattr(
+        window._solve_mode_panel,
+        "get_solve_config",
+        lambda: {"mode": "live", "random_seed": 1},
+        raising=False,
+    )
 
     request = window._build_request()
 

@@ -27,7 +27,9 @@ class BalanceRule(Rule):
         R_full = data.get("R_full", data["R"])
         row_map = data.get("row_map_full_to_model")
         half_laminate = bool(data.get("half_laminate", False))
-        target_counts: Optional[Sequence[Sequence[int]]] = data.get("target_counts") or data.get("targets")
+        target_counts: Optional[Sequence[Sequence[int]]] = data.get(
+            "target_counts"
+        ) or data.get("targets")
         plus_idx = ANGLE_INDEX["+45"]
         minus_idx = ANGLE_INDEX["-45"]
         penalties = []
@@ -48,7 +50,7 @@ class BalanceRule(Rule):
             try:
                 target_plus = int(target_counts[p][plus_idx])
                 target_minus = int(target_counts[p][minus_idx])
-            except (TypeError, ValueError, IndexError):
+            except TypeError, ValueError, IndexError:
                 continue
             if target_plus == target_minus:
                 continue
@@ -61,11 +63,15 @@ class BalanceRule(Rule):
                 top_rows = list(range(0, mid + 1))
                 bottom_rows = list(range(R_full - 1, mid, -1))
 
-            def add_side(rows: Sequence[int], *, label: str, weight_multiplier_fn) -> None:
+            def add_side(
+                rows: Sequence[int], *, label: str, weight_multiplier_fn
+            ) -> None:
                 if not rows:
                     return
                 max_diff = int(R_full)
-                diff_prev = model.NewIntVar(-max_diff, max_diff, f"balance_place_diff_{p}_{label}_0")
+                diff_prev = model.NewIntVar(
+                    -max_diff, max_diff, f"balance_place_diff_{p}_{label}_0"
+                )
                 model.Add(diff_prev == 0)
                 side_len = len(rows)
                 for idx, r_full in enumerate(rows):
@@ -88,6 +94,7 @@ class BalanceRule(Rule):
                     diff_prev = diff_curr
 
             if half_laminate:
+
                 def top_multiplier(r_full: int) -> int:
                     if R_full % 2 == 1 and r_full == mid:
                         return 1

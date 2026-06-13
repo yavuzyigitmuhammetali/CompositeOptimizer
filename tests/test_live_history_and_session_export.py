@@ -148,7 +148,9 @@ def test_main_window_stop_then_start_resets_live_session_history(qapp, monkeypat
         def start(self, *, job_id: str, request: Dict[str, Any]) -> None:
             self.last_job_id = str(job_id)
             self.last_request = dict(request)
-            self.starts.append({"job_id": self.last_job_id, "request": self.last_request})
+            self.starts.append(
+                {"job_id": self.last_job_id, "request": self.last_request}
+            )
 
         def stop(self, *, job_id: str) -> None:
             self.stops.append(str(job_id))
@@ -194,7 +196,10 @@ def test_main_window_stop_then_start_resets_live_session_history(qapp, monkeypat
         {
             "type": "SOLUTION",
             "job_id": job1,
-            "payload": {"grid": [["0"]], "rule_report": {"R": {"penalty": 1, "count": 1}}},
+            "payload": {
+                "grid": [["0"]],
+                "rule_report": {"R": {"penalty": 1, "count": 1}},
+            },
         }
     )
     QTest.qWait(10)
@@ -280,8 +285,12 @@ def test_results_panel_save_run_and_session_exports(qapp, monkeypatch, tmp_path:
     ]
     panel.update_live_leaderboard(run_id=11, entries=run2_entries)
 
-    monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: None, raising=True)
-    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: None, raising=True)
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda *args, **kwargs: None, raising=True
+    )
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *args, **kwargs: None, raising=True
+    )
 
     # Save Run… should export the currently selected run (switch to archived run first).
     idx = panel._index_for_run_id(10)
@@ -304,7 +313,9 @@ def test_results_panel_save_run_and_session_exports(qapp, monkeypatch, tmp_path:
     assert len(run_summary["topn"]) == 2
     assert (out_run / "solution_1_1.json").exists()
     assert (out_run / "solution_1_1.png").exists()
-    exported_solution = json.loads((out_run / "solution_1_1.json").read_text(encoding="utf-8"))
+    exported_solution = json.loads(
+        (out_run / "solution_1_1.json").read_text(encoding="utf-8")
+    )
     assert "rule_report" in exported_solution["entry"]["payload"]
     assert "metrics" in exported_solution["entry"]["payload"]
 
@@ -324,4 +335,3 @@ def test_results_panel_save_run_and_session_exports(qapp, monkeypatch, tmp_path:
     assert (root / "runs" / "10" / "solutions" / "solution_1_1.json").exists()
     assert (root / "runs" / "11" / "run_summary.json").exists()
     assert (root / "runs" / "11" / "solutions" / "solution_1_1.json").exists()
-

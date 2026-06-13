@@ -19,9 +19,16 @@ def test_worker_launch_command_frozen(monkeypatch):
     from sst.ui.main_window import MainWindow
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "executable", "/Applications/SST Composite Optimizer.app/Contents/MacOS/SST Composite Optimizer")
+    monkeypatch.setattr(
+        sys,
+        "executable",
+        "/Applications/SST Composite Optimizer.app/Contents/MacOS/SST Composite Optimizer",
+    )
 
     program, args = MainWindow._worker_launch_command()
 
-    assert program == "/Applications/SST Composite Optimizer.app/Contents/MacOS/SST Composite Optimizer"
+    assert (
+        program
+        == "/Applications/SST Composite Optimizer.app/Contents/MacOS/SST Composite Optimizer"
+    )
     assert args == ["--sst-worker"]

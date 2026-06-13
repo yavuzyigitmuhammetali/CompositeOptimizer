@@ -28,7 +28,9 @@ from sst.model.types import ANGLE_STRINGS
 from sst.solve.engine import solve_timed
 
 
-def _complete_targets(T: List[int], targets: Optional[List[Dict[str, int]]]) -> List[Dict[str, int]]:
+def _complete_targets(
+    T: List[int], targets: Optional[List[Dict[str, int]]]
+) -> List[Dict[str, int]]:
     if targets is None:
         targets = [{} for _ in T]
     if len(targets) != len(T):
@@ -113,13 +115,19 @@ def _run_case(
                 "run": run_idx,
                 "status": result.status,
                 "elapsed_s": elapsed,
-                "best_objective": None if best_solution is None else best_solution.objective_value,
+                "best_objective": None
+                if best_solution is None
+                else best_solution.objective_value,
                 "solutions_found": len(result.solutions_pool),
             }
         )
 
     times = [record["elapsed_s"] for record in run_records]
-    objectives = [record["best_objective"] for record in run_records if record["best_objective"] is not None]
+    objectives = [
+        record["best_objective"]
+        for record in run_records
+        if record["best_objective"] is not None
+    ]
     solutions = [record["solutions_found"] for record in run_records]
     summary = {
         "runs": runs,
@@ -201,7 +209,9 @@ def _write_summary(path: str, payload: Dict[str, object]) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Benchmark soft symmetry gating impact.")
+    parser = argparse.ArgumentParser(
+        description="Benchmark soft symmetry gating impact."
+    )
     parser.add_argument("--out", required=True, help="Path to write JSON results")
     parser.add_argument("--summary", help="Optional path for markdown summary")
     parser.add_argument("--runs", type=int, default=5)

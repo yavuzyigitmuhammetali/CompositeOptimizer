@@ -3,7 +3,17 @@ from __future__ import annotations
 import html
 from typing import Any, Dict, List, Optional, Sequence
 
-from PySide6.QtCore import QEvent, QLocale, QObject, QSettings, QThread, QTimer, Qt, Signal, Slot
+from PySide6.QtCore import (
+    QEvent,
+    QLocale,
+    QObject,
+    QSettings,
+    QThread,
+    QTimer,
+    Qt,
+    Signal,
+    Slot,
+)
 from PySide6.QtGui import QBrush, QColor, QFont, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -171,7 +181,9 @@ class SolutionEditDialog(QDialog):
         top_row.setSpacing(8)
         self._title_label = QLabel()
         self._title_label.setProperty("variant", "value")
-        self._title_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self._title_label.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
         top_row.addWidget(self._title_label, 1)
 
         mode_toggle = QFrame()
@@ -186,16 +198,22 @@ class SolutionEditDialog(QDialog):
             button.setCheckable(True)
             button.setAutoRaise(False)
             button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-            button.clicked.connect(lambda checked=False, value=mode: self._on_mode_selected(value))
+            button.clicked.connect(
+                lambda checked=False, value=mode: self._on_mode_selected(value)
+            )
             self._mode_buttons[mode] = button
             mode_layout.addWidget(button)
-        top_row.addWidget(mode_toggle, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
+        top_row.addWidget(
+            mode_toggle, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight
+        )
         root.addLayout(top_row)
 
         self._instructions_label = QLabel()
         self._instructions_label.setWordWrap(True)
         self._instructions_label.setProperty("variant", "muted")
-        self._instructions_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self._instructions_label.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
         root.addWidget(self._instructions_label)
 
         main_splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -217,15 +235,21 @@ class SolutionEditDialog(QDialog):
         table.setFont(compact_font)
         table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        table.setSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Expanding)
+        table.setSizePolicy(
+            QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Expanding
+        )
         table.setAlternatingRowColors(False)
         table.setWordWrap(False)
         table.setCornerButtonEnabled(False)
         table.setShowGrid(True)
         table.horizontalHeader().setSectionsClickable(True)
         table.verticalHeader().setSectionsClickable(True)
-        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.ResizeToContents
+        )
+        table.verticalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.ResizeToContents
+        )
         table.horizontalHeader().setStretchLastSection(False)
         table.horizontalHeader().setMinimumSectionSize(40)
         table.verticalHeader().setMinimumSectionSize(20)
@@ -251,13 +275,21 @@ class SolutionEditDialog(QDialog):
         self._selection_status_label = QLabel("")
         self._selection_status_label.setWordWrap(True)
         self._selection_status_label.setProperty("variant", "muted")
-        self._selection_status_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self._selection_status_label.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
         status_row.addWidget(self._selection_status_label, 1)
         self._refresh_state_label = QLabel("")
         self._refresh_state_label.setProperty("variant", "muted")
         self._refresh_state_label.setWordWrap(True)
-        self._refresh_state_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
-        status_row.addWidget(self._refresh_state_label, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+        self._refresh_state_label.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred
+        )
+        status_row.addWidget(
+            self._refresh_state_label,
+            0,
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop,
+        )
         right_layout.addLayout(status_row)
 
         audit_splitter = QSplitter(Qt.Orientation.Vertical)
@@ -268,8 +300,12 @@ class SolutionEditDialog(QDialog):
 
         overview_scroll = QScrollArea()
         overview_scroll.setWidgetResizable(True)
-        overview_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        overview_scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        overview_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        overview_scroll.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
         self._overview_scroll = overview_scroll
         overview_body = QWidget()
         overview_layout = QVBoxLayout(overview_body)
@@ -285,7 +321,9 @@ class SolutionEditDialog(QDialog):
         self._summary_label.setWordWrap(True)
         summary_layout.addWidget(self._summary_label)
         self._summary_badges_container = QWidget()
-        self._summary_badges_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight, self._summary_badges_container)
+        self._summary_badges_layout = QBoxLayout(
+            QBoxLayout.Direction.LeftToRight, self._summary_badges_container
+        )
         self._summary_badges_layout.setContentsMargins(0, 0, 0, 0)
         self._summary_badges_layout.setSpacing(4)
         summary_layout.addWidget(self._summary_badges_container)
@@ -337,12 +375,20 @@ class SolutionEditDialog(QDialog):
         findings_tree.setWordWrap(False)
         findings_tree.setTextElideMode(Qt.TextElideMode.ElideRight)
         findings_tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        findings_tree.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        findings_tree.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
         findings_tree.header().setStretchLastSection(False)
-        findings_tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        findings_tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        findings_tree.header().setSectionResizeMode(
+            0, QHeaderView.ResizeMode.ResizeToContents
+        )
+        findings_tree.header().setSectionResizeMode(
+            1, QHeaderView.ResizeMode.ResizeToContents
+        )
         findings_tree.header().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        findings_tree.header().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        findings_tree.header().setSectionResizeMode(
+            3, QHeaderView.ResizeMode.ResizeToContents
+        )
         findings_tree.viewport().installEventFilter(self)
         findings_tree.itemSelectionChanged.connect(self._on_findings_selection_changed)
         findings_splitter.addWidget(findings_tree)
@@ -419,8 +465,12 @@ class SolutionEditDialog(QDialog):
         )
 
     @classmethod
-    def _best_contrast_color(cls, background: QColor, candidates: Sequence[QColor]) -> QColor:
-        return max(candidates, key=lambda candidate: cls._contrast_ratio(background, candidate))
+    def _best_contrast_color(
+        cls, background: QColor, candidates: Sequence[QColor]
+    ) -> QColor:
+        return max(
+            candidates, key=lambda candidate: cls._contrast_ratio(background, candidate)
+        )
 
     def _angle_cell_palette(self, value: str) -> Dict[str, QColor]:
         if self._table is None:
@@ -441,7 +491,9 @@ class SolutionEditDialog(QDialog):
             background,
             [text, QColor("#0f172a"), QColor("#f8fafc")],
         )
-        line_seed = self._best_contrast_color(background, [QColor("#0f172a"), QColor("#f8fafc")])
+        line_seed = self._best_contrast_color(
+            background, [QColor("#0f172a"), QColor("#f8fafc")]
+        )
         line = self._mix_colors(seed, line_seed, 0.22)
         return {"bg": background, "fg": foreground, "border": line}
 
@@ -458,7 +510,9 @@ class SolutionEditDialog(QDialog):
             "info": QColor("#38bdf8"),
         }
         seed = seeds.get(str(severity).lower(), QColor("#94a3b8"))
-        bg = self._mix_colors(window, seed, 0.22 if self._relative_luminance(window) >= 0.35 else 0.34)
+        bg = self._mix_colors(
+            window, seed, 0.22 if self._relative_luminance(window) >= 0.35 else 0.34
+        )
         fg = self._best_contrast_color(bg, [text, QColor("#0f172a"), QColor("#f8fafc")])
         border = self._mix_colors(seed, fg, 0.24)
         return {"bg": bg, "fg": fg, "border": border}
@@ -477,7 +531,9 @@ class SolutionEditDialog(QDialog):
         border = palette.color(QPalette.ColorRole.Mid)
         highlight = palette.color(QPalette.ColorRole.Highlight)
         highlighted_text = palette.color(QPalette.ColorRole.HighlightedText)
-        panel = self._mix_colors(window, base, 0.52 if self._relative_luminance(window) >= 0.35 else 0.28)
+        panel = self._mix_colors(
+            window, base, 0.52 if self._relative_luminance(window) >= 0.35 else 0.28
+        )
         panel_alt = self._mix_colors(panel, alt, 0.58)
         strong_border = self._mix_colors(border, text, 0.18)
         muted_text = self._mix_colors(text, window, 0.40)
@@ -602,13 +658,19 @@ class SolutionEditDialog(QDialog):
         height_px = int(metrics.height_px)
 
         self._top_row_layout.setDirection(
-            QBoxLayout.Direction.TopToBottom if is_small else QBoxLayout.Direction.LeftToRight
+            QBoxLayout.Direction.TopToBottom
+            if is_small
+            else QBoxLayout.Direction.LeftToRight
         )
         self._status_row_layout.setDirection(
-            QBoxLayout.Direction.TopToBottom if is_small else QBoxLayout.Direction.LeftToRight
+            QBoxLayout.Direction.TopToBottom
+            if is_small
+            else QBoxLayout.Direction.LeftToRight
         )
         self._footer_layout.setDirection(QBoxLayout.Direction.LeftToRight)
-        self._footer_layout.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
+        self._footer_layout.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom
+        )
 
         for button in (
             self._replace_button,
@@ -626,7 +688,9 @@ class SolutionEditDialog(QDialog):
 
         if self._summary_badges_layout is not None:
             self._summary_badges_layout.setDirection(
-                QBoxLayout.Direction.TopToBottom if is_small else QBoxLayout.Direction.LeftToRight
+                QBoxLayout.Direction.TopToBottom
+                if is_small
+                else QBoxLayout.Direction.LeftToRight
             )
 
         if self._mode_toggle_container is not None:
@@ -646,13 +710,17 @@ class SolutionEditDialog(QDialog):
 
         self._main_splitter.setOrientation(Qt.Orientation.Horizontal)
         if is_small:
-            left = min(max(self._table_width_hint(), 220), max(260, int(width_px * 0.42)))
+            left = min(
+                max(self._table_width_hint(), 220), max(260, int(width_px * 0.42))
+            )
             right = max(300, width_px - left)
             self._main_splitter.setSizes([left, right])
             self._audit_splitter.setSizes(vertical_split_sizes(metrics))
         else:
             left_ratio = 0.34 if is_medium else 0.30
-            left = min(max(self._table_width_hint(), 240), max(320, int(width_px * left_ratio)))
+            left = min(
+                max(self._table_width_hint(), 240), max(320, int(width_px * left_ratio))
+            )
             right = max(320, width_px - left)
             self._main_splitter.setSizes([left, right])
             top = max(380, int(height_px * 0.62))
@@ -694,7 +762,9 @@ class SolutionEditDialog(QDialog):
     def _header_labels(self) -> List[str]:
         return [str(name) for name in self._panel_names]
 
-    def _normalize_finding_focus_payload(self, payload: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    def _normalize_finding_focus_payload(
+        self, payload: Optional[Dict[str, Any]]
+    ) -> Optional[Dict[str, Any]]:
         if not isinstance(payload, dict):
             return None
         cells: List[tuple[int, int]] = []
@@ -757,7 +827,9 @@ class SolutionEditDialog(QDialog):
             "columns": column_targets,
         }
 
-    def _is_focus_target(self, *, row: int, column: int, focus_targets: Dict[str, Any]) -> bool:
+    def _is_focus_target(
+        self, *, row: int, column: int, focus_targets: Dict[str, Any]
+    ) -> bool:
         if (row, column) in set(focus_targets.get("cells") or set()):
             return True
         if row in set(focus_targets.get("rows") or set()):
@@ -775,7 +847,11 @@ class SolutionEditDialog(QDialog):
         alt = palette.color(QPalette.ColorRole.AlternateBase)
         text = palette.color(QPalette.ColorRole.Text)
         dim_seed = self._mix_colors(base, alt, 0.42)
-        background = self._mix_colors(palette_map["bg"], dim_seed, 0.74 if self._relative_luminance(base) >= 0.35 else 0.62)
+        background = self._mix_colors(
+            palette_map["bg"],
+            dim_seed,
+            0.74 if self._relative_luminance(base) >= 0.35 else 0.62,
+        )
         foreground = self._best_contrast_color(
             background,
             [text, QColor("#0f172a"), QColor("#f8fafc")],
@@ -790,11 +866,20 @@ class SolutionEditDialog(QDialog):
             self._finding_detail_browser.setHtml(
                 "<p><strong>{title}</strong></p><p>{message}</p>".format(
                     title=html.escape(self.tr("Finding Details")),
-                    message=html.escape(self.tr("Select a finding to inspect its full message and scope.")),
+                    message=html.escape(
+                        self.tr(
+                            "Select a finding to inspect its full message and scope."
+                        )
+                    ),
                 )
             )
             return
-        rule_label = str(payload.get("display_name") or payload.get("rule_label") or payload.get("rule_id") or "-")
+        rule_label = str(
+            payload.get("display_name")
+            or payload.get("rule_label")
+            or payload.get("rule_id")
+            or "-"
+        )
         severity = str(payload.get("severity", "")).upper() or "-"
         title = str(payload.get("title", "")).strip()
         message = str(payload.get("message", "")).strip()
@@ -805,9 +890,15 @@ class SolutionEditDialog(QDialog):
             f"<p><strong>{html.escape(self.tr('Severity'))}:</strong> {html.escape(severity)}</p>",
         ]
         if title:
-            parts.append(f"<p><strong>{html.escape(self.tr('Title'))}:</strong> {html.escape(title)}</p>")
-        parts.append(f"<p><strong>{html.escape(self.tr('Cells'))}:</strong> {html.escape(cells_text)}</p>")
-        parts.append(f"<p><strong>{html.escape(self.tr('Message'))}:</strong><br>{html.escape(message or '-')}</p>")
+            parts.append(
+                f"<p><strong>{html.escape(self.tr('Title'))}:</strong> {html.escape(title)}</p>"
+            )
+        parts.append(
+            f"<p><strong>{html.escape(self.tr('Cells'))}:</strong> {html.escape(cells_text)}</p>"
+        )
+        parts.append(
+            f"<p><strong>{html.escape(self.tr('Message'))}:</strong><br>{html.escape(message or '-')}</p>"
+        )
         self._finding_detail_browser.setHtml("".join(parts))
 
     def _update_table_metrics(self, *, force: bool = False) -> None:
@@ -817,7 +908,9 @@ class SolutionEditDialog(QDialog):
         text_metrics = table.fontMetrics()
         header_metrics = table.horizontalHeader().fontMetrics()
         cell_candidates = ("DROP", "+45", "-45", "90", "0")
-        base_cell_width = max(text_metrics.horizontalAdvance(value) for value in cell_candidates) + 18
+        base_cell_width = (
+            max(text_metrics.horizontalAdvance(value) for value in cell_candidates) + 18
+        )
         base_cell_width = min(max(base_cell_width, 48), 76)
         row_height = max(22, min(30, text_metrics.height() + 8))
         table.horizontalHeader().setMinimumSectionSize(base_cell_width)
@@ -865,7 +958,9 @@ class SolutionEditDialog(QDialog):
             self._table.setRowCount(rows)
             self._table.setColumnCount(cols)
             self._table.setHorizontalHeaderLabels(self._header_labels())
-            self._table.setVerticalHeaderLabels([str(index + 1) for index in range(rows)])
+            self._table.setVerticalHeaderLabels(
+                [str(index + 1) for index in range(rows)]
+            )
             pending = dict(self._pending_selection or {})
             focus_targets = self._finding_focus_targets()
             for row in range(rows):
@@ -886,7 +981,9 @@ class SolutionEditDialog(QDialog):
                     foreground = angle_palette["fg"]
                     border_color = angle_palette["border"]
 
-                    if focus_targets is not None and not self._is_focus_target(row=row, column=col, focus_targets=focus_targets):
+                    if focus_targets is not None and not self._is_focus_target(
+                        row=row, column=col, focus_targets=focus_targets
+                    ):
                         dimmed = self._dim_cell_palette(angle_palette)
                         background = dimmed["bg"]
                         foreground = dimmed["fg"]
@@ -896,7 +993,9 @@ class SolutionEditDialog(QDialog):
                         pending_kind = str(pending.get("kind"))
                         is_pending = False
                         if pending_kind == "cell":
-                            is_pending = row == int(pending.get("row", -1)) and col == int(pending.get("col", -1))
+                            is_pending = row == int(
+                                pending.get("row", -1)
+                            ) and col == int(pending.get("col", -1))
                         elif pending_kind == "row":
                             is_pending = row == int(pending.get("index", -1))
                         elif pending_kind == "column":
@@ -906,7 +1005,12 @@ class SolutionEditDialog(QDialog):
                             background = self._mix_colors(background, accent, 0.42)
                             foreground = self._best_contrast_color(
                                 background,
-                                [foreground, self.palette().color(QPalette.ColorRole.HighlightedText)],
+                                [
+                                    foreground,
+                                    self.palette().color(
+                                        QPalette.ColorRole.HighlightedText
+                                    ),
+                                ],
                             )
                             border_color = accent
                             item_font.setBold(True)
@@ -929,27 +1033,41 @@ class SolutionEditDialog(QDialog):
             button.blockSignals(False)
         self._render_grid()
         if self._selection_mode == "cell":
-            self._set_selection_status(self.tr("Select two cells to swap them."), level="neutral")
+            self._set_selection_status(
+                self.tr("Select two cells to swap them."), level="neutral"
+            )
         elif self._selection_mode == "row":
-            self._set_selection_status(self.tr("Select two row headers to swap full rows."), level="neutral")
+            self._set_selection_status(
+                self.tr("Select two row headers to swap full rows."), level="neutral"
+            )
         else:
-            self._set_selection_status(self.tr("Select two column headers to swap full columns."), level="neutral")
+            self._set_selection_status(
+                self.tr("Select two column headers to swap full columns."),
+                level="neutral",
+            )
 
     def _on_cell_clicked(self, row: int, column: int) -> None:
         if self._selection_mode != "cell":
-            self._set_selection_status(self.tr("Cell clicks are only active in Cell mode."), level="warning")
+            self._set_selection_status(
+                self.tr("Cell clicks are only active in Cell mode."), level="warning"
+            )
             return
         self._handle_selection({"kind": "cell", "row": int(row), "col": int(column)})
 
     def _on_row_header_clicked(self, row: int) -> None:
         if self._selection_mode != "row":
-            self._set_selection_status(self.tr("Row selection is only active in Row mode."), level="warning")
+            self._set_selection_status(
+                self.tr("Row selection is only active in Row mode."), level="warning"
+            )
             return
         self._handle_selection({"kind": "row", "index": int(row)})
 
     def _on_column_header_clicked(self, column: int) -> None:
         if self._selection_mode != "column":
-            self._set_selection_status(self.tr("Column selection is only active in Column mode."), level="warning")
+            self._set_selection_status(
+                self.tr("Column selection is only active in Column mode."),
+                level="warning",
+            )
             return
         self._handle_selection({"kind": "column", "index": int(column)})
 
@@ -995,7 +1113,10 @@ class SolutionEditDialog(QDialog):
             first_col = int(pending.get("col", -1))
             second_row = int(selection.get("row", -1))
             second_col = int(selection.get("col", -1))
-            self._current_grid[first_row][first_col], self._current_grid[second_row][second_col] = (
+            (
+                self._current_grid[first_row][first_col],
+                self._current_grid[second_row][second_col],
+            ) = (
                 self._current_grid[second_row][second_col],
                 self._current_grid[first_row][first_col],
             )
@@ -1018,7 +1139,10 @@ class SolutionEditDialog(QDialog):
             first_index = int(pending.get("index", -1))
             second_index = int(selection.get("index", -1))
             for row in self._current_grid:
-                row[first_index], row[second_index] = row[second_index], row[first_index]
+                row[first_index], row[second_index] = (
+                    row[second_index],
+                    row[first_index],
+                )
             self._set_selection_status(
                 self.tr("Columns swapped. Audit is refreshing."),
                 level="neutral",
@@ -1046,7 +1170,10 @@ class SolutionEditDialog(QDialog):
         self._active_generation = generation
         language = self._resolve_language()
         baseline_report = None
-        if self._baseline_report_cache is not None and self._baseline_report_cache_language == language:
+        if (
+            self._baseline_report_cache is not None
+            and self._baseline_report_cache_language == language
+        ):
             baseline_report = self._baseline_report_cache
         worker = _EditAuditWorker(
             baseline_grid=self._baseline_grid,
@@ -1076,7 +1203,9 @@ class SolutionEditDialog(QDialog):
             return
         generation = int(payload.get("generation", -1) or -1)
         delta = payload.get("delta")
-        if generation != self._active_generation or not isinstance(delta, EditAuditDelta):
+        if generation != self._active_generation or not isinstance(
+            delta, EditAuditDelta
+        ):
             return
         self._last_audit_delta = delta
         self._baseline_report_cache = delta.baseline_report
@@ -1106,7 +1235,11 @@ class SolutionEditDialog(QDialog):
             self._schedule_audit(delay_ms=80)
 
     def _render_summary(self) -> None:
-        if self._summary_label is None or self._summary_badges_layout is None or self._last_audit_delta is None:
+        if (
+            self._summary_label is None
+            or self._summary_badges_layout is None
+            or self._last_audit_delta is None
+        ):
             return
         current = dict(self._last_audit_delta.summary_counts.get("current") or {})
         before = dict(self._last_audit_delta.summary_counts.get("baseline") or {})
@@ -1129,12 +1262,27 @@ class SolutionEditDialog(QDialog):
                 widget.deleteLater()
 
         badges = [
-            (self.tr("Improved"), int(self._last_audit_delta.summary_counts.get("improved_rules", 0) or 0), "info"),
-            (self.tr("Worsened"), int(self._last_audit_delta.summary_counts.get("worsened_rules", 0) or 0), "warning"),
+            (
+                self.tr("Improved"),
+                int(
+                    self._last_audit_delta.summary_counts.get("improved_rules", 0) or 0
+                ),
+                "info",
+            ),
+            (
+                self.tr("Worsened"),
+                int(
+                    self._last_audit_delta.summary_counts.get("worsened_rules", 0) or 0
+                ),
+                "warning",
+            ),
             (
                 self.tr("Changed"),
                 int(self._last_audit_delta.summary_counts.get("changed_rules", 0) or 0),
-                "critical" if int(current.get("critical_findings", 0) or 0) > int(before.get("critical_findings", 0) or 0) else "info",
+                "critical"
+                if int(current.get("critical_findings", 0) or 0)
+                > int(before.get("critical_findings", 0) or 0)
+                else "info",
             ),
         ]
         for label, value, severity in badges:
@@ -1167,7 +1315,9 @@ class SolutionEditDialog(QDialog):
             frame = QFrame()
             frame.setFrameShape(QFrame.Shape.StyledPanel)
             palette = self._severity_palette(
-                "critical" if str(delta.trend) == "worsened" else ("info" if str(delta.trend) == "improved" else "warning")
+                "critical"
+                if str(delta.trend) == "worsened"
+                else ("info" if str(delta.trend) == "improved" else "warning")
             )
             frame.setStyleSheet(
                 f"QFrame {{ border:1px solid {palette['border'].name()}; border-radius:10px; "
@@ -1237,7 +1387,13 @@ class SolutionEditDialog(QDialog):
                 return
             for evaluation in self._last_audit_delta.current_report.rule_evaluations:
                 for finding in evaluation.findings:
-                    cells = ", ".join(f"R{cell.row + 1}/P{cell.panel + 1}" for cell in finding.cells) or "-"
+                    cells = (
+                        ", ".join(
+                            f"R{cell.row + 1}/P{cell.panel + 1}"
+                            for cell in finding.cells
+                        )
+                        or "-"
+                    )
                     item = QTreeWidgetItem(
                         [
                             str(evaluation.display_name),
@@ -1255,7 +1411,10 @@ class SolutionEditDialog(QDialog):
                             "title": str(finding.title),
                             "message": str(finding.message),
                             "severity": str(finding.severity),
-                            "cells": [{"row": int(cell.row), "panel": int(cell.panel)} for cell in finding.cells],
+                            "cells": [
+                                {"row": int(cell.row), "panel": int(cell.panel)}
+                                for cell in finding.cells
+                            ],
                             "panels": [int(panel) for panel in finding.panels],
                             "cells_text": cells,
                         },
@@ -1266,7 +1425,12 @@ class SolutionEditDialog(QDialog):
                         item.setForeground(column, palette["fg"])
                     self._findings_tree.addTopLevelItem(item)
             for finding in self._last_audit_delta.current_report.validations:
-                cells = ", ".join(f"R{cell.row + 1}/P{cell.panel + 1}" for cell in finding.cells) or "-"
+                cells = (
+                    ", ".join(
+                        f"R{cell.row + 1}/P{cell.panel + 1}" for cell in finding.cells
+                    )
+                    or "-"
+                )
                 item = QTreeWidgetItem(
                     [
                         self.tr("Validation"),
@@ -1284,7 +1448,10 @@ class SolutionEditDialog(QDialog):
                         "title": str(finding.title),
                         "message": str(finding.message),
                         "severity": str(finding.severity),
-                        "cells": [{"row": int(cell.row), "panel": int(cell.panel)} for cell in finding.cells],
+                        "cells": [
+                            {"row": int(cell.row), "panel": int(cell.panel)}
+                            for cell in finding.cells
+                        ],
                         "panels": [int(panel) for panel in finding.panels],
                         "cells_text": cells,
                     },
@@ -1306,7 +1473,9 @@ class SolutionEditDialog(QDialog):
         payload = items[0].data(0, Qt.ItemDataRole.UserRole) if items else None
         normalized = self._normalize_finding_focus_payload(payload)
         if normalized == self._active_finding_focus:
-            self._set_finding_detail_payload(payload if isinstance(payload, dict) else None)
+            self._set_finding_detail_payload(
+                payload if isinstance(payload, dict) else None
+            )
             return
         self._active_finding_focus = normalized
         self._set_finding_detail_payload(payload if isinstance(payload, dict) else None)
@@ -1321,11 +1490,15 @@ class SolutionEditDialog(QDialog):
         self.accept()
 
     def _on_reset_clicked(self) -> None:
-        self._current_grid = [[str(cell) for cell in row] for row in self._baseline_grid]
+        self._current_grid = [
+            [str(cell) for cell in row] for row in self._baseline_grid
+        ]
         self._pending_selection = None
         self._active_finding_focus = None
         self._render_grid()
-        self._set_selection_status(self.tr("Baseline layout restored. Audit is refreshing."), level="neutral")
+        self._set_selection_status(
+            self.tr("Baseline layout restored. Audit is refreshing."), level="neutral"
+        )
         self._schedule_audit(delay_ms=0)
 
     def resizeEvent(self, event) -> None:  # type: ignore[override]
@@ -1349,7 +1522,10 @@ class SolutionEditDialog(QDialog):
                 return
             self._table_metrics_dirty = True
             self._apply_theme_styles()
-            if self._selection_status_label is not None and self._selection_status_label.text():
+            if (
+                self._selection_status_label is not None
+                and self._selection_status_label.text()
+            ):
                 self._set_selection_status(
                     self._selection_status_label.text(),
                     level=self._selection_status_level,
@@ -1366,7 +1542,10 @@ class SolutionEditDialog(QDialog):
             self._apply_workspace_layout()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # type: ignore[override]
-        if self._findings_tree is not None and watched is self._findings_tree.viewport():
+        if (
+            self._findings_tree is not None
+            and watched is self._findings_tree.viewport()
+        ):
             if event.type() == QEvent.Type.MouseButtonPress:
                 try:
                     button = event.button()  # type: ignore[attr-defined]
@@ -1378,8 +1557,12 @@ class SolutionEditDialog(QDialog):
                     return True
                 if button == Qt.MouseButton.LeftButton and position is not None:
                     item = self._findings_tree.itemAt(position)
-                    self._finding_pressed_item_id = id(item) if item is not None else None
-                    self._finding_pressed_was_selected = bool(item is not None and item.isSelected())
+                    self._finding_pressed_item_id = (
+                        id(item) if item is not None else None
+                    )
+                    self._finding_pressed_was_selected = bool(
+                        item is not None and item.isSelected()
+                    )
                     return True
             elif event.type() == QEvent.Type.MouseButtonRelease:
                 try:
@@ -1396,7 +1579,10 @@ class SolutionEditDialog(QDialog):
                         self._finding_pressed_was_selected = False
                         self._finding_pressed_item_id = None
                         return True
-                    if self._finding_pressed_was_selected and self._finding_pressed_item_id == id(item):
+                    if (
+                        self._finding_pressed_was_selected
+                        and self._finding_pressed_item_id == id(item)
+                    ):
                         self._findings_tree.blockSignals(True)
                         self._findings_tree.clearSelection()
                         self._findings_tree.setCurrentItem(None)
@@ -1425,7 +1611,9 @@ class SolutionEditDialog(QDialog):
         if self._title_label is not None:
             if self._entry_label:
                 self._title_label.setText(
-                    self.tr("Manual Solution Editor — {label}").format(label=self._entry_label)
+                    self.tr("Manual Solution Editor — {label}").format(
+                        label=self._entry_label
+                    )
                 )
             else:
                 self._title_label.setText(self.tr("Manual Solution Editor"))
@@ -1442,20 +1630,28 @@ class SolutionEditDialog(QDialog):
         }
         for key, button in self._mode_buttons.items():
             button.setText(labels.get(key, key))
-        mode_group = next((button.parentWidget() for button in self._mode_buttons.values()), None)
+        mode_group = next(
+            (button.parentWidget() for button in self._mode_buttons.values()), None
+        )
         if isinstance(mode_group, QGroupBox):
             mode_group.setTitle(self.tr("Swap Mode"))
         if self._summary_label is not None and self._summary_label.text() == "":
             self._summary_label.setText(self.tr("Audit summary will appear here."))
-        cards_group = self._cards_host.parentWidget() if self._cards_host is not None else None
+        cards_group = (
+            self._cards_host.parentWidget() if self._cards_host is not None else None
+        )
         if isinstance(cards_group, QGroupBox):
             cards_group.setTitle(self.tr("Per-Rule Audit"))
         if self._tabs is not None:
             self._tabs.setTabText(0, self.tr("Why Score Changed"))
             self._tabs.setTabText(1, self.tr("Findings"))
         if self._findings_tree is not None and self._findings_tree.selectedItems():
-            payload = self._findings_tree.selectedItems()[0].data(0, Qt.ItemDataRole.UserRole)
-            self._set_finding_detail_payload(payload if isinstance(payload, dict) else None)
+            payload = self._findings_tree.selectedItems()[0].data(
+                0, Qt.ItemDataRole.UserRole
+            )
+            self._set_finding_detail_payload(
+                payload if isinstance(payload, dict) else None
+            )
         else:
             self._set_finding_detail_payload(None)
         if self._replace_button is not None:
@@ -1467,11 +1663,18 @@ class SolutionEditDialog(QDialog):
         if self._cancel_button is not None:
             self._cancel_button.setText(self.tr("Cancel"))
         if self._selection_mode == "cell":
-            self._set_selection_status(self.tr("Select two cells to swap them."), level="neutral")
+            self._set_selection_status(
+                self.tr("Select two cells to swap them."), level="neutral"
+            )
         elif self._selection_mode == "row":
-            self._set_selection_status(self.tr("Select two row headers to swap full rows."), level="neutral")
+            self._set_selection_status(
+                self.tr("Select two row headers to swap full rows."), level="neutral"
+            )
         else:
-            self._set_selection_status(self.tr("Select two column headers to swap full columns."), level="neutral")
+            self._set_selection_status(
+                self.tr("Select two column headers to swap full columns."),
+                level="neutral",
+            )
         self._apply_workspace_layout(force=True)
 
     def edit_result(self) -> Dict[str, Any]:

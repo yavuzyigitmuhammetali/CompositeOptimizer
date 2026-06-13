@@ -43,6 +43,7 @@ def _solve_rule_min(
         include_soft_rules=include_soft_rules,
     )
 
+
 def solve_staged(
     problem,
     stages: Optional[List[str]] = None,
@@ -314,17 +315,26 @@ def solve_polish_lexi_multi(
     objective_order = ["Coupling", "RegularDistribution"]
     objective_names = [name for name in objective_order if name in soft_names]
     for name in soft_names:
-        if name in ("InterlaminarShear", "ExternalPlies", "DropOffUniform", "SameAngleAdjacency"):
+        if name in (
+            "InterlaminarShear",
+            "ExternalPlies",
+            "DropOffUniform",
+            "SameAngleAdjacency",
+        ):
             continue
         if name not in objective_names:
             objective_names.append(name)
 
     if not objective_names:
-        sol_final = sol_same if sol_same.status in ("OPTIMAL", "FEASIBLE") else sol_total
+        sol_final = (
+            sol_same if sol_same.status in ("OPTIMAL", "FEASIBLE") else sol_total
+        )
         sol_final.notes.update(notes)
         return sol_final
 
-    include_set = set(objective_names) | set(base_equalities.keys()) | {"InterlaminarShear"}
+    include_set = (
+        set(objective_names) | set(base_equalities.keys()) | {"InterlaminarShear"}
+    )
     sol_final = solve_with_retry(
         require_optimal=False,
         hints=current_hint,

@@ -100,7 +100,9 @@ def run_benchmarks(short: bool = False, verbose: bool = True) -> List[Dict]:
                 time_limit_s=0.05 if short else 0.1,
             )
             start = time.perf_counter()
-            sol = problem.solve(stage="polish", collect_stats=True, explain_infeasibility=False)
+            sol = problem.solve(
+                stage="polish", collect_stats=True, explain_infeasibility=False
+            )
             runtime = time.perf_counter() - start
             result = {
                 "case": case["name"],
@@ -125,7 +127,9 @@ def run_benchmarks(short: bool = False, verbose: bool = True) -> List[Dict]:
     return results
 
 
-def _complete_targets(T: List[int], targets: Optional[List[Dict[str, int]]]) -> List[Dict[str, int]]:
+def _complete_targets(
+    T: List[int], targets: Optional[List[Dict[str, int]]]
+) -> List[Dict[str, int]]:
     if targets is None:
         targets = [{} for _ in T]
     if len(targets) != len(T):

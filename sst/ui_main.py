@@ -5,6 +5,7 @@ Run with: python -m sst.ui_main
 
 Turkish Aerospace Industries - TUSAŞ
 """
+
 from __future__ import annotations
 
 import sys
@@ -20,6 +21,7 @@ def main() -> int:
         return run_worker()
 
     from sst.ui.app import run_app
+
     return run_app()
 
 

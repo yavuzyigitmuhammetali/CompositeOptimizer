@@ -19,9 +19,7 @@ class DropOffUniformRule(Rule):
         for p in range(P - 1):
             for start in range(R_full - window + 1):
                 window_drops = [drop_events[r][p] for r in range(start, start + window)]
-                drop_count = model.NewIntVar(
-                    0, window, f"drop_count_{p}_{start}"
-                )
+                drop_count = model.NewIntVar(0, window, f"drop_count_{p}_{start}")
                 model.Add(drop_count == sum(window_drops))
                 excess = model.NewIntVar(0, window, f"drop_excess_{p}_{start}")
                 model.Add(excess >= drop_count - threshold)
@@ -39,9 +37,7 @@ class DropOffUniformRule(Rule):
         for p in range(P - 1):
             for start in range(R_full - window + 1):
                 window_drops = [drop_events[r][p] for r in range(start, start + window)]
-                drop_count = model.NewIntVar(
-                    0, window, f"drop_count_h_{p}_{start}"
-                )
+                drop_count = model.NewIntVar(0, window, f"drop_count_h_{p}_{start}")
                 model.Add(drop_count == sum(window_drops))
                 _enforce_if(model.Add(drop_count <= threshold), assumption)
 

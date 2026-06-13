@@ -186,7 +186,9 @@ def test_running_solve_locks_steps_1_2_3_and_unlocks_when_done(qapp, monkeypatch
 
 
 @pytest.mark.smoke
-def test_infeasible_result_redirects_to_rules_and_opens_rule_relaxation_test_lab(qapp, monkeypatch):
+def test_infeasible_result_redirects_to_rules_and_opens_rule_relaxation_test_lab(
+    qapp, monkeypatch
+):
     from PySide6.QtTest import QTest
 
     worker = _FakeWorkerClient()
@@ -196,7 +198,9 @@ def test_infeasible_result_redirects_to_rules_and_opens_rule_relaxation_test_lab
     opened_steps = []
 
     window = MainWindow(worker_client=worker)
-    monkeypatch.setattr(window, "_ask_infeasible_resolution_choice", lambda: "rules", raising=False)
+    monkeypatch.setattr(
+        window, "_ask_infeasible_resolution_choice", lambda: "rules", raising=False
+    )
     monkeypatch.setattr(
         window,
         "_open_test_lab_dialog",
@@ -219,7 +223,11 @@ def test_infeasible_result_redirects_to_rules_and_opens_rule_relaxation_test_lab
 
     assert worker.last_job_id is not None
     window._run_controller.on_worker_message(
-        {"type": "DONE", "job_id": worker.last_job_id, "payload": {"status": "INFEASIBLE"}}
+        {
+            "type": "DONE",
+            "job_id": worker.last_job_id,
+            "payload": {"status": "INFEASIBLE"},
+        }
     )
     QTest.qWait(10)
 
@@ -230,7 +238,9 @@ def test_infeasible_result_redirects_to_rules_and_opens_rule_relaxation_test_lab
 
 
 @pytest.mark.smoke
-def test_live_idle_infeasible_stops_solve_and_opens_layout_relaxation_test_lab(qapp, monkeypatch):
+def test_live_idle_infeasible_stops_solve_and_opens_layout_relaxation_test_lab(
+    qapp, monkeypatch
+):
     from PySide6.QtTest import QTest
 
     worker = _FakeWorkerClient()
@@ -240,7 +250,9 @@ def test_live_idle_infeasible_stops_solve_and_opens_layout_relaxation_test_lab(q
     opened_steps = []
 
     window = MainWindow(worker_client=worker)
-    monkeypatch.setattr(window, "_ask_infeasible_resolution_choice", lambda: "layout", raising=False)
+    monkeypatch.setattr(
+        window, "_ask_infeasible_resolution_choice", lambda: "layout", raising=False
+    )
     monkeypatch.setattr(
         window,
         "_open_test_lab_dialog",
@@ -270,7 +282,11 @@ def test_live_idle_infeasible_stops_solve_and_opens_layout_relaxation_test_lab(q
     assert worker.last_job_id is not None
     assert window._solve_mode_panel._is_running
     window._run_controller.on_worker_message(
-        {"type": "IDLE", "job_id": worker.last_job_id, "payload": {"status": "INFEASIBLE"}}
+        {
+            "type": "IDLE",
+            "job_id": worker.last_job_id,
+            "payload": {"status": "INFEASIBLE"},
+        }
     )
     QTest.qWait(10)
 
@@ -306,8 +322,20 @@ def test_layout_suggestion_apply_updates_counts_without_clearing_paint(qapp):
             {
                 "total_deviation": 4,
                 "panel_counts": [
-                    {"name": "P1", "count0": 1, "count90": 1, "count45": 1, "countm45": 1},
-                    {"name": "P2", "count0": 0, "count90": 1, "count45": 1, "countm45": 0},
+                    {
+                        "name": "P1",
+                        "count0": 1,
+                        "count90": 1,
+                        "count45": 1,
+                        "countm45": 1,
+                    },
+                    {
+                        "name": "P2",
+                        "count0": 0,
+                        "count90": 1,
+                        "count45": 1,
+                        "countm45": 0,
+                    },
                 ],
             }
         )
@@ -332,12 +360,18 @@ def test_disable_test_lab_rules_turns_off_selected_rules(qapp):
 
     window = MainWindow(worker_client=_FakeWorkerClient())
     try:
-        assert window._rule_panel._rule_widgets["MaxGrouping"].get_config()["enabled"] is True
+        assert (
+            window._rule_panel._rule_widgets["MaxGrouping"].get_config()["enabled"]
+            is True
+        )
 
         applied = window._disable_test_lab_rules(["MaxGrouping"])
 
         assert applied is True
-        assert window._rule_panel._rule_widgets["MaxGrouping"].get_config()["enabled"] is False
+        assert (
+            window._rule_panel._rule_widgets["MaxGrouping"].get_config()["enabled"]
+            is False
+        )
     finally:
         window.close()
 

@@ -183,8 +183,12 @@ class _MatrixCard(QFrame):
         self._table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         self._table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._table.setAlternatingRowColors(True)
-        self._table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self._table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self._table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Stretch
+        )
+        self._table.verticalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Stretch
+        )
         self._table.horizontalHeader().setHighlightSections(False)
         self._table.verticalHeader().setHighlightSections(False)
         self._table.setCornerButtonEnabled(False)
@@ -231,9 +235,13 @@ class _MatrixCard(QFrame):
         resolved_row_headers = list(row_headers or self._default_row_headers)
         resolved_col_headers = list(col_headers or self._default_col_headers)
         if len(resolved_row_headers) < row_count:
-            resolved_row_headers.extend(str(idx + 1) for idx in range(len(resolved_row_headers), row_count))
+            resolved_row_headers.extend(
+                str(idx + 1) for idx in range(len(resolved_row_headers), row_count)
+            )
         if len(resolved_col_headers) < col_count:
-            resolved_col_headers.extend(str(idx + 1) for idx in range(len(resolved_col_headers), col_count))
+            resolved_col_headers.extend(
+                str(idx + 1) for idx in range(len(resolved_col_headers), col_count)
+            )
         self._table.setVerticalHeaderLabels(resolved_row_headers[:row_count])
         self._table.setHorizontalHeaderLabels(resolved_col_headers[:col_count])
 
@@ -371,7 +379,9 @@ class AbdReportDialog(QDialog):
 
     def retranslate_ui(self) -> None:
         current_tab = self._tabs.currentIndex() if hasattr(self, "_tabs") else 0
-        panel_row = self._panel_table.currentRow() if hasattr(self, "_panel_table") else 0
+        panel_row = (
+            self._panel_table.currentRow() if hasattr(self, "_panel_table") else 0
+        )
         ply_row = self._ply_table.currentRow() if hasattr(self, "_ply_table") else 0
 
         self._setup_ui()
@@ -382,7 +392,10 @@ class AbdReportDialog(QDialog):
 
         if hasattr(self, "_tabs") and self._tabs.count() > 0:
             self._tabs.setCurrentIndex(max(0, min(current_tab, self._tabs.count() - 1)))
-        if hasattr(self, "_panel_table") and 0 <= panel_row < self._panel_table.rowCount():
+        if (
+            hasattr(self, "_panel_table")
+            and 0 <= panel_row < self._panel_table.rowCount()
+        ):
             self._panel_table.selectRow(panel_row)
         if hasattr(self, "_ply_table") and 0 <= ply_row < self._ply_table.rowCount():
             self._ply_table.selectRow(ply_row)
@@ -415,7 +428,9 @@ class AbdReportDialog(QDialog):
 
         left_card, left_layout = self._create_section_card(
             title=self.tr("Panels"),
-            subtitle=self.tr("Select the panel-level stiffness summary and resolved material scope."),
+            subtitle=self.tr(
+                "Select the panel-level stiffness summary and resolved material scope."
+            ),
         )
         self._panel_table = self._create_readonly_table(
             [
@@ -468,7 +483,9 @@ class AbdReportDialog(QDialog):
         self._panel_b_card = _MatrixCard(
             title=self.tr("Coupling Stiffness"),
             notation="B = [B<sub>ij</sub>]",
-            note=self.tr("Extension-bending coupling; generally non-zero for unsymmetric stacks."),
+            note=self.tr(
+                "Extension-bending coupling; generally non-zero for unsymmetric stacks."
+            ),
             row_headers=_REDUCED_ROW_HEADERS,
             col_headers=_REDUCED_COL_HEADERS,
         )
@@ -563,7 +580,9 @@ class AbdReportDialog(QDialog):
 
         self._ply_coordinates_card = _InfoCard(
             title=self.tr("Coordinate System And Ply Mapping"),
-            subtitle=self.tr("z = 0 at the panel mid-plane; k follows active ply order top → bottom."),
+            subtitle=self.tr(
+                "z = 0 at the panel mid-plane; k follows active ply order top → bottom."
+            ),
         )
         detail_layout.addWidget(self._ply_coordinates_card)
 
@@ -607,7 +626,9 @@ class AbdReportDialog(QDialog):
         self._ply_cumulative_abd_card = _MatrixCard(
             title=self.tr("Cumulative Laminate Matrix After Ply k"),
             notation="[ABD]<sup>(1..k)</sup>",
-            note=self.tr("This is the cumulative laminate stiffness state after the selected ply is added."),
+            note=self.tr(
+                "This is the cumulative laminate stiffness state after the selected ply is added."
+            ),
             row_headers=_ABD_ROW_HEADERS,
             col_headers=_ABD_COL_HEADERS,
         )
@@ -652,7 +673,9 @@ class AbdReportDialog(QDialog):
         top_cards.setVerticalSpacing(10)
         self._materials_units_card = _MetricCard(title=self.tr("Display Units"))
         self._materials_default_card = _MetricCard(title=self.tr("Global Default"))
-        self._materials_panel_override_card = _MetricCard(title=self.tr("Panel Overrides"))
+        self._materials_panel_override_card = _MetricCard(
+            title=self.tr("Panel Overrides")
+        )
         self._materials_ply_override_card = _MetricCard(title=self.tr("Ply Overrides"))
         top_cards.addWidget(self._materials_units_card, 0, 0)
         top_cards.addWidget(self._materials_default_card, 0, 1)
@@ -679,15 +702,23 @@ class AbdReportDialog(QDialog):
 
         symbols_card, symbols_layout = self._create_section_card(
             title=self.tr("Symbol Map"),
-            subtitle=self.tr("Exact mapping between mathematical notation and UI/export keys."),
+            subtitle=self.tr(
+                "Exact mapping between mathematical notation and UI/export keys."
+            ),
         )
         self._symbol_table = self._create_readonly_table(
             [self.tr("Notation"), self.tr("Export Key"), self.tr("Meaning")],
             selectable=False,
         )
-        self._symbol_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self._symbol_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        self._symbol_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self._symbol_table.horizontalHeader().setSectionResizeMode(
+            0, QHeaderView.ResizeMode.ResizeToContents
+        )
+        self._symbol_table.horizontalHeader().setSectionResizeMode(
+            1, QHeaderView.ResizeMode.ResizeToContents
+        )
+        self._symbol_table.horizontalHeader().setSectionResizeMode(
+            2, QHeaderView.ResizeMode.Stretch
+        )
         symbols_layout.addWidget(self._symbol_table)
         content_layout.addWidget(symbols_card)
 
@@ -707,16 +738,24 @@ class AbdReportDialog(QDialog):
             ],
             selectable=False,
         )
-        self._cards_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self._cards_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self._cards_table.horizontalHeader().setSectionResizeMode(
+            0, QHeaderView.ResizeMode.ResizeToContents
+        )
+        self._cards_table.horizontalHeader().setSectionResizeMode(
+            1, QHeaderView.ResizeMode.ResizeToContents
+        )
         for col in (2, 3, 4, 5, 6):
-            self._cards_table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeMode.Stretch)
+            self._cards_table.horizontalHeader().setSectionResizeMode(
+                col, QHeaderView.ResizeMode.Stretch
+            )
         cards_layout.addWidget(self._cards_table)
         content_layout.addWidget(cards_card)
 
         assignment_card, assignment_layout = self._create_section_card(
             title=self.tr("Resolved Panel Material Scope"),
-            subtitle=self.tr("Precedence: ply override > panel override > global default."),
+            subtitle=self.tr(
+                "Precedence: ply override > panel override > global default."
+            ),
         )
         self._assignment_table = self._create_readonly_table(
             [
@@ -728,11 +767,21 @@ class AbdReportDialog(QDialog):
             ],
             selectable=False,
         )
-        self._assignment_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self._assignment_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        self._assignment_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        self._assignment_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-        self._assignment_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        self._assignment_table.horizontalHeader().setSectionResizeMode(
+            0, QHeaderView.ResizeMode.ResizeToContents
+        )
+        self._assignment_table.horizontalHeader().setSectionResizeMode(
+            1, QHeaderView.ResizeMode.ResizeToContents
+        )
+        self._assignment_table.horizontalHeader().setSectionResizeMode(
+            2, QHeaderView.ResizeMode.ResizeToContents
+        )
+        self._assignment_table.horizontalHeader().setSectionResizeMode(
+            3, QHeaderView.ResizeMode.ResizeToContents
+        )
+        self._assignment_table.horizontalHeader().setSectionResizeMode(
+            4, QHeaderView.ResizeMode.Stretch
+        )
         assignment_layout.addWidget(self._assignment_table)
         content_layout.addWidget(assignment_card)
         content_layout.addStretch(1)
@@ -764,7 +813,9 @@ class AbdReportDialog(QDialog):
         self._card_count_card.set_value(str(len(cards)))
         self._card_count_card.set_note(self.tr("Material cards in this solve context"))
         self._warning_count_card.set_value(str(len(warnings)))
-        self._warning_count_card.set_note(self.tr("0 means the ABD post-process is clean"))
+        self._warning_count_card.set_note(
+            self.tr("0 means the ABD post-process is clean")
+        )
 
     def _populate_panel_summary(self) -> None:
         panels = self._report.get("panel_results") or []
@@ -772,13 +823,21 @@ class AbdReportDialog(QDialog):
         for row_idx, entry in enumerate(panels):
             if not isinstance(entry, dict):
                 continue
-            self._panel_table.setItem(row_idx, 0, _make_item(entry.get("panel_name", ""), align_left=True))
-            self._panel_table.setItem(row_idx, 1, _make_item(entry.get("ply_count", "")))
-            self._panel_table.setItem(row_idx, 2, _make_item(entry.get("total_thickness", "")))
+            self._panel_table.setItem(
+                row_idx, 0, _make_item(entry.get("panel_name", ""), align_left=True)
+            )
+            self._panel_table.setItem(
+                row_idx, 1, _make_item(entry.get("ply_count", ""))
+            )
+            self._panel_table.setItem(
+                row_idx, 2, _make_item(entry.get("total_thickness", ""))
+            )
             self._panel_table.setItem(
                 row_idx,
                 3,
-                _make_item(", ".join(entry.get("cards_used", []) or []), align_left=True),
+                _make_item(
+                    ", ".join(entry.get("cards_used", []) or []), align_left=True
+                ),
             )
         self._panel_table.resizeColumnsToContents()
         if panels:
@@ -801,7 +860,9 @@ class AbdReportDialog(QDialog):
                 (entry.get("z_mid", ""), False),
             ]
             for col_idx, (value, align_left) in enumerate(values):
-                self._ply_table.setItem(row_idx, col_idx, _make_item(value, align_left=align_left))
+                self._ply_table.setItem(
+                    row_idx, col_idx, _make_item(value, align_left=align_left)
+                )
         self._ply_table.resizeColumnsToContents()
         if plies:
             self._ply_table.selectRow(0)
@@ -829,7 +890,9 @@ class AbdReportDialog(QDialog):
         self._materials_default_card.set_note(self.tr("Global default card"))
 
         panel_override_count = sum(
-            1 for entry in panels if isinstance(entry, dict) and entry.get("panel_override_card_id")
+            1
+            for entry in panels
+            if isinstance(entry, dict) and entry.get("panel_override_card_id")
         )
         ply_override_count = sum(
             int(entry.get("ply_override_count", 0))
@@ -837,9 +900,13 @@ class AbdReportDialog(QDialog):
             if isinstance(entry, dict)
         )
         self._materials_panel_override_card.set_value(str(panel_override_count))
-        self._materials_panel_override_card.set_note(self.tr("Panels with explicit override"))
+        self._materials_panel_override_card.set_note(
+            self.tr("Panels with explicit override")
+        )
         self._materials_ply_override_card.set_value(str(ply_override_count))
-        self._materials_ply_override_card.set_note(self.tr("Resolved ply-level overrides"))
+        self._materials_ply_override_card.set_note(
+            self.tr("Resolved ply-level overrides")
+        )
 
         self._units_card.set_html(
             self.tr(
@@ -863,7 +930,9 @@ class AbdReportDialog(QDialog):
         )
 
         if warnings:
-            self._warnings_card.set_subtitle(self.tr("Review recommended before certification use."))
+            self._warnings_card.set_subtitle(
+                self.tr("Review recommended before certification use.")
+            )
             warning_lines = "<br>".join(
                 f"• {html.escape(str(item))}" for item in warnings[:10]
             )
@@ -874,15 +943,39 @@ class AbdReportDialog(QDialog):
 
         self._symbol_table.setRowCount(0)
         symbol_rows = [
-            ("Q̄<sup>(k)</sup> = [Q̄<sub>ij</sub>]<sup>(k)</sup>", "Qbar", self.tr("Transformed reduced stiffness of ply k")),
-            ("ΔA<sup>(k)</sup>", "delta_A", self.tr("Ply k contribution to extensional stiffness")),
-            ("ΔB<sup>(k)</sup>", "delta_B", self.tr("Ply k contribution to extension-bending coupling")),
-            ("ΔD<sup>(k)</sup>", "delta_D", self.tr("Ply k contribution to bending stiffness")),
-            ("[ABD]<sup>(1..k)</sup>", "cumulative_ABD", self.tr("Cumulative laminate matrix after ply k")),
+            (
+                "Q̄<sup>(k)</sup> = [Q̄<sub>ij</sub>]<sup>(k)</sup>",
+                "Qbar",
+                self.tr("Transformed reduced stiffness of ply k"),
+            ),
+            (
+                "ΔA<sup>(k)</sup>",
+                "delta_A",
+                self.tr("Ply k contribution to extensional stiffness"),
+            ),
+            (
+                "ΔB<sup>(k)</sup>",
+                "delta_B",
+                self.tr("Ply k contribution to extension-bending coupling"),
+            ),
+            (
+                "ΔD<sup>(k)</sup>",
+                "delta_D",
+                self.tr("Ply k contribution to bending stiffness"),
+            ),
+            (
+                "[ABD]<sup>(1..k)</sup>",
+                "cumulative_ABD",
+                self.tr("Cumulative laminate matrix after ply k"),
+            ),
             ("θ<sup>(k)</sup>", "angle", self.tr("Ply orientation angle in degrees")),
             ("h", "total_thickness", self.tr("Panel total physical thickness")),
             ("n", "ply_count", self.tr("Active ply count in the selected panel")),
-            ("z<sub>k</sub>, z<sub>mid</sub>, z<sub>k-1</sub>", "z_top, z_mid, z_bottom", self.tr("Top, mid and bottom coordinates of ply k")),
+            (
+                "z<sub>k</sub>, z<sub>mid</sub>, z<sub>k-1</sub>",
+                "z_top, z_mid, z_bottom",
+                self.tr("Top, mid and bottom coordinates of ply k"),
+            ),
         ]
         self._symbol_table.setRowCount(len(symbol_rows))
         for row_idx, (notation, key, meaning) in enumerate(symbol_rows):
@@ -909,7 +1002,9 @@ class AbdReportDialog(QDialog):
                 (entry.get("ply_thickness", ""), False),
             ]
             for col_idx, (value, align_left) in enumerate(values):
-                self._cards_table.setItem(row_idx, col_idx, _make_item(value, align_left=align_left))
+                self._cards_table.setItem(
+                    row_idx, col_idx, _make_item(value, align_left=align_left)
+                )
         self._assignment_table.setRowCount(len(panels))
         for row_idx, entry in enumerate(panels):
             if not isinstance(entry, dict):
@@ -922,7 +1017,9 @@ class AbdReportDialog(QDialog):
                 (", ".join(entry.get("cards_used", []) or []), True),
             ]
             for col_idx, (value, align_left) in enumerate(values):
-                self._assignment_table.setItem(row_idx, col_idx, _make_item(value, align_left=align_left))
+                self._assignment_table.setItem(
+                    row_idx, col_idx, _make_item(value, align_left=align_left)
+                )
 
     def _on_panel_selection_changed(self) -> None:
         row = self._panel_table.currentRow()
@@ -941,7 +1038,9 @@ class AbdReportDialog(QDialog):
         self._panel_name_card.set_note(self.tr("Selected panel name"))
         self._panel_plies_card.set_value(str(entry.get("ply_count", "—")))
         self._panel_plies_card.set_note(self.tr("n = active ply count"))
-        self._panel_thickness_card.set_value(_format_scalar(entry.get("total_thickness", "—")))
+        self._panel_thickness_card.set_value(
+            _format_scalar(entry.get("total_thickness", "—"))
+        )
         self._panel_thickness_card.set_note(
             self.tr("h [{unit}]").format(unit=str(units.get("thickness", "—")))
         )
@@ -960,7 +1059,9 @@ class AbdReportDialog(QDialog):
                 "A = extensional stiffness, B = extension-bending coupling, D = bending stiffness."
             ).format(
                 base=html.escape(str(entry.get("base_card_id", "") or "—")),
-                panel_override=html.escape(str(entry.get("panel_override_card_id", "") or "none")),
+                panel_override=html.escape(
+                    str(entry.get("panel_override_card_id", "") or "none")
+                ),
                 ply_override_count=html.escape(str(entry.get("ply_override_count", 0))),
                 cards_used=html.escape(", ".join(cards_used) or "—"),
             )
@@ -1072,7 +1173,9 @@ class AbdReportDialog(QDialog):
             card.set_unit("")
             card.set_matrix([])
 
-    def _create_section_card(self, *, title: str, subtitle: str = "") -> tuple[QFrame, QVBoxLayout]:
+    def _create_section_card(
+        self, *, title: str, subtitle: str = ""
+    ) -> tuple[QFrame, QVBoxLayout]:
         frame = QFrame()
         frame.setObjectName("abdSectionCard")
         layout = QVBoxLayout(frame)
@@ -1229,9 +1332,7 @@ QTabBar::tab:selected {{
 """
 
     def _on_export_json(self) -> None:
-        default_name = (
-            f"abd_report_{self._report.get('solution_signature', '')[:12] or 'solution'}.json"
-        )
+        default_name = f"abd_report_{self._report.get('solution_signature', '')[:12] or 'solution'}.json"
         file_path, _ = QFileDialog.getSaveFileName(
             self,
             self.tr("Export ABD JSON"),

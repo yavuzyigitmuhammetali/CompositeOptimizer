@@ -95,7 +95,9 @@ class MaterialSetupDialog(QDialog):
         self._apply_cards_table_headers()
         self._cards_table.setAlternatingRowColors(True)
         self._cards_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
-        self._cards_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self._cards_table.setSelectionBehavior(
+            QTableWidget.SelectionBehavior.SelectRows
+        )
         self._cards_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._cards_table.verticalHeader().setDefaultSectionSize(34)
         self._cards_table.horizontalHeader().setStretchLastSection(True)
@@ -106,7 +108,9 @@ class MaterialSetupDialog(QDialog):
         panel_layout = QVBoxLayout(self._panel_group)
         panel_actions = QHBoxLayout()
         self._add_panel_override_button = QPushButton(self.tr("Add Panel Override"))
-        self._remove_panel_override_button = QPushButton(self.tr("Remove Panel Override"))
+        self._remove_panel_override_button = QPushButton(
+            self.tr("Remove Panel Override")
+        )
         panel_actions.addWidget(self._add_panel_override_button)
         panel_actions.addWidget(self._remove_panel_override_button)
         panel_actions.addStretch()
@@ -115,9 +119,15 @@ class MaterialSetupDialog(QDialog):
         self._panel_overrides_table = QTableWidget(0, 2)
         self._apply_panel_override_headers()
         self._panel_overrides_table.setAlternatingRowColors(True)
-        self._panel_overrides_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
-        self._panel_overrides_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self._panel_overrides_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._panel_overrides_table.setSelectionMode(
+            QTableWidget.SelectionMode.SingleSelection
+        )
+        self._panel_overrides_table.setSelectionBehavior(
+            QTableWidget.SelectionBehavior.SelectRows
+        )
+        self._panel_overrides_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+        )
         self._panel_overrides_table.verticalHeader().setDefaultSectionSize(34)
         self._panel_overrides_table.horizontalHeader().setStretchLastSection(True)
         panel_layout.addWidget(self._panel_overrides_table)
@@ -136,9 +146,15 @@ class MaterialSetupDialog(QDialog):
         self._ply_overrides_table = QTableWidget(0, 3)
         self._apply_ply_override_headers()
         self._ply_overrides_table.setAlternatingRowColors(True)
-        self._ply_overrides_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
-        self._ply_overrides_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self._ply_overrides_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._ply_overrides_table.setSelectionMode(
+            QTableWidget.SelectionMode.SingleSelection
+        )
+        self._ply_overrides_table.setSelectionBehavior(
+            QTableWidget.SelectionBehavior.SelectRows
+        )
+        self._ply_overrides_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+        )
         self._ply_overrides_table.verticalHeader().setDefaultSectionSize(34)
         self._ply_overrides_table.horizontalHeader().setStretchLastSection(True)
         ply_layout.addWidget(self._ply_overrides_table)
@@ -181,8 +197,14 @@ class MaterialSetupDialog(QDialog):
         self._updating = True
         try:
             materials = clone_materials_config(self._materials)
-            units = materials.get("units") if isinstance(materials.get("units"), dict) else {}
-            self._set_combo_data(self._modulus_combo, str(units.get("modulus") or "GPa"))
+            units = (
+                materials.get("units")
+                if isinstance(materials.get("units"), dict)
+                else {}
+            )
+            self._set_combo_data(
+                self._modulus_combo, str(units.get("modulus") or "GPa")
+            )
             self._set_combo_data(self._length_combo, str(units.get("length") or "mm"))
 
             self._cards_table.setRowCount(0)
@@ -200,7 +222,9 @@ class MaterialSetupDialog(QDialog):
                 if isinstance(entry, dict):
                     self._append_ply_override_row(entry)
 
-            self._sync_card_references(selected=str(materials.get("global_card_id") or ""))
+            self._sync_card_references(
+                selected=str(materials.get("global_card_id") or "")
+            )
         finally:
             self._updating = False
 
@@ -284,7 +308,9 @@ class MaterialSetupDialog(QDialog):
             )
             return
         self._validation_label.setProperty("validationState", "ok")
-        self._validation_label.setText(self.tr("Materials are valid for ABD calculation."))
+        self._validation_label.setText(
+            self.tr("Materials are valid for ABD calculation.")
+        )
 
     def _add_card_row(self) -> None:
         self._append_card_row(
@@ -337,16 +363,30 @@ class MaterialSetupDialog(QDialog):
         row = self._cards_table.rowCount()
         self._cards_table.insertRow(row)
         self._cards_table.setCellWidget(
-            row, 0, self._create_text_input(str(card.get("id", "")), centered=True, on_change=self._on_card_ids_changed)
+            row,
+            0,
+            self._create_text_input(
+                str(card.get("id", "")),
+                centered=True,
+                on_change=self._on_card_ids_changed,
+            ),
         )
         self._cards_table.setCellWidget(
-            row, 1, self._create_text_input(str(card.get("name", "")), on_change=self._refresh_validation)
+            row,
+            1,
+            self._create_text_input(
+                str(card.get("name", "")), on_change=self._refresh_validation
+            ),
         )
-        for col_idx, key in enumerate(("E1", "E2", "G12", "nu12", "ply_thickness"), start=2):
+        for col_idx, key in enumerate(
+            ("E1", "E2", "G12", "nu12", "ply_thickness"), start=2
+        ):
             self._cards_table.setCellWidget(
                 row,
                 col_idx,
-                self._create_numeric_input(str(card.get(key, "")), on_change=self._refresh_validation),
+                self._create_numeric_input(
+                    str(card.get(key, "")), on_change=self._refresh_validation
+                ),
             )
 
     def _append_panel_override_row(self, entry: Dict[str, Any]) -> None:
@@ -386,7 +426,11 @@ class MaterialSetupDialog(QDialog):
         self._ply_overrides_table.setCellWidget(
             row,
             1,
-            self._create_integer_input(str(entry.get("ply_number", "")), minimum=1, on_change=self._refresh_validation),
+            self._create_integer_input(
+                str(entry.get("ply_number", "")),
+                minimum=1,
+                on_change=self._refresh_validation,
+            ),
         )
         self._ply_overrides_table.setCellWidget(
             row,
@@ -414,11 +458,15 @@ class MaterialSetupDialog(QDialog):
             for row in range(self._panel_overrides_table.rowCount()):
                 combo = self._panel_overrides_table.cellWidget(row, 1)
                 if isinstance(combo, QComboBox):
-                    self._reset_combo(combo, card_ids, str(combo.currentData() or combo.currentText()))
+                    self._reset_combo(
+                        combo, card_ids, str(combo.currentData() or combo.currentText())
+                    )
             for row in range(self._ply_overrides_table.rowCount()):
                 combo = self._ply_overrides_table.cellWidget(row, 2)
                 if isinstance(combo, QComboBox):
-                    self._reset_combo(combo, card_ids, str(combo.currentData() or combo.currentText()))
+                    self._reset_combo(
+                        combo, card_ids, str(combo.currentData() or combo.currentText())
+                    )
         finally:
             self._updating = False
 
@@ -441,7 +489,11 @@ class MaterialSetupDialog(QDialog):
         return ids
 
     def _current_global_card_id(self) -> str:
-        return str(self._global_card_combo.currentData() or self._global_card_combo.currentText() or "")
+        return str(
+            self._global_card_combo.currentData()
+            or self._global_card_combo.currentText()
+            or ""
+        )
 
     def _focused_row(self, table: QTableWidget) -> int:
         focused = self.focusWidget()
@@ -450,7 +502,9 @@ class MaterialSetupDialog(QDialog):
         for row in range(table.rowCount()):
             for col in range(table.columnCount()):
                 widget = table.cellWidget(row, col)
-                if widget is focused or (widget is not None and widget.isAncestorOf(focused)):
+                if widget is focused or (
+                    widget is not None and widget.isAncestorOf(focused)
+                ):
                     return row
         return -1
 
@@ -473,7 +527,9 @@ class MaterialSetupDialog(QDialog):
 
     def _create_numeric_input(self, value: str, *, on_change=None) -> QLineEdit:
         line_edit = QLineEdit(str(value or ""))
-        line_edit.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        line_edit.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
         validator = QDoubleValidator(0.0, 1_000_000_000.0, 6, line_edit)
         validator.setNotation(QDoubleValidator.Notation.StandardNotation)
         line_edit.setValidator(validator)
@@ -489,7 +545,9 @@ class MaterialSetupDialog(QDialog):
         on_change=None,
     ) -> QLineEdit:
         line_edit = QLineEdit(str(value or ""))
-        line_edit.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        line_edit.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
         line_edit.setValidator(QIntValidator(int(minimum), 1_000_000_000, line_edit))
         if on_change is not None:
             line_edit.textChanged.connect(lambda _text: on_change())

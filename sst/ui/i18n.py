@@ -1,11 +1,19 @@
 """Runtime translation management with persisted language preference."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict
 
-from PySide6.QtCore import QLibraryInfo, QLocale, QObject, QSettings, QTranslator, Signal
+from PySide6.QtCore import (
+    QLibraryInfo,
+    QLocale,
+    QObject,
+    QSettings,
+    QTranslator,
+    Signal,
+)
 from PySide6.QtWidgets import QApplication
 
 from sst.locale_utils import (
@@ -52,7 +60,9 @@ class TranslationManager(QObject):
         value = self._settings.value("ui/language", LANGUAGE_EN_US)
         if isinstance(value, bytes):
             value = value.decode("utf-8", errors="ignore")
-        return normalize_requested_language(str(value or LANGUAGE_EN_US), fallback=LANGUAGE_EN_US)
+        return normalize_requested_language(
+            str(value or LANGUAGE_EN_US), fallback=LANGUAGE_EN_US
+        )
 
     def current_language(self) -> str:
         return self._current_language
@@ -83,7 +93,9 @@ class TranslationManager(QObject):
             translator=qt_translator,
             prefix="qtbase_",
             locale_candidates=list(resolution.translator_candidates),
-            directory=Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)),
+            directory=Path(
+                QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+            ),
         )
 
         if self._app_translator is not None:
@@ -110,7 +122,9 @@ class TranslationManager(QObject):
 
     @staticmethod
     def _locale_candidates(locale: str) -> list[str]:
-        return list(build_locale_resolution(locale, system_locale=locale).translator_candidates)
+        return list(
+            build_locale_resolution(locale, system_locale=locale).translator_candidates
+        )
 
     @staticmethod
     def _load_translator(

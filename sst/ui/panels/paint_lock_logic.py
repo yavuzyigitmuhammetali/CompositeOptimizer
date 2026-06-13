@@ -102,7 +102,9 @@ def sanitize_explicit_cells(
     for idx, entry in enumerate(explicit_cells):
         if not isinstance(entry, Mapping):
             errors.append(
-                _paint_tr("Explicit paint entry {index} must be an object.").format(index=idx)
+                _paint_tr("Explicit paint entry {index} must be an object.").format(
+                    index=idx
+                )
             )
             continue
         row = _coerce_non_negative_int(entry.get("row"))
@@ -141,7 +143,9 @@ def sanitize_explicit_cells(
 
     cleaned = [
         {"row": r, "panel": p, "value": value}
-        for (r, p), value in sorted(dedup.items(), key=lambda item: (item[0][0], item[0][1]))
+        for (r, p), value in sorted(
+            dedup.items(), key=lambda item: (item[0][0], item[0][1])
+        )
     ]
     return cleaned, errors
 
@@ -160,7 +164,9 @@ def _assign_cell(
         return
     if current != value:
         errors.append(
-            _paint_tr("Paint conflict at row={row}, panel={panel}: {current} vs {value}.").format(
+            _paint_tr(
+                "Paint conflict at row={row}, panel={panel}: {current} vs {value}."
+            ).format(
                 row=row,
                 panel=panel,
                 current=current,
@@ -325,9 +331,13 @@ def grid_to_lock_map(grid: List[List[Optional[str]]]) -> Dict[Tuple[int, int], s
     return lock_map
 
 
-def lock_map_to_payload(lock_map: Mapping[Tuple[int, int], str]) -> List[Dict[str, Any]]:
+def lock_map_to_payload(
+    lock_map: Mapping[Tuple[int, int], str],
+) -> List[Dict[str, Any]]:
     payload: List[Dict[str, Any]] = []
-    for (row, panel), value in sorted(lock_map.items(), key=lambda item: (item[0][0], item[0][1])):
+    for (row, panel), value in sorted(
+        lock_map.items(), key=lambda item: (item[0][0], item[0][1])
+    ):
         payload.append({"row": int(row), "panel": int(panel), "value": str(value)})
     return payload
 
@@ -340,7 +350,9 @@ def build_paint_state(
     panels: Optional[Sequence[Dict[str, Any]]] = None,
     rules_config: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> PaintState:
-    cleaned, errors = sanitize_explicit_cells(explicit_cells, rows=rows, panel_count=panel_count)
+    cleaned, errors = sanitize_explicit_cells(
+        explicit_cells, rows=rows, panel_count=panel_count
+    )
     if errors:
         return PaintState(
             explicit_cells=cleaned,
@@ -350,11 +362,15 @@ def build_paint_state(
             errors=list(errors),
         )
 
-    grid, derive_errors = derive_grid_from_explicit(cleaned, rows=rows, panel_count=panel_count)
+    grid, derive_errors = derive_grid_from_explicit(
+        cleaned, rows=rows, panel_count=panel_count
+    )
     errors.extend(derive_errors)
 
     if panels and not errors:
-        errors.extend(_quick_validate(grid=grid, panels=panels, rules_config=rules_config))
+        errors.extend(
+            _quick_validate(grid=grid, panels=panels, rules_config=rules_config)
+        )
 
     lock_map = grid_to_lock_map(grid)
     payload = lock_map_to_payload(lock_map)

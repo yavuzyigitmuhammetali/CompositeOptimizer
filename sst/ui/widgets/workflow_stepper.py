@@ -1,4 +1,5 @@
 """Top-level clickable workflow stepper for staged UI navigation."""
+
 from __future__ import annotations
 
 from typing import Dict
@@ -17,7 +18,12 @@ class WorkflowStepper(QFrame):
         self.setObjectName("workflowStepper")
         self.setProperty("role", "rule-card")
         self._current_step = 1
-        self._read_only_steps: Dict[int, bool] = {1: False, 2: False, 3: False, 4: False}
+        self._read_only_steps: Dict[int, bool] = {
+            1: False,
+            2: False,
+            3: False,
+            4: False,
+        }
         self._buttons: Dict[int, QPushButton] = {}
         self._button_group = QButtonGroup(self)
         self._button_group.setExclusive(True)
@@ -32,7 +38,9 @@ class WorkflowStepper(QFrame):
             button = QPushButton()
             button.setCheckable(True)
             button.setProperty("compactAction", True)
-            button.clicked.connect(lambda _checked=False, value=step: self.step_requested.emit(value))
+            button.clicked.connect(
+                lambda _checked=False, value=step: self.step_requested.emit(value)
+            )
             self._button_group.addButton(button, step)
             self._buttons[step] = button
             layout.addWidget(button)

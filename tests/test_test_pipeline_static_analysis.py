@@ -27,7 +27,9 @@ def test_static_consistency_tags_rule_name_on_error(monkeypatch):
     def _raise_error(_request):
         raise ValueError("MaxGrouping hard rule conflict; panel target mismatch")
 
-    monkeypatch.setattr(pipeline_controller, "_build_problem_for_streaming", _raise_error)
+    monkeypatch.setattr(
+        pipeline_controller, "_build_problem_for_streaming", _raise_error
+    )
 
     request = {
         "rules": [

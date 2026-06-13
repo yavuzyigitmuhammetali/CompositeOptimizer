@@ -36,6 +36,7 @@ def _solve_case(
         explain_infeasibility=False,
     )
 
+
 def _targets_from_grid(grid):
     if not grid:
         return []
@@ -61,9 +62,7 @@ def _segments_for_band(r_full, band_k):
     return [(0, top_end), (bottom_start, r_full)]
 
 
-def _lexi_penalty_for_sequence(
-    seq, *, active=None, band_k=None, max_len_track=8
-):
+def _lexi_penalty_for_sequence(seq, *, active=None, band_k=None, max_len_track=8):
     n = len(seq)
     if active is None:
         active = [True] * n

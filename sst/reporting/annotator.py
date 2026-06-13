@@ -46,7 +46,9 @@ def _validate_grid(grid: List[List[str]], panels: List[str]) -> None:
         )
     for r, row in enumerate(grid):
         if len(row) != row_len:
-            raise ValueError(f"Row {r} length {len(row)} does not match grid width {row_len}.")
+            raise ValueError(
+                f"Row {r} length {len(row)} does not match grid width {row_len}."
+            )
 
 
 def _symmetry_line_y(row_count: int, header_h: float) -> float:
@@ -153,7 +155,9 @@ def render_annotated_sst(
     for (row, panel), entries in highlight_map.items():
         severity = str(entries[0].get("severity", "warning")).strip().lower()
         color = str(
-            entries[0].get("color", HIGHLIGHT_COLORS.get(severity, HIGHLIGHT_COLORS["warning"]))
+            entries[0].get(
+                "color", HIGHLIGHT_COLORS.get(severity, HIGHLIGHT_COLORS["warning"])
+            )
         )
         glow = Rectangle(
             (panel - 0.01, header_h + row - 0.01),
@@ -200,7 +204,7 @@ def render_annotated_sst(
         labels = [label for label in labels if label]
         if labels:
             first = labels[0]
-            label_text = first if len(labels) == 1 else f"{first}+{len(labels)-1}"
+            label_text = first if len(labels) == 1 else f"{first}+{len(labels) - 1}"
             ax.text(
                 panel + 0.08,
                 header_h + row + 0.10,
@@ -210,7 +214,13 @@ def render_annotated_sst(
                 fontsize=max(8, min(12, font_size - 1)),
                 fontweight="bold",
                 color="#0F172A",
-                bbox=dict(facecolor="white", edgecolor=color, linewidth=1.2, pad=1.4, alpha=0.98),
+                bbox=dict(
+                    facecolor="white",
+                    edgecolor=color,
+                    linewidth=1.2,
+                    pad=1.4,
+                    alpha=0.98,
+                ),
                 zorder=10,
             )
 
@@ -245,7 +255,9 @@ def render_annotated_sst(
             va="bottom",
             fontsize=min(13, max(9, int(cell_h_px * 0.15))),
             color="#0F172A",
-            bbox=dict(facecolor="white", edgecolor="#CBD5E1", linewidth=0.4, pad=2, alpha=0.95),
+            bbox=dict(
+                facecolor="white", edgecolor="#CBD5E1", linewidth=0.4, pad=2, alpha=0.95
+            ),
         )
 
     fig.savefig(output_path, dpi=dpi)

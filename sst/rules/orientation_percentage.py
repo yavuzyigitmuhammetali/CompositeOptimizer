@@ -97,15 +97,11 @@ class OrientationPercentageRule(Rule):
             for group_key, group_count in groups.items():
                 if min_pct is not None:
                     min_count = int(math.ceil(min_pct * t))
-                    _enforce_if(
-                        model.Add(group_count >= min_count), assumption
-                    )
+                    _enforce_if(model.Add(group_count >= min_count), assumption)
                 max_pct_g = special_max.get(group_key, max_pct)
                 if max_pct_g is not None:
                     max_count = int(math.floor(max_pct_g * t))
-                    _enforce_if(
-                        model.Add(group_count <= max_count), assumption
-                    )
+                    _enforce_if(model.Add(group_count <= max_count), assumption)
 
     def add_soft(self, model, vars, data):
         count_theta = vars["count_theta"]

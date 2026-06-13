@@ -57,7 +57,7 @@ def _intvar_ub(var: cp_model.IntVar) -> int:
 
 
 def scale_lexicographic_tiers(
-    tiers: List[List[Tuple[cp_model.IntVar, int]]]
+    tiers: List[List[Tuple[cp_model.IntVar, int]]],
 ) -> List[List[Tuple[cp_model.IntVar, int]]]:
     scaled: List[List[Tuple[cp_model.IntVar, int]]] = [None] * len(tiers)
     lower_total = 0

@@ -52,7 +52,10 @@ def test_main_window_runtime_language_switch_updates_labels(qapp):
     QTest.qWait(20)
     assert "Adjacent Angle Change" in rule_card._title_label.text()
     assert rule_panel._rule_detail_help_button is not None
-    assert "click for a plain-language explanation" in rule_panel._rule_detail_help_button.toolTip().lower()
+    assert (
+        "click for a plain-language explanation"
+        in rule_panel._rule_detail_help_button.toolTip().lower()
+    )
     assert (
         rule_panel._rule_widgets["GeneralDisorientation"]
         ._param_rows["max_delta_deg"]["label"]

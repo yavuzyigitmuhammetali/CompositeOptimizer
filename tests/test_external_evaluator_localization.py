@@ -24,7 +24,9 @@ def test_external_evaluator_localizes_report_to_english() -> None:
     assert report.metadata.get("language") == "en"
     assert any("This report is generated" in note for note in report.notes)
 
-    symmetry = next(item for item in report.rule_evaluations if item.rule_id == "Symmetry")
+    symmetry = next(
+        item for item in report.rule_evaluations if item.rule_id == "Symmetry"
+    )
     assert "Symmetry score is computed" in symmetry.explanation
     assert symmetry.findings
     assert any("not mirrored" in finding.message for finding in symmetry.findings)

@@ -38,7 +38,9 @@ def test_deep_infeasibility_prunes_supersets_after_single_hit(monkeypatch):
     ):
         del stop_event
         disabled = _disabled_rule_names(req)
-        calls.append({"disabled": set(disabled), "explain": bool(explain_infeasibility)})
+        calls.append(
+            {"disabled": set(disabled), "explain": bool(explain_infeasibility)}
+        )
         assert int(time_limit_s) == 60
 
         # Hard-only analysis must disable all SOFT rules in every probe.
@@ -57,14 +59,21 @@ def test_deep_infeasibility_prunes_supersets_after_single_hit(monkeypatch):
             return "UNKNOWN", None
         return "INFEASIBLE", None
 
-    monkeypatch.setattr(pipeline_controller, "_solve_request_status", _fake_solve_status)
+    monkeypatch.setattr(
+        pipeline_controller, "_solve_request_status", _fake_solve_status
+    )
 
     request = {
         "rules": [
             {"name": "DropOffPairing", "enabled": True, "mode": "HARD", "weight": 1},
             {"name": "Symmetry", "enabled": True, "mode": "HARD", "weight": 1},
             {"name": "MaxGrouping", "enabled": True, "mode": "HARD", "weight": 1},
-            {"name": "GeneralDisorientation", "enabled": True, "mode": "SOFT", "weight": 200},
+            {
+                "name": "GeneralDisorientation",
+                "enabled": True,
+                "mode": "SOFT",
+                "weight": 200,
+            },
         ],
         "drop_off": {"enabled": True, "weight": 180},
     }
@@ -74,10 +83,12 @@ def test_deep_infeasibility_prunes_supersets_after_single_hit(monkeypatch):
     assert result.step_id == TestStepId.INFEASIBILITY_ANALYSIS
     assert result.status == StepStatus.WARNING
     assert any(
-        "Disabling Symmetry resolves the infeasibility." in msg for msg in result.messages
+        "Disabling Symmetry resolves the infeasibility." in msg
+        for msg in result.messages
     )
     assert not any(
-        "Disabling DropOffPairing + Symmetry together resolves the infeasibility." in msg
+        "Disabling DropOffPairing + Symmetry together resolves the infeasibility."
+        in msg
         for msg in result.messages
     )
     assert result.data is not None
@@ -108,7 +119,9 @@ def test_deep_infeasibility_prunes_triples_after_pair_hit(monkeypatch):
     ):
         del stop_event
         disabled = _disabled_rule_names(req)
-        calls.append({"disabled": set(disabled), "explain": bool(explain_infeasibility)})
+        calls.append(
+            {"disabled": set(disabled), "explain": bool(explain_infeasibility)}
+        )
         assert int(time_limit_s) == 60
         if not disabled:
             return "INFEASIBLE", _FakeBaseline()
@@ -116,7 +129,9 @@ def test_deep_infeasibility_prunes_triples_after_pair_hit(monkeypatch):
             return "FEASIBLE", None
         return "INFEASIBLE", None
 
-    monkeypatch.setattr(pipeline_controller, "_solve_request_status", _fake_solve_status)
+    monkeypatch.setattr(
+        pipeline_controller, "_solve_request_status", _fake_solve_status
+    )
 
     request = {
         "rules": [

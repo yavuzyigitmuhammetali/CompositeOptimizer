@@ -42,7 +42,9 @@ def test_pdf_report_uses_visual_page_only_when_evidence_exists(tmp_path: Path) -
     pages_for_rule = []
     for idx, evaluation in enumerate(report.rule_evaluations, start=1):
         marker = f"{idx}. {evaluation.display_name}"
-        matches = [page_idx for page_idx, text in enumerate(page_texts) if marker in text]
+        matches = [
+            page_idx for page_idx, text in enumerate(page_texts) if marker in text
+        ]
         expected = 2 if str(evaluation.rule_id) in rule_images else 1
         assert len(matches) == expected, (
             f"Rule marker '{marker}' should appear on exactly {expected} page(s)."

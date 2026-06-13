@@ -34,7 +34,9 @@ def test_protected_full_rows_n_core_one():
 
 @pytest.mark.integration
 def test_no_near_midplane_drop_hard_enforces_active_in_protected_rows():
-    rule = NoNearMidplaneDropRule(RuleConfig(enabled=True, mode="HARD", params={"n_core": 2}))
+    rule = NoNearMidplaneDropRule(
+        RuleConfig(enabled=True, mode="HARD", params={"n_core": 2})
+    )
     problem = SSTProblem(
         T=[6, 4],
         targets=[
@@ -47,7 +49,9 @@ def test_no_near_midplane_drop_hard_enforces_active_in_protected_rows():
         random_seed=1,
         use_half_laminate=False,
     )
-    sol = problem.solve(time_limit_s=0.3, explain_infeasibility=False, enable_objective=False)
+    sol = problem.solve(
+        time_limit_s=0.3, explain_infeasibility=False, enable_objective=False
+    )
     assert sol.status in ("FEASIBLE", "OPTIMAL")
     assert len(sol.grid) == 6
     protected = protected_full_rows(R_full=6, n_core=2)
@@ -58,7 +62,9 @@ def test_no_near_midplane_drop_hard_enforces_active_in_protected_rows():
 
 @pytest.mark.integration
 def test_no_near_midplane_drop_hard_odd_midplane_row_is_protected():
-    rule = NoNearMidplaneDropRule(RuleConfig(enabled=True, mode="HARD", params={"n_core": 2}))
+    rule = NoNearMidplaneDropRule(
+        RuleConfig(enabled=True, mode="HARD", params={"n_core": 2})
+    )
     problem = SSTProblem(
         T=[5, 3],
         targets=[
@@ -71,7 +77,9 @@ def test_no_near_midplane_drop_hard_odd_midplane_row_is_protected():
         random_seed=1,
         use_half_laminate=False,
     )
-    sol = problem.solve(time_limit_s=0.3, explain_infeasibility=False, enable_objective=False)
+    sol = problem.solve(
+        time_limit_s=0.3, explain_infeasibility=False, enable_objective=False
+    )
     assert sol.status in ("FEASIBLE", "OPTIMAL")
     protected = protected_full_rows(R_full=5, n_core=2)
     assert 2 in protected  # mid-plane row
@@ -83,9 +91,16 @@ def test_no_near_midplane_drop_hard_odd_midplane_row_is_protected():
 def test_no_near_midplane_drop_soft_discourages_core_drops():
     # Construct a case where drops are required (panel 2 is thinner) and top surface drops are forbidden,
     # leaving the solver free to place drops either in the core or away from it.
-    surface_guard = NoSurfaceDropRule(RuleConfig(enabled=True, mode="HARD", params={"n_surface": 2}))
+    surface_guard = NoSurfaceDropRule(
+        RuleConfig(enabled=True, mode="HARD", params={"n_surface": 2})
+    )
     core_soft = NoNearMidplaneDropRule(
-        RuleConfig(enabled=True, mode="SOFT", weight=1000, params={"n_core": 1, "profile": "linear"})
+        RuleConfig(
+            enabled=True,
+            mode="SOFT",
+            weight=1000,
+            params={"n_core": 1, "profile": "linear"},
+        )
     )
 
     fixed_grid = [
@@ -129,7 +144,9 @@ def test_no_near_midplane_drop_soft_discourages_core_drops():
         random_seed=1,
         use_half_laminate=False,
     )
-    sol_soft = soft_problem.solve(time_limit_s=0.6, explain_infeasibility=False, enable_objective=True)
+    sol_soft = soft_problem.solve(
+        time_limit_s=0.6, explain_infeasibility=False, enable_objective=True
+    )
     assert sol_soft.status in ("FEASIBLE", "OPTIMAL")
 
     protected = set(protected_full_rows(R_full=6, n_core=1))

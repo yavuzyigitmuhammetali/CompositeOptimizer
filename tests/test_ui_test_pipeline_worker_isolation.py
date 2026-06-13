@@ -121,7 +121,9 @@ def test_test_pipeline_worker_is_isolated_from_main_solve_flow(qapp, monkeypatch
     dialog._on_run_step_clicked(TestStepId.FEASIBILITY_PROBE)
     QTest.qWait(10)
 
-    assert fake_process.writes, "Test Lab must write a JOB message to its own worker process"
+    assert fake_process.writes, (
+        "Test Lab must write a JOB message to its own worker process"
+    )
     first_line = fake_process.writes[0].strip().splitlines()[0]
     first_msg = json.loads(first_line)
     assert first_msg.get("type") == "JOB"

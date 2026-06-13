@@ -189,8 +189,6 @@ def _external_plies_ok(grid: List[List[str]]) -> bool:
     return True
 
 
-
-
 def _drop_monotonic(grid: List[List[str]]) -> bool:
     if not grid:
         return True
@@ -237,7 +235,9 @@ def _allocate_remaining_counts(
         raise ValueError("Remaining count must be non-negative.")
     if not flexible:
         if remaining != 0:
-            raise ValueError("No flexible angles available to allocate remaining counts.")
+            raise ValueError(
+                "No flexible angles available to allocate remaining counts."
+            )
         return {}
     min_needed = sum(required_parity[angle] for angle in flexible)
     if min_needed > remaining:
@@ -358,7 +358,11 @@ def _build_rules(include_adjacency: bool) -> List[object]:
         OrientationPercentageRule(
             RuleConfig(
                 mode="HARD",
-                params={"min_pct": 0.08, "max_pct": 0.67, "special_max_pct": {"0": 0.8}},
+                params={
+                    "min_pct": 0.08,
+                    "max_pct": 0.67,
+                    "special_max_pct": {"0": 0.8},
+                },
             )
         ),
     ]
@@ -386,7 +390,11 @@ def _build_rules(include_adjacency: bool) -> List[object]:
             OrientationPercentageRule(
                 RuleConfig(
                     mode="HARD",
-                    params={"min_pct": 0.08, "max_pct": 0.67, "special_max_pct": {"0": 0.8}},
+                    params={
+                        "min_pct": 0.08,
+                        "max_pct": 0.67,
+                        "special_max_pct": {"0": 0.8},
+                    },
                 )
             ),
         ]
@@ -486,7 +494,9 @@ def _orientation_bounds_for_panel(
     for group in ("0", "90", "pm"):
         min_count = int(math.ceil(min_pct * T)) if min_pct is not None else 0
         max_pct_group = special_max.get(group, max_pct)
-        max_count = int(math.floor(max_pct_group * T)) if max_pct_group is not None else T
+        max_count = (
+            int(math.floor(max_pct_group * T)) if max_pct_group is not None else T
+        )
         if symmetry_hard:
             if group in ("0", "90"):
                 if min_count % 2 != 0:
@@ -688,9 +698,7 @@ def _generate_feasible_targets(
     except ValueError:
         return None, None
 
-    counts_by_checkpoint = _solve_checkpoint_counts(
-        checkpoints, bounds_by_checkpoint
-    )
+    counts_by_checkpoint = _solve_checkpoint_counts(checkpoints, bounds_by_checkpoint)
     if counts_by_checkpoint is None:
         return None, None
 
@@ -713,9 +721,7 @@ def _generate_feasible_targets(
             return None, None
         counts = {"0": d0, "90": d90, "+45": dpm, "-45": dpm}
         force_pair = idx == 0
-        built = _build_segment(
-            counts, last_symbol, last_run, force_pair=force_pair
-        )
+        built = _build_segment(counts, last_symbol, last_run, force_pair=force_pair)
         if built is None:
             return None, None
         segment, last_symbol, last_run = built
@@ -942,8 +948,12 @@ def _run_rule_exercises(
 ) -> Dict[str, object]:
     rng = random.Random(seed)
     drop_rules = [
-        DropOffUniformRule(RuleConfig(mode="SOFT", weight=1, params={"window": 3, "k": 1})),
-        DropOffPackageRule(RuleConfig(mode="SOFT", weight=1, params={"window": 2, "k": 1})),
+        DropOffUniformRule(
+            RuleConfig(mode="SOFT", weight=1, params={"window": 3, "k": 1})
+        ),
+        DropOffPackageRule(
+            RuleConfig(mode="SOFT", weight=1, params={"window": 2, "k": 1})
+        ),
         DropOffSymmetryRule(RuleConfig(mode="SOFT", weight=1)),
         DropOffPairingRule(RuleConfig(mode="SOFT", weight=1)),
     ]
@@ -1010,7 +1020,10 @@ def _surface_rules_benchmark(seed: int) -> Dict[str, object]:
                 RuleConfig(
                     mode="SOFT",
                     weight=ext_weight,
-                    params={"allowed_orders": ["+45/-45", "-45/+45"], "n_surface_plies": 2},
+                    params={
+                        "allowed_orders": ["+45/-45", "-45/+45"],
+                        "n_surface_plies": 2,
+                    },
                 )
             ),
             NoSurfaceDropRule(
@@ -1107,9 +1120,7 @@ def _random_targets(
     ninety = remaining - zero
     if symmetry_hard:
         if r_full is not None and r_full % 2 == 0 and T % 2 != 0:
-            raise ValueError(
-                f"Odd T={T} invalid under hard symmetry when R={r_full}."
-            )
+            raise ValueError(f"Odd T={T} invalid under hard symmetry when R={r_full}.")
         if plus % 2 != 0:
             plus -= 1
             minus -= 1
@@ -1161,9 +1172,7 @@ def _mode_summary(label: str, result) -> Dict[str, object]:
             }
             for attempt in result.attempts
         ],
-        "pool_objectives": [
-            rec.objective_value for rec in result.solutions_pool
-        ],
+        "pool_objectives": [rec.objective_value for rec in result.solutions_pool],
     }
 
 
@@ -1171,7 +1180,10 @@ def _run_mode_smoke(
     seed: int, mode_config: Dict[str, object], *, include_adjacency: bool
 ) -> Dict[str, object]:
     problem, T, targets = _mode_problem(
-        seed, mode_config["T"], mode_config["targets"], include_adjacency=include_adjacency
+        seed,
+        mode_config["T"],
+        mode_config["targets"],
+        include_adjacency=include_adjacency,
     )
     single = solve_single_best(
         problem, time_limit_s=mode_config["single_time"], deterministic=True
@@ -1239,7 +1251,9 @@ def _run_random_pass_rate(
             num_search_workers=1,
             random_seed=seed + idx,
         )
-        hints = {"grid": hint_grid} if include_adjacency and hint_grid is not None else None
+        hints = (
+            {"grid": hint_grid} if include_adjacency and hint_grid is not None else None
+        )
         sol = problem.solve(stage="polish", time_limit_s=time_limit_s, hints=hints)
         if sol.status not in ("OPTIMAL", "FEASIBLE"):
             continue
@@ -1279,8 +1293,12 @@ def _determinism_summary(
         random_seed=seed,
     )
     hints = {"grid": hint_grid} if hint_grid is not None else None
-    sol_a = single_problem.solve(stage="polish", time_limit_s=time_limit_polish, hints=hints)
-    sol_b = single_problem.solve(stage="polish", time_limit_s=time_limit_polish, hints=hints)
+    sol_a = single_problem.solve(
+        stage="polish", time_limit_s=time_limit_polish, hints=hints
+    )
+    sol_b = single_problem.solve(
+        stage="polish", time_limit_s=time_limit_polish, hints=hints
+    )
     single_feasible = sol_a.status in ("OPTIMAL", "FEASIBLE") and sol_b.status in (
         "OPTIMAL",
         "FEASIBLE",
@@ -1312,8 +1330,12 @@ def _determinism_summary(
             num_search_workers=workers,
             random_seed=seed,
         )
-        sol_c = multi_problem.solve(stage="polish", time_limit_s=time_limit_polish, hints=hints)
-        sol_d = multi_problem.solve(stage="polish", time_limit_s=time_limit_polish, hints=hints)
+        sol_c = multi_problem.solve(
+            stage="polish", time_limit_s=time_limit_polish, hints=hints
+        )
+        sol_d = multi_problem.solve(
+            stage="polish", time_limit_s=time_limit_polish, hints=hints
+        )
         enforce_surface = include_adjacency and (
             _has_hard_rule(rules, ExternalPliesRule)
             or _has_hard_rule(rules, NoSurfaceDropRule)
@@ -1398,7 +1420,7 @@ def _dropoff_strategy_benchmark(seed: int) -> Dict[str, object]:
     request_base = {
         "panels": [
             {
-                "name": f"P{idx+1}",
+                "name": f"P{idx + 1}",
                 "count0": _targets_for_t(t)["0"],
                 "count90": _targets_for_t(t)["90"],
                 "count45": _targets_for_t(t)["+45"],
@@ -1457,7 +1479,9 @@ def _dropoff_strategy_benchmark(seed: int) -> Dict[str, object]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run Boeing-grade quality gate checks.")
+    parser = argparse.ArgumentParser(
+        description="Run Boeing-grade quality gate checks."
+    )
     parser.add_argument(
         "--profile",
         choices=("baseline", "full", "extreme"),
@@ -1541,12 +1565,16 @@ def main() -> int:
         print(unit["tail"])
 
     integration = _run_pytest(f"integration{gap_filter}{slow_filter}", "integration")
-    print(f"- {integration['label']}: {integration['status']} ({integration['elapsed_s']:.2f}s)")
+    print(
+        f"- {integration['label']}: {integration['status']} ({integration['elapsed_s']:.2f}s)"
+    )
     if integration["status"] == "FAIL" and integration["tail"]:
         print(integration["tail"])
 
     robustness = _run_pytest(f"robustness{gap_filter}{slow_filter}", "robustness")
-    print(f"- {robustness['label']}: {robustness['status']} ({robustness['elapsed_s']:.2f}s)")
+    print(
+        f"- {robustness['label']}: {robustness['status']} ({robustness['elapsed_s']:.2f}s)"
+    )
     if robustness["status"] == "FAIL" and robustness["tail"]:
         print(robustness["tail"])
 
@@ -1715,9 +1743,7 @@ def main() -> int:
         totals = result.get("drop_quality") or {}
         valleys = totals.get("valley_count", "N/A")
         angle_valleys = (
-            totals.get("angle_valleys", {})
-            .get("totals", {})
-            .get("valley_count", "N/A")
+            totals.get("angle_valleys", {}).get("totals", {}).get("valley_count", "N/A")
         )
         print(
             f"- {strategy_id}: status={result['status']} "

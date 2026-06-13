@@ -25,8 +25,7 @@ class BucklingPlacementRule(Rule):
         if R_model:
             if "P" in data and data["P"] != len(cell_is[0]):
                 raise ValueError(
-                    "data['P'] mismatch: expected "
-                    f"{len(cell_is[0])}, got {data['P']}."
+                    f"data['P'] mismatch: expected {len(cell_is[0])}, got {data['P']}."
                 )
         P = data["P"]
         idx_plus = ANGLE_INDEX["+45"]

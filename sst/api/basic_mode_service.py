@@ -237,7 +237,9 @@ def _normalize_drop_off_params(
 
     normalized["surface_guard_rows"] = _clamp_drop_off_param(
         "surface_guard_rows",
-        (params or {}).get("surface_guard_rows", _DROP_OFF_DEFAULT_PARAMS["surface_guard_rows"]),
+        (params or {}).get(
+            "surface_guard_rows", _DROP_OFF_DEFAULT_PARAMS["surface_guard_rows"]
+        ),
         _DROP_OFF_DEFAULT_PARAMS["surface_guard_rows"],
         0,
         max_surface,
@@ -247,7 +249,9 @@ def _normalize_drop_off_params(
 
     normalized["valley_count_weight"] = _clamp_drop_off_param(
         "valley_count_weight",
-        (params or {}).get("valley_count_weight", _DROP_OFF_DEFAULT_PARAMS["valley_count_weight"]),
+        (params or {}).get(
+            "valley_count_weight", _DROP_OFF_DEFAULT_PARAMS["valley_count_weight"]
+        ),
         _DROP_OFF_DEFAULT_PARAMS["valley_count_weight"],
         0,
         1_000_000,
@@ -257,7 +261,9 @@ def _normalize_drop_off_params(
 
     normalized["valley_depth_weight"] = _clamp_drop_off_param(
         "valley_depth_weight",
-        (params or {}).get("valley_depth_weight", _DROP_OFF_DEFAULT_PARAMS["valley_depth_weight"]),
+        (params or {}).get(
+            "valley_depth_weight", _DROP_OFF_DEFAULT_PARAMS["valley_depth_weight"]
+        ),
         _DROP_OFF_DEFAULT_PARAMS["valley_depth_weight"],
         0,
         1_000_000,
@@ -268,7 +274,8 @@ def _normalize_drop_off_params(
     normalized["angle_valley_count_weight"] = _clamp_drop_off_param(
         "angle_valley_count_weight",
         (params or {}).get(
-            "angle_valley_count_weight", _DROP_OFF_DEFAULT_PARAMS["angle_valley_count_weight"]
+            "angle_valley_count_weight",
+            _DROP_OFF_DEFAULT_PARAMS["angle_valley_count_weight"],
         ),
         _DROP_OFF_DEFAULT_PARAMS["angle_valley_count_weight"],
         0,
@@ -280,7 +287,8 @@ def _normalize_drop_off_params(
     normalized["angle_valley_depth_weight"] = _clamp_drop_off_param(
         "angle_valley_depth_weight",
         (params or {}).get(
-            "angle_valley_depth_weight", _DROP_OFF_DEFAULT_PARAMS["angle_valley_depth_weight"]
+            "angle_valley_depth_weight",
+            _DROP_OFF_DEFAULT_PARAMS["angle_valley_depth_weight"],
         ),
         _DROP_OFF_DEFAULT_PARAMS["angle_valley_depth_weight"],
         0,
@@ -304,7 +312,8 @@ def _normalize_drop_off_params(
     normalized["same_angle_order_window"] = _clamp_drop_off_param(
         "same_angle_order_window",
         (params or {}).get(
-            "same_angle_order_window", _DROP_OFF_DEFAULT_PARAMS["same_angle_order_window"]
+            "same_angle_order_window",
+            _DROP_OFF_DEFAULT_PARAMS["same_angle_order_window"],
         ),
         _DROP_OFF_DEFAULT_PARAMS["same_angle_order_window"],
         3,
@@ -323,7 +332,11 @@ def _normalize_drop_off_params(
                 code="DROP_OFF_PARAM_INVALID",
                 message="strict_strategy_id must be a boolean; using default False.",
                 field_path=f"{field_prefix}.strict_strategy_id",
-                details={"param": "strict_strategy_id", "value": strict_raw, "default": False},
+                details={
+                    "param": "strict_strategy_id",
+                    "value": strict_raw,
+                    "default": False,
+                },
             )
         )
         strict_bool = False
@@ -382,10 +395,18 @@ def _parse_drop_off_config(
     )
 
     # drop_off.strategy_id is authoritative; fall back to params.strategy_id for legacy clients only.
-    strategy_raw = strategy_top if strategy_top is not None and str(strategy_top).strip() else strategy_param
+    strategy_raw = (
+        strategy_top
+        if strategy_top is not None and str(strategy_top).strip()
+        else strategy_param
+    )
     strategy_id, strategy_status, _ = normalize_strategy_id(strategy_raw)
 
-    if strategy_status == "unknown" and strategy_raw is not None and str(strategy_raw).strip():
+    if (
+        strategy_status == "unknown"
+        and strategy_raw is not None
+        and str(strategy_raw).strip()
+    ):
         if bool(params.get("strict_strategy_id", False)):
             allowed = [
                 DropOffStrategyId.FAST.value,
@@ -404,14 +425,17 @@ def _parse_drop_off_config(
                 code="DROP_OFF_STRATEGY_UNKNOWN",
                 message=f"Unknown drop_off strategy '{strategy_raw}'; using {strategy_id.value}.",
                 field_path="drop_off.strategy_id",
-                details={"strategy_id": str(strategy_raw), "applied": strategy_id.value},
+                details={
+                    "strategy_id": str(strategy_raw),
+                    "applied": strategy_id.value,
+                },
             )
         )
 
     weight = cfg.get("weight", _DROP_OFF_DEFAULT_WEIGHT)
     try:
         weight = _coerce_int(weight)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         errors.append(
             ValidationIssue(
                 code="DROP_OFF_WEIGHT_INVALID",
@@ -510,7 +534,7 @@ def _parse_panels(panels: Any, errors: List[ValidationIssue]) -> List[Dict[str, 
                 continue
             try:
                 value = _coerce_int(panel.get(field))
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 errors.append(
                     ValidationIssue(
                         code="PANEL_COUNT_INVALID",
@@ -612,13 +636,22 @@ def _parse_locks(
                 )
             )
             continue
-        if row_count >= 0 and panel_count >= 0 and (row >= row_count or panel >= panel_count):
+        if (
+            row_count >= 0
+            and panel_count >= 0
+            and (row >= row_count or panel >= panel_count)
+        ):
             errors.append(
                 ValidationIssue(
                     code="LOCK_INDEX_OUT_OF_BOUNDS",
                     message=f"Lock ({row}, {panel}) is out of bounds.",
                     field_path=field_path,
-                    details={"row": row, "panel": panel, "row_count": row_count, "panel_count": panel_count},
+                    details={
+                        "row": row,
+                        "panel": panel,
+                        "row_count": row_count,
+                        "panel_count": panel_count,
+                    },
                 )
             )
             continue
@@ -720,7 +753,7 @@ def _parse_rules(
         weight = entry.get("weight", 1)
         try:
             weight = _coerce_int(weight)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             errors.append(
                 ValidationIssue(
                     code="RULE_WEIGHT_INVALID",
@@ -761,7 +794,7 @@ def _parse_rules(
             if distance_power is not None:
                 try:
                     distance_power = _coerce_int(distance_power)
-                except (TypeError, ValueError):
+                except TypeError, ValueError:
                     errors.append(
                         ValidationIssue(
                             code="RULE_PARAMS_INVALID",
@@ -786,7 +819,7 @@ def _parse_rules(
             if ignore_first is not None:
                 try:
                     ignore_first = _coerce_int(ignore_first)
-                except (TypeError, ValueError):
+                except TypeError, ValueError:
                     errors.append(
                         ValidationIssue(
                             code="RULE_PARAMS_INVALID",
@@ -827,7 +860,7 @@ def _parse_rules(
             if max_group is not None:
                 try:
                     max_group = _coerce_int(max_group)
-                except (TypeError, ValueError):
+                except TypeError, ValueError:
                     errors.append(
                         ValidationIssue(
                             code="RULE_PARAMS_INVALID",
@@ -852,7 +885,7 @@ def _parse_rules(
             if params.get("require_no_drop") and enabled:
                 try:
                     n_surface = _coerce_int(params.get("n_surface_plies", 2))
-                except (TypeError, ValueError):
+                except TypeError, ValueError:
                     n_surface = 2
                 pending_no_surface = max(pending_no_surface, n_surface)
                 warnings.append(
@@ -965,7 +998,7 @@ def _parse_solve_config(cfg: Any, errors: List[ValidationIssue]) -> Dict[str, An
             if isinstance(value, bool):
                 raise ValueError
             value_f = float(value)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             errors.append(
                 ValidationIssue(
                     code="SOLVE_PARAM_INVALID",
@@ -991,7 +1024,7 @@ def _parse_solve_config(cfg: Any, errors: List[ValidationIssue]) -> Dict[str, An
             return None
         try:
             value_i = _coerce_int(value)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             errors.append(
                 ValidationIssue(
                     code="SOLVE_PARAM_INVALID",
@@ -1058,7 +1091,9 @@ def _panel_targets(panels: Sequence[Dict[str, Any]]) -> List[Dict[str, int]]:
     return targets
 
 
-def _validate_panel_order(panels: Sequence[Dict[str, Any]], errors: List[ValidationIssue]) -> None:
+def _validate_panel_order(
+    panels: Sequence[Dict[str, Any]], errors: List[ValidationIssue]
+) -> None:
     for idx in range(len(panels) - 1):
         left = panels[idx]["thickness"]
         right = panels[idx + 1]["thickness"]
@@ -1156,7 +1191,9 @@ def _validate_symmetry(
     if midplane_angles:
         required = {angle for _, angle in midplane_angles}
         if len(required) > 1:
-            detail = ", ".join(f"panel {idx}->{angle}" for idx, angle in midplane_angles)
+            detail = ", ".join(
+                f"panel {idx}->{angle}" for idx, angle in midplane_angles
+            )
             errors.append(
                 ValidationIssue(
                     code="SYMMETRY_MIDPLANE_INCONSISTENT",
@@ -1200,7 +1237,7 @@ def _validate_surface_plies(
             continue
         try:
             n_surface = int(rule.config.params.get("n_surface_plies", 2))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             errors.append(
                 ValidationIssue(
                     code="RULE_PARAMS_INVALID",
@@ -1254,7 +1291,7 @@ def _validate_no_surface_drop(
             continue
         try:
             n_surface = int(rule.config.params.get("n_surface", 1))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             errors.append(
                 ValidationIssue(
                     code="RULE_PARAMS_INVALID",
@@ -1296,7 +1333,7 @@ def _validate_no_near_midplane_drop(
         raw_n = rule.config.params.get("n_core", rule.config.params.get("N", 1))
         try:
             n_core = int(raw_n)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             errors.append(
                 ValidationIssue(
                     code="RULE_PARAMS_INVALID",
@@ -1436,7 +1473,9 @@ def _max_contiguity(grid: List[List[str]]) -> int:
     return max_run
 
 
-def _extract_metrics(grid: List[List[str]], drop_off_cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _extract_metrics(
+    grid: List[List[str]], drop_off_cfg: Optional[Dict[str, Any]] = None
+) -> Dict[str, Any]:
     metrics = {
         "panel_counts": _counts_per_panel(grid),
         "drop_monotonic": _drop_monotonic(grid),
@@ -1466,23 +1505,32 @@ def _extract_metrics(grid: List[List[str]], drop_off_cfg: Optional[Dict[str, Any
     drop_quality["params"] = {
         "surface_guard_rows": int(surface_guard_rows),
         "valley_count_weight": int(
-            params.get("valley_count_weight", _DROP_OFF_DEFAULT_PARAMS["valley_count_weight"])
+            params.get(
+                "valley_count_weight", _DROP_OFF_DEFAULT_PARAMS["valley_count_weight"]
+            )
         ),
         "valley_depth_weight": int(
-            params.get("valley_depth_weight", _DROP_OFF_DEFAULT_PARAMS["valley_depth_weight"])
+            params.get(
+                "valley_depth_weight", _DROP_OFF_DEFAULT_PARAMS["valley_depth_weight"]
+            )
         ),
         "angle_valley_count_weight": int(
             params.get(
-                "angle_valley_count_weight", _DROP_OFF_DEFAULT_PARAMS["angle_valley_count_weight"]
+                "angle_valley_count_weight",
+                _DROP_OFF_DEFAULT_PARAMS["angle_valley_count_weight"],
             )
         ),
         "angle_valley_depth_weight": int(
             params.get(
-                "angle_valley_depth_weight", _DROP_OFF_DEFAULT_PARAMS["angle_valley_depth_weight"]
+                "angle_valley_depth_weight",
+                _DROP_OFF_DEFAULT_PARAMS["angle_valley_depth_weight"],
             )
         ),
         "cross_boundary_weight": int(
-            params.get("cross_boundary_weight", _DROP_OFF_DEFAULT_PARAMS["cross_boundary_weight"])
+            params.get(
+                "cross_boundary_weight",
+                _DROP_OFF_DEFAULT_PARAMS["cross_boundary_weight"],
+            )
         ),
         "same_angle_order_window": int(
             params.get(
@@ -1500,7 +1548,9 @@ def _extract_metrics(grid: List[List[str]], drop_off_cfg: Optional[Dict[str, Any
     metrics["drop_valley_depth_total"] = totals.get("valley_depth_total", 0)
     angle_valleys = (totals.get("angle_valleys") or {}).get("totals", {})
     metrics["drop_angle_valley_count"] = angle_valleys.get("valley_count", 0)
-    metrics["drop_angle_valley_depth_total"] = angle_valleys.get("valley_depth_total", 0)
+    metrics["drop_angle_valley_depth_total"] = angle_valleys.get(
+        "valley_depth_total", 0
+    )
     return metrics
 
 
@@ -1645,7 +1695,10 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
 
     ignored_rules = []
     for rule in rules:
-        if isinstance(rule, (BalanceRule, OrientationPercentageRule)) and rule.config.enabled:
+        if (
+            isinstance(rule, (BalanceRule, OrientationPercentageRule))
+            and rule.config.enabled
+        ):
             ignored_rules.append(rule.name)
     if ignored_rules:
         warnings.append(
@@ -1683,7 +1736,9 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
         )
 
     if errors:
-        return BasicModeResponse(status="INVALID_INPUT", errors=errors, warnings=warnings)
+        return BasicModeResponse(
+            status="INVALID_INPUT", errors=errors, warnings=warnings
+        )
 
     seed = solve_cfg.get("random_seed")
     if seed is None:
@@ -1797,8 +1852,7 @@ def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:
     drop_off_payload["warnings"] = [
         warn.to_dict() if hasattr(warn, "to_dict") else warn
         for warn in warnings
-        if isinstance(warn, ValidationIssue)
-        and str(warn.code).startswith("DROP_OFF")
+        if isinstance(warn, ValidationIssue) and str(warn.code).startswith("DROP_OFF")
     ]
     solver_payload = {
         "mode": mode,

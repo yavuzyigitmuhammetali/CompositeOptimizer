@@ -4,7 +4,10 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from sst.ui.test_pipeline.controller import _active_soft_rules, compute_weight_recommendations
+from sst.ui.test_pipeline.controller import (
+    _active_soft_rules,
+    compute_weight_recommendations,
+)
 
 
 def test_weight_advisor_inverse_ratio_set_matches_example():
@@ -180,9 +183,19 @@ def test_weight_advisor_detects_ratio_outlier_below_share_threshold():
 def test_active_soft_rules_includes_drop_off_strategy_weight():
     request = {
         "rules": [
-            {"name": "GeneralDisorientation", "enabled": True, "mode": "SOFT", "weight": 200},
+            {
+                "name": "GeneralDisorientation",
+                "enabled": True,
+                "mode": "SOFT",
+                "weight": 200,
+            },
         ],
-        "drop_off": {"enabled": True, "strategy_id": "FAST", "weight": 987, "params": {}},
+        "drop_off": {
+            "enabled": True,
+            "strategy_id": "FAST",
+            "weight": 987,
+            "params": {},
+        },
     }
     soft_rules = _active_soft_rules(request)
 

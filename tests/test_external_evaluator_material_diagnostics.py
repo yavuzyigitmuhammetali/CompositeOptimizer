@@ -33,7 +33,9 @@ def _rule_by_id(report, rule_id: str):
     raise AssertionError(f"Rule not found: {rule_id}")
 
 
-def test_external_evaluator_adds_material_diagnostics_only_when_materials_exist() -> None:
+def test_external_evaluator_adds_material_diagnostics_only_when_materials_exist() -> (
+    None
+):
     without_materials = evaluate_sst_detailed(
         grid=_baseline_grid(),
         panel_names=["P1", "P2"],
@@ -78,6 +80,10 @@ def test_material_diagnostics_localize_and_penalize_coupled_layouts() -> None:
     assert float(bad_rule.score_0_100) < float(good_rule.score_0_100)
     assert bad_rule.findings
     assert any("A16/A26" in finding.message for finding in bad_rule.findings)
-    assert any("B-matrix coupling ratio" in finding.message for finding in bad_rule.findings)
-    assert any("D16/D26 coupling ratio" in finding.message for finding in bad_rule.findings)
+    assert any(
+        "B-matrix coupling ratio" in finding.message for finding in bad_rule.findings
+    )
+    assert any(
+        "D16/D26 coupling ratio" in finding.message for finding in bad_rule.findings
+    )
     assert bad_rule.display_name == "Rule 13 - Material Coupling Diagnostics"

@@ -87,11 +87,13 @@ logs/
 *~
 
 # Quality gate runtime artifacts (keep basic_mode_images tracked)
-artifacts/quality_gate/
-artifacts/quality_gate/**
-artifacts/ui_runs/
-artifacts/ui_runs/**
+artifacts/*
+!artifacts/basic_mode_images/
+artifacts/basic_mode_images/*
+!artifacts/basic_mode_images/table1.json
+!artifacts/basic_mode_images/table1.png
+!artifacts/basic_mode_images/table2.json
+!artifacts/basic_mode_images/table2.png
 sst/artifacts/
 sst/artifacts/**
-/artifacts/
 /output/

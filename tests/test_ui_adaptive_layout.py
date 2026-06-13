@@ -85,8 +85,13 @@ def test_rule_panel_does_not_embed_nested_scroll_area(qapp):
     nested_scrolls = window._rule_panel.findChildren(QScrollArea)
     assert len(nested_scrolls) == 1
     cards_scroll = nested_scrolls[0]
-    assert cards_scroll.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-    assert cards_scroll.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
+    assert (
+        cards_scroll.horizontalScrollBarPolicy()
+        == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    )
+    assert (
+        cards_scroll.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
+    )
 
     window.close()
 
@@ -386,7 +391,9 @@ def test_rule_panel_cards_drive_detail_editor_and_selection(qapp):
 
 
 @pytest.mark.smoke
-def test_rule_panel_detail_help_button_has_hover_and_full_props_dialog(qapp, monkeypatch):
+def test_rule_panel_detail_help_button_has_hover_and_full_props_dialog(
+    qapp, monkeypatch
+):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
 
@@ -405,7 +412,9 @@ def test_rule_panel_detail_help_button_has_hover_and_full_props_dialog(qapp, mon
         )
         return 0
 
-    monkeypatch.setattr("sst.ui.widgets.help_hint.ContextHelpDialog.exec", _fake_exec, raising=True)
+    monkeypatch.setattr(
+        "sst.ui.widgets.help_hint.ContextHelpDialog.exec", _fake_exec, raising=True
+    )
 
     manager = get_translation_manager(qapp)
     manager.set_language(LANGUAGE_EN_US, persist=False)
@@ -431,14 +440,19 @@ def test_rule_panel_detail_help_button_has_hover_and_full_props_dialog(qapp, mon
     card = panel._rule_cards["GeneralDisorientation"]
     QTest.mouseClick(card, Qt.MouseButton.LeftButton)
     QTest.qWait(10)
-    assert "limits orientation jumps between neighboring plies" in help_button.toolTip().lower()
+    assert (
+        "limits orientation jumps between neighboring plies"
+        in help_button.toolTip().lower()
+    )
 
     help_button.click()
     assert "Adjacent Angle Change" in opened[-1]["title"]
     assert any("max_delta_deg" in line for line in opened[-1]["detail_lines"])
     assert any("allow_pm45_adjacency" in line for line in opened[-1]["detail_lines"])
     assert any("Current selection" in line for line in opened[-1]["detail_lines"])
-    assert not any("Tikla" in line or "Kisa ozet" in line for line in opened[-1]["detail_lines"])
+    assert not any(
+        "Tikla" in line or "Kisa ozet" in line for line in opened[-1]["detail_lines"]
+    )
 
     # Every rule card should provide a short hover hint when selected.
     for rule_key, rule_card in panel._rule_cards.items():
@@ -483,7 +497,10 @@ def test_context_help_dialog_uses_scroll_layout_and_fits_screen(qapp):
 
     assert dialog._scroll_area is not None
     assert dialog._scroll_area.widgetResizable()
-    assert dialog._scroll_area.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    assert (
+        dialog._scroll_area.horizontalScrollBarPolicy()
+        == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    )
     available = dialog._available_geometry()
     assert dialog.width() <= available.width()
     assert dialog.height() <= available.height()

@@ -75,7 +75,10 @@ def test_coupling_scan_reduces_model_size_vs_legacy_adjacency():
     assert legacy_sol.status in ("OPTIMAL", "FEASIBLE")
 
     # Same semantics, different modeling strategy.
-    assert scan_sol.rule_report["Coupling"]["count"] == legacy_sol.rule_report["Coupling"]["count"]
+    assert (
+        scan_sol.rule_report["Coupling"]["count"]
+        == legacy_sol.rule_report["Coupling"]["count"]
+    )
 
     scan_bool = int(scan_sol.stats.get("vars_bool", 0))
     legacy_bool = int(legacy_sol.stats.get("vars_bool", 0))

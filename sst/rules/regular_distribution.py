@@ -80,7 +80,10 @@ class RegularDistributionRule(Rule):
         target_counts = data.get("target_counts")
         skip_zero = target_counts is not None and not disable_zero_skip
         counts_semantics = data.get("counts_semantics", CountsSemantics.EXACT)
-        is_exact = counts_semantics == CountsSemantics.EXACT or str(counts_semantics).upper() == "EXACT"
+        is_exact = (
+            counts_semantics == CountsSemantics.EXACT
+            or str(counts_semantics).upper() == "EXACT"
+        )
         penalties = []
         if R_full <= 0:
             return penalties
@@ -123,11 +126,11 @@ class RegularDistributionRule(Rule):
                         model.AddMultiplicationEquality(
                             pos_expr, [cum_active[r_full], count_theta[p][a]]
                         )
-                    model.AddAbsEquality(
-                        diff, cum * t - pos_expr
-                    )
+                    model.AddAbsEquality(diff, cum * t - pos_expr)
                     gate = active[r][p]
-                    term = model.NewIntVar(0, max_dev, f"reg_diff_kept_{p}_{a}_{r_full}")
+                    term = model.NewIntVar(
+                        0, max_dev, f"reg_diff_kept_{p}_{a}_{r_full}"
+                    )
                     model.Add(term == diff).OnlyEnforceIf(gate)
                     model.Add(term == 0).OnlyEnforceIf(gate.Not())
                     penalties.append((term, self.config.weight))
@@ -148,9 +151,7 @@ class RegularDistributionRule(Rule):
                             0, cluster_window, f"reg_cluster_excess_{p}_{a}_{start}"
                         )
                         model.Add(excess >= count - cluster_k)
-                        penalties.append(
-                            (excess, self.config.weight * cluster_weight)
-                        )
+                        penalties.append((excess, self.config.weight * cluster_weight))
         return penalties
 
     def _add_soft_strided(self, model, vars, data):
@@ -180,13 +181,18 @@ class RegularDistributionRule(Rule):
                 scale_by_stride = False
                 scale_by_cluster_stride = False
             elif mode_text != "linear":
-                raise ValueError(f"Unknown RegularDistribution scale_mode: {scale_mode}")
+                raise ValueError(
+                    f"Unknown RegularDistribution scale_mode: {scale_mode}"
+                )
         cluster_stride = self._resolve_cluster_stride(stride)
         disable_zero_skip = _parse_bool(params.get("disable_zero_skip"), False)
         target_counts = data.get("target_counts")
         skip_zero = target_counts is not None and not disable_zero_skip
         counts_semantics = data.get("counts_semantics", CountsSemantics.EXACT)
-        is_exact = counts_semantics == CountsSemantics.EXACT or str(counts_semantics).upper() == "EXACT"
+        is_exact = (
+            counts_semantics == CountsSemantics.EXACT
+            or str(counts_semantics).upper() == "EXACT"
+        )
 
         checkpoints = list(range(stride - 1, R_full, stride))
         if not checkpoints or checkpoints[-1] != R_full - 1:
@@ -195,7 +201,9 @@ class RegularDistributionRule(Rule):
         penalties = []
         if R_full <= 0:
             return penalties
-        prefix_weight = self.config.weight * stride if scale_by_stride else self.config.weight
+        prefix_weight = (
+            self.config.weight * stride if scale_by_stride else self.config.weight
+        )
         cluster_weight_effective = self.config.weight * cluster_weight
         if scale_by_cluster_stride:
             cluster_weight_effective *= cluster_stride
@@ -214,7 +222,9 @@ class RegularDistributionRule(Rule):
                     seg_active_vars.append(active[r][p])
                 seg_len = cp - prev_full_active
                 seg_active = model.NewIntVar(0, seg_len, f"reg_seg_active_{p}_{cp}")
-                model.Add(seg_active == (sum(seg_active_vars) if seg_active_vars else 0))
+                model.Add(
+                    seg_active == (sum(seg_active_vars) if seg_active_vars else 0)
+                )
                 seg_has_active = model.NewBoolVar(f"reg_seg_has_active_{p}_{cp}")
                 model.Add(seg_active >= 1).OnlyEnforceIf(seg_has_active)
                 model.Add(seg_active == 0).OnlyEnforceIf(seg_has_active.Not())
@@ -258,19 +268,23 @@ class RegularDistributionRule(Rule):
                         model.AddMultiplicationEquality(
                             pos_expr, [cum_active_at[cp], count_theta[p][a]]
                         )
-                    model.AddAbsEquality(
-                        abs_dev, cum * t - pos_expr
-                    )
+                    model.AddAbsEquality(abs_dev, cum * t - pos_expr)
                     seg_has_active = seg_has_active_at[cp]
                     if use_l2:
-                        sq = model.NewIntVar(0, max_dev * max_dev, f"reg_diff_sq_{p}_{a}_{cp}")
+                        sq = model.NewIntVar(
+                            0, max_dev * max_dev, f"reg_diff_sq_{p}_{a}_{cp}"
+                        )
                         model.AddMultiplicationEquality(sq, [abs_dev, abs_dev])
-                        term = model.NewIntVar(0, max_dev * max_dev, f"reg_diff_sq_kept_{p}_{a}_{cp}")
+                        term = model.NewIntVar(
+                            0, max_dev * max_dev, f"reg_diff_sq_kept_{p}_{a}_{cp}"
+                        )
                         model.Add(term == sq).OnlyEnforceIf(seg_has_active)
                         model.Add(term == 0).OnlyEnforceIf(seg_has_active.Not())
                         penalties.append((term, prefix_weight))
                     else:
-                        term = model.NewIntVar(0, max_dev, f"reg_diff_kept_{p}_{a}_{cp}")
+                        term = model.NewIntVar(
+                            0, max_dev, f"reg_diff_kept_{p}_{a}_{cp}"
+                        )
                         model.Add(term == abs_dev).OnlyEnforceIf(seg_has_active)
                         model.Add(term == 0).OnlyEnforceIf(seg_has_active.Not())
                         penalties.append((term, prefix_weight))
@@ -285,9 +299,7 @@ class RegularDistributionRule(Rule):
                 for a in range(4):
                     if skip_zero and target_counts[p][a] == 0:
                         continue
-                    for start in range(
-                        0, R_full - cluster_window + 1, cluster_stride
-                    ):
+                    for start in range(0, R_full - cluster_window + 1, cluster_stride):
                         window_cells = []
                         for r_full in range(start, start + cluster_window):
                             r = row_map[r_full]

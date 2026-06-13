@@ -142,7 +142,7 @@ def test_basic_mode_regression_table_rules_fast_subset():
     for idx, counts in enumerate(targets):
         panels.append(
             {
-                "name": f"P{idx+1}",
+                "name": f"P{idx + 1}",
                 "count0": counts.get("0", 0),
                 "count90": counts.get("90", 0),
                 "count45": counts.get("+45", 0),
@@ -244,9 +244,7 @@ def test_basic_mode_regression_table2_rules_fast_subset():
 
 
 def test_basic_mode_smoke_boeing_rules_fast():
-    panels = [
-        {"name": "P1", "count0": 2, "count90": 0, "count45": 2, "countm45": 2}
-    ]
+    panels = [{"name": "P1", "count0": 2, "count90": 0, "count45": 2, "countm45": 2}]
     rules = [
         {
             "name": "ExternalPlies",
@@ -263,7 +261,11 @@ def test_basic_mode_smoke_boeing_rules_fast():
             "mode": "HARD",
             "params": {"n_surface": 2, "profile": "linear"},
         },
-        {"name": "GeneralDisorientation", "mode": "HARD", "params": {"max_delta_deg": 90}},
+        {
+            "name": "GeneralDisorientation",
+            "mode": "HARD",
+            "params": {"max_delta_deg": 90},
+        },
     ]
     request = {
         "panels": panels,
@@ -282,9 +284,7 @@ def test_basic_mode_smoke_boeing_rules_fast():
     assert data["status"] == "OK"
     assert data["solutions"]
     grid = data["solutions"][0]["grid"]
-    assert counts_per_panel(grid) == [
-        {"0": 2, "90": 0, "+45": 2, "-45": 2}
-    ]
+    assert counts_per_panel(grid) == [{"0": 2, "90": 0, "+45": 2, "-45": 2}]
     assert surface_plies_ok(
         grid,
         n_surface=2,

@@ -315,12 +315,13 @@ def get_rule_guidance(rule_id: str, *, language: str) -> Dict[str, str]:
     by_lang = _RULE_GUIDANCE.get(lang, _RULE_GUIDANCE[fallback_key])
     guidance = dict(by_lang.get(rule_id, by_lang.get("_default", {})))
     return {
-        key: localize_text(str(value), language=lang)
-        for key, value in guidance.items()
+        key: localize_text(str(value), language=lang) for key, value in guidance.items()
     }
 
 
-def build_rule_recommendations(evaluation: RuleEvaluation, *, language: str) -> List[str]:
+def build_rule_recommendations(
+    evaluation: RuleEvaluation, *, language: str
+) -> List[str]:
     lang = normalize_report_language(language)
     findings = list(evaluation.findings)
     if not findings:
@@ -329,7 +330,9 @@ def build_rule_recommendations(evaluation: RuleEvaluation, *, language: str) -> 
     by_lang = _RULE_RECOMMENDATIONS.get(lang, _RULE_RECOMMENDATIONS["tr"])
     base = list(by_lang.get(evaluation.rule_id, by_lang.get("_default", [])))
 
-    critical_count = sum(1 for item in findings if str(item.severity).lower() == "critical")
+    critical_count = sum(
+        1 for item in findings if str(item.severity).lower() == "critical"
+    )
     warn_count = sum(1 for item in findings if str(item.severity).lower() == "warning")
     info_count = sum(1 for item in findings if str(item.severity).lower() == "info")
 
@@ -353,7 +356,9 @@ def build_rule_recommendations(evaluation: RuleEvaluation, *, language: str) -> 
         if location:
             dynamic.append(location)
         if float(evaluation.score_0_100) < 70.0:
-            dynamic.append("Rule score is low; prefer panel-level redistribution over tiny local patches.")
+            dynamic.append(
+                "Rule score is low; prefer panel-level redistribution over tiny local patches."
+            )
 
     out = [localize_text(item, language=lang) for item in (dynamic + base)]
     return out[:6]

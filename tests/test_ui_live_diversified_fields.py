@@ -67,7 +67,9 @@ def test_ui_live_smart_help_button_has_hover_hint_and_click_dialog(qapp, monkeyp
         opened_titles.append(str(dialog.windowTitle()))
         return 0
 
-    monkeypatch.setattr("sst.ui.widgets.help_hint.ContextHelpDialog.exec", _fake_exec, raising=True)
+    monkeypatch.setattr(
+        "sst.ui.widgets.help_hint.ContextHelpDialog.exec", _fake_exec, raising=True
+    )
 
     panel = SolveModePanel()
     help_button = panel._live_smart_help_button

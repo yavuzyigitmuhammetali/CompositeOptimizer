@@ -17,9 +17,7 @@ class SymmetryRule(Rule):
                 continue
             _enforce_if(model.Add(angle[r] == angle[mirror]), assumption)
             for p in range(P):
-                _enforce_if(
-                    model.Add(active[r][p] == active[mirror][p]), assumption
-                )
+                _enforce_if(model.Add(active[r][p] == active[mirror][p]), assumption)
 
     def add_soft(self, model, vars, data):
         angle = vars["angle"]
@@ -58,7 +56,9 @@ class SymmetryRule(Rule):
                 )
                 model.Add(angle_mismatch_effective <= angle_mismatch)
                 model.Add(angle_mismatch_effective <= pair_active_any)
-                model.Add(angle_mismatch_effective >= angle_mismatch + pair_active_any - 1)
+                model.Add(
+                    angle_mismatch_effective >= angle_mismatch + pair_active_any - 1
+                )
                 penalties.append(
                     (angle_mismatch_effective, self.config.weight * dist_weight)
                 )

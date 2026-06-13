@@ -11,7 +11,9 @@ from sst.model.helpers import (
     _bool_or,
     _enforce_if,
 )
-from sst.model.types import ANGLE_INDEX, RuleConfig
+from sst.model.normalization import normalize_angle_value as _normalize_angle_value
+from sst.model.types import RuleConfig
+
 
 def _pct_to_fraction(value: Optional[float]) -> Optional[float]:
     if value is None:
@@ -19,29 +21,6 @@ def _pct_to_fraction(value: Optional[float]) -> Optional[float]:
     if value > 1.0:
         return value / 100.0
     return value
-
-
-def _normalize_angle_value(value) -> Optional[int]:
-    if value is None:
-        return None
-    if isinstance(value, str):
-        text = value.strip().upper()
-        if text == "DROP":
-            return None
-        if text in ANGLE_INDEX:
-            return ANGLE_INDEX[text]
-        raise ValueError(f"Unknown angle value: {value}")
-    if isinstance(value, int):
-        if value == 0:
-            return 0
-        if value == 90:
-            return 1
-        if value == 45:
-            return 2
-        if value == -45:
-            return 3
-        raise ValueError(f"Unknown angle value: {value}")
-    raise ValueError(f"Unsupported angle type: {type(value)}")
 
 
 class Rule:
@@ -61,7 +40,9 @@ class Rule:
     ) -> None:
         raise NotImplementedError
 
-    def add_soft(self, model: cp_model.CpModel, vars, data) -> List[Tuple[cp_model.IntVar, int]]:
+    def add_soft(
+        self, model: cp_model.CpModel, vars, data
+    ) -> List[Tuple[cp_model.IntVar, int]]:
         raise NotImplementedError
 
 

@@ -7,9 +7,7 @@ def build_variables(model, data, P, T):
     R = data["R"]
     row_weights = data["row_weights"]
     angle = [model.NewIntVar(0, 3, f"angle_{r}") for r in range(R)]
-    active = [
-        [model.NewBoolVar(f"active_{r}_{p}") for p in range(P)] for r in range(R)
-    ]
+    active = [[model.NewBoolVar(f"active_{r}_{p}") for p in range(P)] for r in range(R)]
 
     angle_is = []
     for r in range(R):
@@ -39,10 +37,7 @@ def build_variables(model, data, P, T):
         counts = []
         for a in range(4):
             count = model.NewIntVar(0, T[p], f"count_{p}_{a}")
-            model.Add(
-                count
-                == sum(row_weights[r] * cell_is[r][p][a] for r in range(R))
-            )
+            model.Add(count == sum(row_weights[r] * cell_is[r][p][a] for r in range(R)))
             counts.append(count)
         count_theta.append(counts)
 

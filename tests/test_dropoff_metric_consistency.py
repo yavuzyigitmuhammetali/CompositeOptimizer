@@ -54,7 +54,9 @@ def test_dropoff_metrics_correlate_with_penalties():
         ["0", "0"],
     ]
 
-    sol_clustered = _solve_case([6, 3], rules=[rule], targets=targets, fixed_grid=clustered)
+    sol_clustered = _solve_case(
+        [6, 3], rules=[rule], targets=targets, fixed_grid=clustered
+    )
     sol_spaced = _solve_case([6, 3], rules=[rule], targets=targets, fixed_grid=spaced)
     assert sol_clustered.status in ("OPTIMAL", "FEASIBLE")
     assert sol_spaced.status in ("OPTIMAL", "FEASIBLE")

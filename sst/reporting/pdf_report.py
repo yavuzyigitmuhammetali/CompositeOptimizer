@@ -58,8 +58,12 @@ def _format_score(value: float) -> str:
 
 
 def _fit_image_to_box(image: Image, *, max_width: float, max_height: float) -> None:
-    raw_w = float(getattr(image, "imageWidth", 0) or getattr(image, "drawWidth", 0) or 0)
-    raw_h = float(getattr(image, "imageHeight", 0) or getattr(image, "drawHeight", 0) or 0)
+    raw_w = float(
+        getattr(image, "imageWidth", 0) or getattr(image, "drawWidth", 0) or 0
+    )
+    raw_h = float(
+        getattr(image, "imageHeight", 0) or getattr(image, "drawHeight", 0) or 0
+    )
     if raw_w <= 0 or raw_h <= 0:
         image._restrictSize(max_width, max_height)
         return
@@ -86,8 +90,15 @@ def _flatten_metrics(data: Dict[str, Any], prefix: str = "") -> List[Tuple[str, 
     return out
 
 
-def _metrics_table(metrics: Dict[str, Any], *, language: str, max_rows: int = 14) -> Table:
-    rows = [[report_ui_text("report.metrics.metric", language=language), report_ui_text("report.metrics.value", language=language)]]
+def _metrics_table(
+    metrics: Dict[str, Any], *, language: str, max_rows: int = 14
+) -> Table:
+    rows = [
+        [
+            report_ui_text("report.metrics.metric", language=language),
+            report_ui_text("report.metrics.value", language=language),
+        ]
+    ]
     flat = _flatten_metrics(metrics)
     for key, value in flat[:max_rows]:
         rows.append([key, value])
@@ -116,11 +127,18 @@ def _score_card(evaluation: RuleEvaluation, *, language: str) -> Table:
         solver_text = report_ui_text(
             "report.solver.ref.value",
             language=language,
-            penalty=evaluation.solver_penalty if evaluation.solver_penalty is not None else "-",
-            count=evaluation.solver_count if evaluation.solver_count is not None else "-",
+            penalty=evaluation.solver_penalty
+            if evaluation.solver_penalty is not None
+            else "-",
+            count=evaluation.solver_count
+            if evaluation.solver_count is not None
+            else "-",
         )
     rows = [
-        [report_ui_text("report.scorecard.rule", language=language), evaluation.display_name],
+        [
+            report_ui_text("report.scorecard.rule", language=language),
+            evaluation.display_name,
+        ],
         [report_ui_text("report.scorecard.score", language=language), score],
         [report_ui_text("report.scorecard.status", language=language), status],
         [report_ui_text("report.scorecard.solver_ref", language=language), solver_text],
@@ -172,12 +190,19 @@ def _score_overview_table(evaluations: List[RuleEvaluation], *, language: str) -
         ]
     )
     for row_idx, evaluation in enumerate(evaluations, start=1):
-        style.add("TEXTCOLOR", (1, row_idx), (1, row_idx), _status_color(str(evaluation.status)))
+        style.add(
+            "TEXTCOLOR",
+            (1, row_idx),
+            (1, row_idx),
+            _status_color(str(evaluation.status)),
+        )
     table.setStyle(style)
     return table
 
 
-def _solver_reference_table(evaluations: Iterable[RuleEvaluation], *, language: str) -> Table:
+def _solver_reference_table(
+    evaluations: Iterable[RuleEvaluation], *, language: str
+) -> Table:
     rows = [
         [
             report_ui_text("report.solver.table_rule", language=language),
@@ -191,8 +216,16 @@ def _solver_reference_table(evaluations: Iterable[RuleEvaluation], *, language: 
         rows.append(
             [
                 str(evaluation.rule_id),
-                str(evaluation.solver_penalty if evaluation.solver_penalty is not None else "-"),
-                str(evaluation.solver_count if evaluation.solver_count is not None else "-"),
+                str(
+                    evaluation.solver_penalty
+                    if evaluation.solver_penalty is not None
+                    else "-"
+                ),
+                str(
+                    evaluation.solver_count
+                    if evaluation.solver_count is not None
+                    else "-"
+                ),
             ]
         )
     if len(rows) == 1:
@@ -377,14 +410,21 @@ def _rule_analysis_page_flowable(
             )
         )
     items.append(Spacer(1, 2 * mm))
-    items.append(Paragraph(report_ui_text("report.rule.recommendations", language=language), styles["Heading4"]))
+    items.append(
+        Paragraph(
+            report_ui_text("report.rule.recommendations", language=language),
+            styles["Heading4"],
+        )
+    )
     if recommendations:
         for rec in recommendations[:6]:
             items.append(Paragraph(f"- {rec}", styles["BodySmall"]))
     else:
         items.append(
             Paragraph(
-                report_ui_text("report.rule.no_recommendation_needed", language=language),
+                report_ui_text(
+                    "report.rule.no_recommendation_needed", language=language
+                ),
                 styles["BodySmall"],
             )
         )
@@ -447,11 +487,15 @@ def _draw_page_chrome(canvas, doc, *, language: str) -> None:
     canvas.saveState()
     canvas.setStrokeColor(colors.HexColor("#DEE2E6"))
     canvas.setLineWidth(0.6)
-    canvas.line(doc.leftMargin, height - 12 * mm, width - doc.rightMargin, height - 12 * mm)
+    canvas.line(
+        doc.leftMargin, height - 12 * mm, width - doc.rightMargin, height - 12 * mm
+    )
 
     canvas.setFont(PDF_FONT_REGULAR, 8)
     canvas.setFillColor(colors.HexColor("#495057"))
-    canvas.drawString(doc.leftMargin, 8 * mm, report_ui_text("report.footer", language=language))
+    canvas.drawString(
+        doc.leftMargin, 8 * mm, report_ui_text("report.footer", language=language)
+    )
     canvas.drawRightString(width - doc.rightMargin, 8 * mm, str(canvas.getPageNumber()))
     canvas.restoreState()
 
@@ -463,7 +507,9 @@ def build_detailed_pdf_report(
     title: str | None = None,
     language: str | None = None,
 ) -> str:
-    lang = normalize_report_language(language or str(report.metadata.get("language", "tr")))
+    lang = normalize_report_language(
+        language or str(report.metadata.get("language", "tr"))
+    )
     localize_report(report, language=lang)
 
     report_title = str(title or report_ui_text("report.title", language=lang))
@@ -521,7 +567,15 @@ def build_detailed_pdf_report(
     story: List[Any] = []
 
     cover_card = Table(
-        [[Paragraph(report_title, styles["CoverTitle"])], [Paragraph(report_ui_text("report.cover.subtitle", language=lang), styles["BodySmall"])]],
+        [
+            [Paragraph(report_title, styles["CoverTitle"])],
+            [
+                Paragraph(
+                    report_ui_text("report.cover.subtitle", language=lang),
+                    styles["BodySmall"],
+                )
+            ],
+        ],
         colWidths=[175 * mm],
     )
     cover_card.setStyle(
@@ -542,30 +596,53 @@ def build_detailed_pdf_report(
     generated_at = report.metadata.get("generated_at_utc", "-")
     meta_lines = [
         report_ui_text("report.cover.generated_at", language=lang, value=generated_at),
-        report_ui_text("report.cover.grid", language=lang, rows=report.metadata.get("rows", "-"), panels=report.metadata.get("panels", "-")),
-        report_ui_text("report.cover.profile", language=lang, profile_id=report.metadata.get("canonical_profile_id", "-")),
+        report_ui_text(
+            "report.cover.grid",
+            language=lang,
+            rows=report.metadata.get("rows", "-"),
+            panels=report.metadata.get("panels", "-"),
+        ),
+        report_ui_text(
+            "report.cover.profile",
+            language=lang,
+            profile_id=report.metadata.get("canonical_profile_id", "-"),
+        ),
     ]
     for line in meta_lines:
         story.append(Paragraph(line, styles["BodySmall"]))
 
     if report.notes:
         story.append(Spacer(1, 2 * mm))
-        story.append(Paragraph(report_ui_text("report.cover.notes", language=lang), styles["Heading3"]))
+        story.append(
+            Paragraph(
+                report_ui_text("report.cover.notes", language=lang), styles["Heading3"]
+            )
+        )
         for note in report.notes:
             story.append(Paragraph(f"- {note}", styles["BodySmall"]))
 
     story.append(Spacer(1, 4 * mm))
-    story.append(HRFlowable(width="100%", color=colors.HexColor("#CED4DA"), thickness=0.8))
+    story.append(
+        HRFlowable(width="100%", color=colors.HexColor("#CED4DA"), thickness=0.8)
+    )
     story.append(Spacer(1, 3 * mm))
 
-    story.append(Paragraph(report_ui_text("report.summary.title", language=lang), styles["Heading2"]))
+    story.append(
+        Paragraph(
+            report_ui_text("report.summary.title", language=lang), styles["Heading2"]
+        )
+    )
     story.append(_score_overview_table(report.rule_evaluations, language=lang))
     story.append(Spacer(1, 4 * mm))
 
     base_preview = str((report.artifacts or {}).get("base_preview", ""))
     if base_preview:
         story.append(PageBreak())
-        story.append(Paragraph(report_ui_text("report.sst_preview", language=lang), styles["Heading2"]))
+        story.append(
+            Paragraph(
+                report_ui_text("report.sst_preview", language=lang), styles["Heading2"]
+            )
+        )
         story.append(Spacer(1, 2 * mm))
         _append_preview_if_exists(
             story,
@@ -611,17 +688,37 @@ def build_detailed_pdf_report(
             )
 
     story.append(PageBreak())
-    story.append(Paragraph(report_ui_text("report.solver.section_title", language=lang), styles["Heading2"]))
-    story.append(Paragraph(report_ui_text("report.solver.section_desc", language=lang), styles["BodySmall"]))
+    story.append(
+        Paragraph(
+            report_ui_text("report.solver.section_title", language=lang),
+            styles["Heading2"],
+        )
+    )
+    story.append(
+        Paragraph(
+            report_ui_text("report.solver.section_desc", language=lang),
+            styles["BodySmall"],
+        )
+    )
     story.append(Spacer(1, 2 * mm))
     story.append(_solver_reference_table(report.rule_evaluations, language=lang))
 
     story.append(Spacer(1, 5 * mm))
-    story.append(Paragraph(report_ui_text("report.validations.section_title", language=lang), styles["Heading2"]))
+    story.append(
+        Paragraph(
+            report_ui_text("report.validations.section_title", language=lang),
+            styles["Heading2"],
+        )
+    )
     story.append(_validation_table(report.validations, language=lang))
 
     story.append(PageBreak())
-    story.append(Paragraph(report_ui_text("report.appendix.grid_title", language=lang), styles["Heading2"]))
+    story.append(
+        Paragraph(
+            report_ui_text("report.appendix.grid_title", language=lang),
+            styles["Heading2"],
+        )
+    )
     header = ["Row"] + report.panel_names
     grid_rows = [header]
     for row_idx, row in enumerate(report.grid):
@@ -643,7 +740,9 @@ def build_detailed_pdf_report(
     doc.build(
         story,
         onFirstPage=lambda canvas, _doc: _draw_page_chrome(canvas, _doc, language=lang),
-        onLaterPages=lambda canvas, _doc: _draw_page_chrome(canvas, _doc, language=lang),
+        onLaterPages=lambda canvas, _doc: _draw_page_chrome(
+            canvas, _doc, language=lang
+        ),
     )
     return str(out)
 

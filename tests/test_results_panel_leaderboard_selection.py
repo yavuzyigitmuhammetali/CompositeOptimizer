@@ -194,14 +194,18 @@ def test_results_panel_topn_footer_toggle_collapses_and_expands(qapp):
     assert panel._topn_footer_widget.isVisible()
     assert panel._leaderboard_group.isVisible()
     assert panel._topn_footer_widget.maximumWidth() >= 420
-    assert panel._topn_footer_widget.geometry().x() <= panel._preview_widget.geometry().x()
+    assert (
+        panel._topn_footer_widget.geometry().x() <= panel._preview_widget.geometry().x()
+    )
     assert panel._workspace_splitter is not None
 
     initial_left_size = panel._workspace_splitter.sizes()[0]
     panel._workspace_splitter.setSizes([640, 400])
     QTest.qWait(10)
     left_size_after_drag = panel._workspace_splitter.sizes()[0]
-    assert left_size_after_drag >= max(panel._leaderboard_sidebar_min_width(), initial_left_size)
+    assert left_size_after_drag >= max(
+        panel._leaderboard_sidebar_min_width(), initial_left_size
+    )
     cached_sidebar_width = panel._topn_sidebar_width_px
     if cached_sidebar_width is not None:
         assert abs(cached_sidebar_width - left_size_after_drag) <= 8

@@ -33,4 +33,3 @@ def add_no_good_constraint(
 
 
 __all__ = ["add_no_good_constraint"]
-

@@ -60,7 +60,9 @@ def test_surface_rules_soft_interaction():
             )
         ),
         NoSurfaceDropRule(
-            RuleConfig(mode="SOFT", weight=10, params={"n_surface": 2, "profile": "linear"})
+            RuleConfig(
+                mode="SOFT", weight=10, params={"n_surface": 2, "profile": "linear"}
+            )
         ),
     ]
     sol = _solve_case(

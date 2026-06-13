@@ -88,9 +88,7 @@ def _run_case(
         targets = case.get("targets") or _targets_from_sequence(case["T"], seq)
         fixed_grid = None
 
-    rule = RegularDistributionRule(
-        RuleConfig(mode="SOFT", weight=1, params=params)
-    )
+    rule = RegularDistributionRule(RuleConfig(mode="SOFT", weight=1, params=params))
     problem = SSTProblem(
         T=case["T"],
         targets=targets,

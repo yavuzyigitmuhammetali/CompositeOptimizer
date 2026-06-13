@@ -9,6 +9,7 @@ from sst.model.types import (
     CountsSemantics,
     normalize_counts_semantics,
 )
+from sst.model.normalization import normalize_targets
 from sst.rules.balance import BalanceRule
 from sst.rules.dropoff_pairing import DropOffPairingRule
 from sst.rules.external_plies import ExternalPliesRule
@@ -73,25 +74,7 @@ class InputValidator:
     def _normalize_targets(
         targets: Optional[Sequence[object]], panel_count: int
     ) -> List[List[int]]:
-        if targets is None:
-            return [[0, 0, 0, 0] for _ in range(panel_count)]
-        if len(targets) != panel_count:
-            raise ValueError("targets length must match panel count")
-        normalized = []
-        for entry in targets:
-            if isinstance(entry, dict):
-                counts = [0, 0, 0, 0]
-                for key, val in entry.items():
-                    idx = _normalize_angle_value(key)
-                    if idx is None:
-                        raise ValueError("DROP not allowed in targets")
-                    counts[idx] = int(val)
-                normalized.append(counts)
-            else:
-                if len(entry) != 4:
-                    raise ValueError("targets entries must have 4 values")
-                normalized.append([int(v) for v in entry])
-        return normalized
+        return normalize_targets(targets, panel_count, missing="zeros")
 
     @staticmethod
     def validate_feasibility(
@@ -289,9 +272,7 @@ class InputValidator:
                                     f"Panel {p} has odd T={t} but no unique mid-plane angle."
                                 )
                             else:
-                                odd_midplane.append(
-                                    (p, "0" if zero_odd else "90")
-                                )
+                                odd_midplane.append((p, "0" if zero_odd else "90"))
                         elif zero_odd or ninety_odd:
                             errors.append(
                                 f"Panel {p} has even T={t} but odd 0/90 count under hard symmetry."
@@ -415,7 +396,7 @@ class InputValidator:
                 continue
             try:
                 n_surface = int(rule.config.params.get("n_surface_plies", 2))
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 errors.append("ExternalPlies n_surface_plies must be an integer.")
                 continue
             if n_surface != 2:
@@ -431,11 +412,15 @@ class InputValidator:
                 if isinstance(allowed_orders, str):
                     allowed_orders = [allowed_orders]
                 if not isinstance(allowed_orders, (list, tuple)) or not allowed_orders:
-                    errors.append("ExternalPlies allowed_orders must be a non-empty list.")
+                    errors.append(
+                        "ExternalPlies allowed_orders must be a non-empty list."
+                    )
                 else:
                     valid = {"+45/-45", "-45/+45"}
                     if not any(str(val).strip() in valid for val in allowed_orders):
-                        errors.append("ExternalPlies allowed_orders must include +45/-45 or -45/+45.")
+                        errors.append(
+                            "ExternalPlies allowed_orders must include +45/-45 or -45/+45."
+                        )
             else:
                 has_pm = "order_plus_minus" in rule.config.params
                 has_mp = "order_minus_plus" in rule.config.params
@@ -449,7 +434,9 @@ class InputValidator:
             legacy_allowed = rule.config.params.get("allowed_surface_angles")
             if legacy_allowed is not None:
                 if not isinstance(legacy_allowed, (list, tuple)) or not legacy_allowed:
-                    errors.append("ExternalPlies allowed_surface_angles must be a non-empty list.")
+                    errors.append(
+                        "ExternalPlies allowed_surface_angles must be a non-empty list."
+                    )
                 else:
                     for value in legacy_allowed:
                         try:
@@ -458,7 +445,9 @@ class InputValidator:
                             errors.append(str(exc))
                             continue
                         if idx in (ANGLE_INDEX["0"], ANGLE_INDEX["90"]):
-                            errors.append("ExternalPlies does not allow 0/90 in allowed_surface_angles.")
+                            errors.append(
+                                "ExternalPlies does not allow 0/90 in allowed_surface_angles."
+                            )
             if rule.config.params.get("forbid_surface_0_90") is False:
                 errors.append("ExternalPlies does not allow forbid_surface_0_90=false.")
 
@@ -471,7 +460,7 @@ class InputValidator:
                 continue
             try:
                 n_surface = int(rule.config.params.get("n_surface", 1))
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 errors.append("NoSurfaceDrop n_surface must be an integer.")
                 continue
             if n_surface <= 0:
@@ -492,7 +481,7 @@ class InputValidator:
             raw_n = rule.config.params.get("n_core", rule.config.params.get("N", 1))
             try:
                 n_core = int(raw_n)
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 errors.append("NoNearMidplaneDrop n_core must be an integer.")
                 continue
             if n_core <= 0 or R_full <= 0:
@@ -546,7 +535,11 @@ class InputValidator:
                                 "Drop-off symmetry requires even 90-degree drop counts when R is even: "
                                 f"boundary {p} has {drop90}."
                             )
-                    if symmetry_hard and pair_pm45 and (drop_plus > 0 or drop_minus > 0):
+                    if (
+                        symmetry_hard
+                        and pair_pm45
+                        and (drop_plus > 0 or drop_minus > 0)
+                    ):
                         errors.append(
                             "Hard symmetry conflicts with hard drop-off balance for +/-45 drops; "
                             "Boeing notes symmetry/balance can conflict for multiple +/-45 drop couples."
@@ -596,8 +589,7 @@ class InputValidator:
                                 )
                         elif target > 0 and target < min_count:
                             errors.append(
-                                "Panel "
-                                f"{p} target {group} below min_pct requirement."
+                                f"Panel {p} target {group} below min_pct requirement."
                             )
                     max_pct_g = _pct_to_fraction(special_max.get(group, max_pct))
                     if max_pct_g is None:
@@ -606,13 +598,11 @@ class InputValidator:
                     if counts_semantics == CountsSemantics.EXACT:
                         if target > max_count:
                             errors.append(
-                                "Panel "
-                                f"{p} target {group} above max_pct requirement."
+                                f"Panel {p} target {group} above max_pct requirement."
                             )
                     elif target > 0 and target > max_count:
                         errors.append(
-                            "Panel "
-                            f"{p} target {group} above max_pct requirement."
+                            f"Panel {p} target {group} above max_pct requirement."
                         )
                     if max_count < min_count:
                         errors.append(

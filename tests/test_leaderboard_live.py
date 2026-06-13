@@ -56,4 +56,3 @@ def test_leaderboard_sort_trim_tiebreak_and_dedupe():
     assert snap_dup.changed is False
     assert snap_dup.is_duplicate is True
     assert [e["signature"] for e in snap_dup.entries] == ["c", "b"]
-

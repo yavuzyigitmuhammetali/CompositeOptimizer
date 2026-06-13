@@ -47,4 +47,3 @@ def test_balance_soft_prefers_unbalanced_near_midplane():
     penalty_surface = _solve_penalty(near_surface)
     penalty_midplane = _solve_penalty(near_midplane)
     assert penalty_surface > penalty_midplane
-

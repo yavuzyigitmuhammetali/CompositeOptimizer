@@ -148,37 +148,55 @@ def _missing_retranslate() -> list[str]:
                 for item in node.body
             )
             if not has_retranslate:
-                issues.append(f"{path.relative_to(REPO_ROOT)}:{node.lineno}: {node.name}")
+                issues.append(
+                    f"{path.relative_to(REPO_ROOT)}:{node.lineno}: {node.name}"
+                )
     return issues
 
 
 def _turkish_ascii_regressions() -> list[str]:
     issues: list[str] = []
-    compiled = [re.compile(pattern, re.IGNORECASE) for pattern in TURKISH_ASCII_PATTERNS]
+    compiled = [
+        re.compile(pattern, re.IGNORECASE) for pattern in TURKISH_ASCII_PATTERNS
+    ]
     for message in _iter_ts_messages(TURKISH_TS_FILE):
         translation = (message.findtext("translation") or "").strip()
         if not translation or TURKISH_CHAR_RE.search(translation):
             continue
         if any(pattern.search(translation) for pattern in compiled):
-            issues.append(f"{TURKISH_TS_FILE.relative_to(REPO_ROOT)}: '{translation[:120]}'")
+            issues.append(
+                f"{TURKISH_TS_FILE.relative_to(REPO_ROOT)}: '{translation[:120]}'"
+            )
 
-    report_values = _literal_assignments(REPO_ROOT / "sst" / "reporting" / "report_translations.py")
+    report_values = _literal_assignments(
+        REPO_ROOT / "sst" / "reporting" / "report_translations.py"
+    )
     reporting_texts: list[tuple[str, str]] = []
     for key, value in report_values.get("UI_TRANSLATIONS", {}).get("tr", {}).items():
         reporting_texts.append((f"UI_TRANSLATIONS[{key}]", str(value)))
     for key, value in report_values.get("EXACT_TRANSLATIONS", {}).get("tr", {}).items():
         reporting_texts.append((f"EXACT_TRANSLATIONS[{key}]", str(value)))
-    for idx, (_pattern, replacement) in enumerate(report_values.get("REGEX_TRANSLATIONS", {}).get("tr", []), start=1):
+    for idx, (_pattern, replacement) in enumerate(
+        report_values.get("REGEX_TRANSLATIONS", {}).get("tr", []), start=1
+    ):
         reporting_texts.append((f"REGEX_TRANSLATIONS[{idx}]", str(replacement)))
 
-    rule_values = _literal_assignments(REPO_ROOT / "sst" / "reporting" / "rule_guidance.py")
+    rule_values = _literal_assignments(
+        REPO_ROOT / "sst" / "reporting" / "rule_guidance.py"
+    )
     for rule_id, payload in rule_values.get("_RULE_GUIDANCE", {}).get("tr", {}).items():
         if isinstance(payload, dict):
             for field, value in payload.items():
-                reporting_texts.append((f"_RULE_GUIDANCE[{rule_id}][{field}]", str(value)))
-    for rule_id, entries in rule_values.get("_RULE_RECOMMENDATIONS", {}).get("tr", {}).items():
+                reporting_texts.append(
+                    (f"_RULE_GUIDANCE[{rule_id}][{field}]", str(value))
+                )
+    for rule_id, entries in (
+        rule_values.get("_RULE_RECOMMENDATIONS", {}).get("tr", {}).items()
+    ):
         for idx, value in enumerate(entries, start=1):
-            reporting_texts.append((f"_RULE_RECOMMENDATIONS[{rule_id}][{idx}]", str(value)))
+            reporting_texts.append(
+                (f"_RULE_RECOMMENDATIONS[{rule_id}][{idx}]", str(value))
+            )
 
     for label, text in reporting_texts:
         if not text or TURKISH_CHAR_RE.search(text):
@@ -197,7 +215,11 @@ def _literal_assignments(path: Path) -> dict[str, object]:
     for node in tree.body:
         target_name = None
         value_node = None
-        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+        ):
             target_name = node.targets[0].id
             value_node = node.value
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):

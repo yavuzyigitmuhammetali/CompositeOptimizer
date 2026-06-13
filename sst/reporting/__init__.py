@@ -5,7 +5,14 @@ from typing import Any
 from .canonical_profile import CANONICAL_EVALUATION_PROFILE
 from .edit_audit import evaluate_sst_edit_delta
 from .external_evaluator import CANONICAL_PROFILE, evaluate_sst_detailed
-from .types import CellRef, DetailedEvaluationReport, EditAuditDelta, RuleDelta, RuleEvaluation, RuleFinding
+from .types import (
+    CellRef,
+    DetailedEvaluationReport,
+    EditAuditDelta,
+    RuleDelta,
+    RuleEvaluation,
+    RuleFinding,
+)
 
 try:
     from .pdf_report import build_detailed_pdf_report
@@ -16,6 +23,7 @@ except Exception as _pdf_import_error:
         raise ModuleNotFoundError(
             "Detailed PDF reporting requires optional dependency 'reportlab'."
         ) from _PDF_IMPORT_ERROR
+
 
 __all__ = [
     "CANONICAL_PROFILE",

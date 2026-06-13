@@ -4,7 +4,13 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from .external_evaluator import evaluate_sst_detailed
 from .localization import normalize_report_language
-from .types import DetailedEvaluationReport, EditAuditDelta, RuleDelta, RuleEvaluation, RuleFinding
+from .types import (
+    DetailedEvaluationReport,
+    EditAuditDelta,
+    RuleDelta,
+    RuleEvaluation,
+    RuleFinding,
+)
 
 
 def _status_counts(report) -> Dict[str, int]:
@@ -13,13 +19,17 @@ def _status_counts(report) -> Dict[str, int]:
         status = str(entry.status).upper()
         counts[status] = counts.get(status, 0) + 1
         counts["critical_findings"] += sum(
-            1 for finding in entry.findings if str(finding.severity).lower() == "critical"
+            1
+            for finding in entry.findings
+            if str(finding.severity).lower() == "critical"
         )
     counts["validation_findings"] = len(report.validations)
     return counts
 
 
-def _all_finding_cells(findings: Iterable[RuleFinding], *, rule_id: str) -> List[Dict[str, Any]]:
+def _all_finding_cells(
+    findings: Iterable[RuleFinding], *, rule_id: str
+) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     for finding in findings:
         for cell in finding.cells:
@@ -53,7 +63,9 @@ def _format_delta(delta: float) -> str:
     return f"{abs(float(delta)):.2f}"
 
 
-def _rule_reason(before: RuleEvaluation, after: RuleEvaluation, *, language: str) -> str:
+def _rule_reason(
+    before: RuleEvaluation, after: RuleEvaluation, *, language: str
+) -> str:
     lang = _lang(language)
     before_raw = dict(before.raw_metrics or {})
     after_raw = dict(after.raw_metrics or {})
@@ -67,8 +79,12 @@ def _rule_reason(before: RuleEvaluation, after: RuleEvaluation, *, language: str
         return f"mirror-row mismatches changed from {left} to {right}"
 
     if rule_id == "Balance":
-        left = int(_sum_numeric((before_raw.get("panel_plus_minus_diff") or {}).values()))
-        right = int(_sum_numeric((after_raw.get("panel_plus_minus_diff") or {}).values()))
+        left = int(
+            _sum_numeric((before_raw.get("panel_plus_minus_diff") or {}).values())
+        )
+        right = int(
+            _sum_numeric((after_raw.get("panel_plus_minus_diff") or {}).values())
+        )
         if lang == "tr":
             return f"+45/-45 dengesizliği toplamı {left} -> {right} oldu"
         return f"total +45/-45 imbalance changed from {left} to {right}"
@@ -117,15 +133,23 @@ def _rule_reason(before: RuleEvaluation, after: RuleEvaluation, *, language: str
         )
 
     if rule_id == "DropOffStrategy":
-        left_pack = int(before_raw.get("adjacent_pairs", 0) or 0) + int(before_raw.get("uniform_excess", 0) or 0)
-        right_pack = int(after_raw.get("adjacent_pairs", 0) or 0) + int(after_raw.get("uniform_excess", 0) or 0)
+        left_pack = int(before_raw.get("adjacent_pairs", 0) or 0) + int(
+            before_raw.get("uniform_excess", 0) or 0
+        )
+        right_pack = int(after_raw.get("adjacent_pairs", 0) or 0) + int(
+            after_raw.get("uniform_excess", 0) or 0
+        )
         if lang == "tr":
             return f"drop paketlenme/düzensizlik yükü {left_pack} -> {right_pack} oldu"
         return f"drop packaging/distribution burden changed from {left_pack} to {right_pack}"
 
     if rule_id == "SurfaceDropProtection":
-        left = int(before_raw.get("surface_drop_count", 0) or 0) + int(before_raw.get("core_drop_count", 0) or 0)
-        right = int(after_raw.get("surface_drop_count", 0) or 0) + int(after_raw.get("core_drop_count", 0) or 0)
+        left = int(before_raw.get("surface_drop_count", 0) or 0) + int(
+            before_raw.get("core_drop_count", 0) or 0
+        )
+        right = int(after_raw.get("surface_drop_count", 0) or 0) + int(
+            after_raw.get("core_drop_count", 0) or 0
+        )
         if lang == "tr":
             return f"korumalı bölge drop sayısı {left} -> {right} oldu"
         return f"protected-region drop count changed from {left} to {right}"
@@ -150,12 +174,15 @@ def _rule_reason(before: RuleEvaluation, after: RuleEvaluation, *, language: str
             ]
         )
         if lang == "tr":
-            return f"panel validasyon yükü {int(before_total)} -> {int(after_total)} oldu"
+            return (
+                f"panel validasyon yükü {int(before_total)} -> {int(after_total)} oldu"
+            )
         return f"panel-validation burden changed from {int(before_total)} to {int(after_total)}"
 
     if rule_id == "MaterialCouplingDiagnostics":
         before_panels = before_raw.get("per_panel") or {}
         after_panels = after_raw.get("per_panel") or {}
+
         def _max_ratio(panels: Dict[str, Any], key: str) -> float:
             return max(
                 [
@@ -191,17 +218,23 @@ def _rule_reason(before: RuleEvaluation, after: RuleEvaluation, *, language: str
     return f"finding count changed from {left} to {right}"
 
 
-def _rule_delta_summary(before: RuleEvaluation, after: RuleEvaluation, *, language: str) -> str:
+def _rule_delta_summary(
+    before: RuleEvaluation, after: RuleEvaluation, *, language: str
+) -> str:
     delta = float(after.score_0_100) - float(before.score_0_100)
     reason = _rule_reason(before, after, language=language)
     lang = _lang(language)
     if delta > 0.01:
         if lang == "tr":
-            return f"{after.display_name} { _format_delta(delta) } puan iyileşti; {reason}."
+            return (
+                f"{after.display_name} {_format_delta(delta)} puan iyileşti; {reason}."
+            )
         return f"{after.display_name} improved by {_format_delta(delta)} points because {reason}."
     if delta < -0.01:
         if lang == "tr":
-            return f"{after.display_name} { _format_delta(delta) } puan kötüleşti; {reason}."
+            return (
+                f"{after.display_name} {_format_delta(delta)} puan kötüleşti; {reason}."
+            )
         return f"{after.display_name} worsened by {_format_delta(delta)} points because {reason}."
     if lang == "tr":
         return f"{after.display_name} sabit kaldı; {reason}."
@@ -261,29 +294,44 @@ def evaluate_sst_edit_delta(
         )
 
     rule_deltas.sort(
-        key=lambda item: (abs(float(item.delta_score_0_100)), float(item.after_score_0_100)),
+        key=lambda item: (
+            abs(float(item.delta_score_0_100)),
+            float(item.after_score_0_100),
+        ),
         reverse=True,
     )
 
     changed = [entry.summary for entry in rule_deltas if str(entry.trend) != "stable"]
     if not changed:
         if _lang(language) == "tr":
-            changed = ["Yapılan değişiklik audit skorlarını korudu; anlamlı bir artış veya azalış yok."]
+            changed = [
+                "Yapılan değişiklik audit skorlarını korudu; anlamlı bir artış veya azalış yok."
+            ]
         else:
-            changed = ["The latest edit preserved audit quality; no material score increase or decrease was detected."]
+            changed = [
+                "The latest edit preserved audit quality; no material score increase or decrease was detected."
+            ]
 
     summary_counts = {
         "baseline": _status_counts(baseline),
         "current": _status_counts(current_report),
-        "improved_rules": sum(1 for item in rule_deltas if str(item.trend) == "improved"),
-        "worsened_rules": sum(1 for item in rule_deltas if str(item.trend) == "worsened"),
+        "improved_rules": sum(
+            1 for item in rule_deltas if str(item.trend) == "improved"
+        ),
+        "worsened_rules": sum(
+            1 for item in rule_deltas if str(item.trend) == "worsened"
+        ),
         "changed_rules": sum(1 for item in rule_deltas if str(item.trend) != "stable"),
     }
 
     highlight_cells: List[Dict[str, Any]] = []
     for evaluation in current_report.rule_evaluations:
-        highlight_cells.extend(_all_finding_cells(evaluation.findings, rule_id=str(evaluation.rule_id)))
-    highlight_cells.extend(_all_finding_cells(current_report.validations, rule_id="Validation"))
+        highlight_cells.extend(
+            _all_finding_cells(evaluation.findings, rule_id=str(evaluation.rule_id))
+        )
+    highlight_cells.extend(
+        _all_finding_cells(current_report.validations, rule_id="Validation")
+    )
 
     return EditAuditDelta(
         baseline_report=baseline,

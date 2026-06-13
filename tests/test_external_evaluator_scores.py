@@ -39,7 +39,9 @@ def _bad_grouping_grid() -> list[list[str]]:
 
 
 def test_external_evaluator_scores_drop_when_rule_quality_degrades() -> None:
-    good_report = evaluate_sst_detailed(grid=_good_grid(), panel_names=["P1", "P2", "P3"])
+    good_report = evaluate_sst_detailed(
+        grid=_good_grid(), panel_names=["P1", "P2", "P3"]
+    )
     bad_symmetry_report = evaluate_sst_detailed(
         grid=_bad_symmetry_grid(), panel_names=["P1", "P2", "P3"]
     )
@@ -47,8 +49,12 @@ def test_external_evaluator_scores_drop_when_rule_quality_degrades() -> None:
         grid=_bad_grouping_grid(), panel_names=["P1", "P2", "P3"]
     )
 
-    assert _get_score(bad_symmetry_report, "Symmetry") < _get_score(good_report, "Symmetry")
-    assert _get_score(bad_grouping_report, "MaxGrouping") < _get_score(good_report, "MaxGrouping")
+    assert _get_score(bad_symmetry_report, "Symmetry") < _get_score(
+        good_report, "Symmetry"
+    )
+    assert _get_score(bad_grouping_report, "MaxGrouping") < _get_score(
+        good_report, "MaxGrouping"
+    )
 
 
 def test_external_evaluator_scores_use_two_decimal_precision() -> None:
@@ -59,7 +65,9 @@ def test_external_evaluator_scores_use_two_decimal_precision() -> None:
         assert round(float(score), 2) == float(score)
 
     serialized_scores = [
-        item["score_0_100"] for item in report.to_dict()["rule_evaluations"] if "score_0_100" in item
+        item["score_0_100"]
+        for item in report.to_dict()["rule_evaluations"]
+        if "score_0_100" in item
     ]
     assert serialized_scores
     for score in serialized_scores:

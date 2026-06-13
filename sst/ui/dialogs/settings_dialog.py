@@ -1,4 +1,5 @@
 """Settings dialog for runtime UI preferences."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -51,8 +52,12 @@ class SettingsDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         polish_window_surface(self)
-        self._theme_options = [(str(theme_id), str(label)) for theme_id, label in theme_options]
-        self._language_options = [(str(code), str(label)) for code, label in language_options]
+        self._theme_options = [
+            (str(theme_id), str(label)) for theme_id, label in theme_options
+        ]
+        self._language_options = [
+            (str(code), str(label)) for code, label in language_options
+        ]
         self._theme_label_resolver = theme_label_resolver
         self._language_label_resolver = language_label_resolver
         self.setModal(True)
@@ -130,7 +135,9 @@ class SettingsDialog(QDialog):
 
     def retranslate_ui(self) -> None:
         self.setWindowTitle(self.tr("Settings"))
-        self._description_label.setText(self.tr("Configure UI preferences for this workspace."))
+        self._description_label.setText(
+            self.tr("Configure UI preferences for this workspace.")
+        )
         self._developer_mode_checkbox.setText(self.tr("Developer Mode"))
         self._console_visible_checkbox.setText(self.tr("Show Console"))
         self._set_form_label(self._theme_combo, self.tr("Theme:"))
@@ -154,7 +161,9 @@ class SettingsDialog(QDialog):
         for idx in range(self._language_combo.count()):
             code = str(self._language_combo.itemData(idx) or "")
             if callable(self._language_label_resolver):
-                self._language_combo.setItemText(idx, self._language_label_resolver(code))
+                self._language_combo.setItemText(
+                    idx, self._language_label_resolver(code)
+                )
             elif idx < len(self._language_options):
                 self._language_combo.setItemText(idx, self._language_options[idx][1])
 

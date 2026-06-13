@@ -10,7 +10,9 @@ from sst.api.basic_mode_service import solve_basic_mode
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Run Basic Mode API from JSON input.")
     parser.add_argument("input", help="Path to Basic Mode request JSON.")
-    parser.add_argument("--output", help="Path to write response JSON (default: stdout).")
+    parser.add_argument(
+        "--output", help="Path to write response JSON (default: stdout)."
+    )
     args = parser.parse_args(argv)
 
     with open(args.input, "r", encoding="utf-8") as handle:

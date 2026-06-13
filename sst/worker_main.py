@@ -29,7 +29,13 @@ def _write_message(message: Dict[str, Any]) -> None:
         sys.stdout.flush()
 
 
-def _send_progress(job_id: str, stage: str, msg: str, elapsed_s: float = 0.0, best_score: Optional[int] = None) -> None:
+def _send_progress(
+    job_id: str,
+    stage: str,
+    msg: str,
+    elapsed_s: float = 0.0,
+    best_score: Optional[int] = None,
+) -> None:
     """Send a PROGRESS message."""
     payload: Dict[str, Any] = {
         "stage": stage,
@@ -38,11 +44,13 @@ def _send_progress(job_id: str, stage: str, msg: str, elapsed_s: float = 0.0, be
     }
     if best_score is not None:
         payload["best_score"] = best_score
-    _write_message({
-        "type": "PROGRESS",
-        "job_id": job_id,
-        "payload": payload,
-    })
+    _write_message(
+        {
+            "type": "PROGRESS",
+            "job_id": job_id,
+            "payload": payload,
+        }
+    )
 
 
 def _send_solution(job_id: str, rank: int, sol: Dict[str, Any]) -> None:
@@ -51,23 +59,27 @@ def _send_solution(job_id: str, rank: int, sol: Dict[str, Any]) -> None:
         "status": sol.get("status"),
         "objective_value": sol.get("objective_value"),
     }
-    _write_message({
-        "type": "SOLUTION",
-        "job_id": job_id,
-        "rank": rank,
-        "payload": {
-            "summary": summary,
-            "grid": sol.get("grid"),
-            "no_good": sol.get("no_good"),
-            "rule_report": sol.get("rule_report"),
-            "metrics": sol.get("metrics"),
-            "artifacts": sol.get("artifacts", {}),
-            "found_elapsed_ms": sol.get("found_elapsed_ms"),
-        },
-    })
+    _write_message(
+        {
+            "type": "SOLUTION",
+            "job_id": job_id,
+            "rank": rank,
+            "payload": {
+                "summary": summary,
+                "grid": sol.get("grid"),
+                "no_good": sol.get("no_good"),
+                "rule_report": sol.get("rule_report"),
+                "metrics": sol.get("metrics"),
+                "artifacts": sol.get("artifacts", {}),
+                "found_elapsed_ms": sol.get("found_elapsed_ms"),
+            },
+        }
+    )
 
 
-def _send_idle(job_id: str, *, status: str, solution_count: Optional[int], elapsed_s: float) -> None:
+def _send_idle(
+    job_id: str, *, status: str, solution_count: Optional[int], elapsed_s: float
+) -> None:
     _write_message(
         {
             "type": "IDLE",
@@ -79,6 +91,7 @@ def _send_idle(job_id: str, *, status: str, solution_count: Optional[int], elaps
             },
         }
     )
+
 
 def _parse_int(value: Any, *, default: int, min_value: int = 0) -> int:
     try:
@@ -398,18 +411,35 @@ class _JobRunner:
         mode = str((solve_cfg.get("mode") or "")).strip().lower()
 
         try:
-            if mode in {"test", "live", "live_diversified", "live_smart", "layout_advisor"}:
+            if mode in {
+                "test",
+                "live",
+                "live_diversified",
+                "live_smart",
+                "layout_advisor",
+            }:
                 # OR-Tools CP-SAT enumerate_all_solutions requires num_search_workers=1.
                 if mode == "test" and isinstance(solve_cfg, dict):
                     requested_workers = solve_cfg.get("num_search_workers")
-                    requested_int = _parse_int(requested_workers, default=1, min_value=1)
+                    requested_int = _parse_int(
+                        requested_workers, default=1, min_value=1
+                    )
                     if requested_int != 1:
                         solve_cfg["num_search_workers_requested"] = requested_int
                         solve_cfg["num_search_workers"] = 1
                 problem = _build_problem_for_streaming(self.request)
                 seed = int(problem.random_seed)
-                report_improvements_only = mode in {"live", "live_diversified", "live_smart"}
-                enable_objective = mode in {"live", "live_diversified", "live_smart", "layout_advisor"}
+                report_improvements_only = mode in {
+                    "live",
+                    "live_diversified",
+                    "live_smart",
+                }
+                enable_objective = mode in {
+                    "live",
+                    "live_diversified",
+                    "live_smart",
+                    "layout_advisor",
+                }
                 layout_advisor_mode = mode == "layout_advisor"
                 enumerate_all = mode == "test"
                 perf_start = time.perf_counter()
@@ -448,7 +478,9 @@ class _JobRunner:
                     bans=bans_list,
                     validate_inputs=not layout_advisor_mode,
                     enforce_target_counts=not layout_advisor_mode,
-                    count_deviation_targets=problem.targets if layout_advisor_mode else None,
+                    count_deviation_targets=problem.targets
+                    if layout_advisor_mode
+                    else None,
                 )
                 elapsed = time.monotonic() - start_time
                 final_status = "STOPPED" if self.stop_event.is_set() else sol.status
@@ -493,7 +525,9 @@ class _JobRunner:
             data = response.to_dict()
             solutions = data.get("solutions", [])
             status = data.get("status", "UNKNOWN")
-            _send_progress(self.job_id, "completed", f"Solve completed: {status}", elapsed)
+            _send_progress(
+                self.job_id, "completed", f"Solve completed: {status}", elapsed
+            )
             for rank, sol in enumerate(solutions, start=1):
                 if self.stop_event.is_set():
                     break
@@ -586,20 +620,24 @@ def main() -> int:
             job_id = str(message.get("job_id", ""))
             _process_message(message)
         except json.JSONDecodeError as exc:
-            _write_message({
-                "type": "ERROR",
-                "job_id": job_id or "",
-                "error_code": "JSON_PARSE_ERROR",
-                "message": str(exc),
-            })
+            _write_message(
+                {
+                    "type": "ERROR",
+                    "job_id": job_id or "",
+                    "error_code": "JSON_PARSE_ERROR",
+                    "message": str(exc),
+                }
+            )
             return 1
         except Exception as exc:
-            _write_message({
-                "type": "ERROR",
-                "job_id": job_id or "",
-                "error_code": "INTERNAL_ERROR",
-                "message": str(exc),
-            })
+            _write_message(
+                {
+                    "type": "ERROR",
+                    "job_id": job_id or "",
+                    "error_code": "INTERNAL_ERROR",
+                    "message": str(exc),
+                }
+            )
             return 1
 
     # If stdin closes while a job is running (e.g. tests piping a single JOB),

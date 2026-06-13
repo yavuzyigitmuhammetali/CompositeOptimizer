@@ -21,11 +21,22 @@ def _status_for(*, x_val: int, y_val: int, ban: bool) -> int:
 
 
 def test_add_no_good_constraint_bans_exact_assignment():
-    assert _status_for(x_val=0, y_val=0, ban=False) in (cp_model.FEASIBLE, cp_model.OPTIMAL)
+    assert _status_for(x_val=0, y_val=0, ban=False) in (
+        cp_model.FEASIBLE,
+        cp_model.OPTIMAL,
+    )
     assert _status_for(x_val=0, y_val=0, ban=True) == cp_model.INFEASIBLE
 
     # Neighboring assignments should remain feasible.
-    assert _status_for(x_val=0, y_val=1, ban=True) in (cp_model.FEASIBLE, cp_model.OPTIMAL)
-    assert _status_for(x_val=1, y_val=0, ban=True) in (cp_model.FEASIBLE, cp_model.OPTIMAL)
-    assert _status_for(x_val=1, y_val=1, ban=True) in (cp_model.FEASIBLE, cp_model.OPTIMAL)
-
+    assert _status_for(x_val=0, y_val=1, ban=True) in (
+        cp_model.FEASIBLE,
+        cp_model.OPTIMAL,
+    )
+    assert _status_for(x_val=1, y_val=0, ban=True) in (
+        cp_model.FEASIBLE,
+        cp_model.OPTIMAL,
+    )
+    assert _status_for(x_val=1, y_val=1, ban=True) in (
+        cp_model.FEASIBLE,
+        cp_model.OPTIMAL,
+    )

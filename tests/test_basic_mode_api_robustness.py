@@ -32,7 +32,7 @@ def _random_feasible_panels(rng, panel_count=3):
     for idx, panel_counts in enumerate(counts):
         panels.append(
             {
-                "name": f"P{idx+1}",
+                "name": f"P{idx + 1}",
                 "count0": panel_counts["0"],
                 "count90": panel_counts["90"],
                 "count45": panel_counts["+45"],

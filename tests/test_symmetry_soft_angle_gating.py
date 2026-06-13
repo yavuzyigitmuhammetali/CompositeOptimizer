@@ -9,10 +9,7 @@ pytestmark = pytest.mark.unit
 def _solve_symmetry_soft_objective(R, P, weight, constrain_fn, *, gate_on_joint=False):
     model = cp_model.CpModel()
     angle = [model.NewIntVar(0, 3, f"angle_{r}") for r in range(R)]
-    active = [
-        [model.NewBoolVar(f"active_{r}_{p}") for p in range(P)]
-        for r in range(R)
-    ]
+    active = [[model.NewBoolVar(f"active_{r}_{p}") for p in range(P)] for r in range(R)]
 
     constrain_fn(model, angle, active)
 
@@ -20,7 +17,9 @@ def _solve_symmetry_soft_objective(R, P, weight, constrain_fn, *, gate_on_joint=
     if gate_on_joint:
         params["gate_angle_on_joint_activity"] = True
     rule = SymmetryRule(RuleConfig(mode="SOFT", weight=weight, params=params))
-    penalties = rule.add_soft(model, {"angle": angle, "active": active}, {"R": R, "P": P})
+    penalties = rule.add_soft(
+        model, {"angle": angle, "active": active}, {"R": R, "P": P}
+    )
     model.Minimize(sum(var * w for var, w in penalties))
 
     solver = cp_model.CpSolver()

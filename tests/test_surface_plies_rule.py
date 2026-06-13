@@ -35,9 +35,7 @@ def test_surface_plies_no_drop_both_surfaces_hard():
             },
         )
     )
-    no_drop = NoSurfaceDropRule(
-        RuleConfig(mode="HARD", params={"n_surface": 2})
-    )
+    no_drop = NoSurfaceDropRule(RuleConfig(mode="HARD", params={"n_surface": 2}))
     sol = _solve_case(
         [6, 4],
         rules=[rule, no_drop],
@@ -53,4 +51,5 @@ def test_surface_plies_no_drop_both_surfaces_hard():
         assert grid[0][p] != "DROP"
         assert grid[1][p] != "DROP"
     from tests.utils import external_plies_ok
+
     assert external_plies_ok(grid, both_surfaces=True)

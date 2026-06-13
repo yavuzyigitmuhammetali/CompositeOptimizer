@@ -101,8 +101,12 @@ class Leaderboard:
         before = [(e["signature"], _sort_key(e)) for e in self._entries]
 
         if signature in self._seen_signatures:
-            self._duplicate_counts[signature] = self._duplicate_counts.get(signature, 0) + 1
-            return LeaderboardSnapshot(entries=self.best_list(), changed=False, is_duplicate=True)
+            self._duplicate_counts[signature] = (
+                self._duplicate_counts.get(signature, 0) + 1
+            )
+            return LeaderboardSnapshot(
+                entries=self.best_list(), changed=False, is_duplicate=True
+            )
 
         self._seen_signatures.add(signature)
         self._entries.append(entry)
@@ -112,4 +116,6 @@ class Leaderboard:
 
         after = [(e["signature"], _sort_key(e)) for e in self._entries]
         changed = before != after
-        return LeaderboardSnapshot(entries=self.best_list(), changed=changed, is_duplicate=False)
+        return LeaderboardSnapshot(
+            entries=self.best_list(), changed=changed, is_duplicate=False
+        )

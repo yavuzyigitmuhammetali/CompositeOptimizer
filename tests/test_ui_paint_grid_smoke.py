@@ -33,11 +33,28 @@ def test_paint_grid_dialog_click_flow(qapp):
     from sst.ui.panels.paint_lock_logic import PAINT_TOOLS
 
     panels = [
-        {"name": "P1", "count0": 2, "count90": 2, "count45": 0, "countm45": 0, "thickness": 4},
-        {"name": "P2", "count0": 1, "count90": 1, "count45": 0, "countm45": 0, "thickness": 2},
+        {
+            "name": "P1",
+            "count0": 2,
+            "count90": 2,
+            "count45": 0,
+            "countm45": 0,
+            "thickness": 4,
+        },
+        {
+            "name": "P2",
+            "count0": 1,
+            "count90": 1,
+            "count45": 0,
+            "countm45": 0,
+            "thickness": 2,
+        },
     ]
     dialog = PaintGridDialog(rows=4, panels=panels, rules_config=[], explicit_cells=[])
-    assert all(dialog._tool_buttons[tool].parentWidget() is dialog._tool_group for tool in PAINT_TOOLS)
+    assert all(
+        dialog._tool_buttons[tool].parentWidget() is dialog._tool_group
+        for tool in PAINT_TOOLS
+    )
     assert dialog._details_toggle is not None
     assert dialog._details_scroll is not None
     assert not dialog._details_toggle.isChecked()
@@ -50,9 +67,18 @@ def test_paint_grid_dialog_click_flow(qapp):
     explicit = dialog.explicit_cells()
     locks = dialog.derived_locks()
     assert explicit
-    assert any(entry["row"] == 0 and entry["panel"] == 1 and entry["value"] == "90" for entry in explicit)
-    assert any(entry["row"] == 0 and entry["panel"] == 0 and entry["value"] == "90" for entry in locks)
-    assert any(entry["row"] == 0 and entry["panel"] == 1 and entry["value"] == "90" for entry in locks)
+    assert any(
+        entry["row"] == 0 and entry["panel"] == 1 and entry["value"] == "90"
+        for entry in explicit
+    )
+    assert any(
+        entry["row"] == 0 and entry["panel"] == 0 and entry["value"] == "90"
+        for entry in locks
+    )
+    assert any(
+        entry["row"] == 0 and entry["panel"] == 1 and entry["value"] == "90"
+        for entry in locks
+    )
 
 
 @pytest.mark.smoke
@@ -60,7 +86,14 @@ def test_paint_grid_rejected_click_feedback_stays_visible(qapp):
     from sst.ui.panels.paint_grid_dialog import PaintGridDialog
 
     panels = [
-        {"name": "P1", "count0": 4, "count90": 0, "count45": 0, "countm45": 0, "thickness": 4},
+        {
+            "name": "P1",
+            "count0": 4,
+            "count90": 0,
+            "count45": 0,
+            "countm45": 0,
+            "thickness": 4,
+        },
     ]
     dialog = PaintGridDialog(rows=4, panels=panels, rules_config=[], explicit_cells=[])
     assert dialog._details_scroll is not None

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from sst.ui.leaderboard_state import leaderboard_entry_fingerprint, leaderboard_fingerprint
+from sst.ui.leaderboard_state import (
+    leaderboard_entry_fingerprint,
+    leaderboard_fingerprint,
+)
 
 
 def test_leaderboard_entry_fingerprint_changes_when_payload_changes() -> None:
@@ -29,7 +32,9 @@ def test_leaderboard_entry_fingerprint_changes_when_payload_changes() -> None:
         },
     }
 
-    assert leaderboard_entry_fingerprint(base_entry) != leaderboard_entry_fingerprint(updated_entry)
+    assert leaderboard_entry_fingerprint(base_entry) != leaderboard_entry_fingerprint(
+        updated_entry
+    )
 
 
 def test_leaderboard_fingerprint_is_stable_for_reordered_dict_keys() -> None:

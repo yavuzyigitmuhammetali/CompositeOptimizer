@@ -95,7 +95,9 @@ def test_test_pipeline_dialog_dispatches_step_actions(qapp, monkeypatch):
 
 
 @pytest.mark.smoke
-def test_test_pipeline_dialog_validation_override_selects_default_to_none_and_update_snapshot(qapp):
+def test_test_pipeline_dialog_validation_override_selects_default_to_none_and_update_snapshot(
+    qapp,
+):
     from PySide6.QtTest import QTest
 
     from sst.ui.dialogs.test_pipeline_dialog import TestPipelineDialog
@@ -115,7 +117,10 @@ def test_test_pipeline_dialog_validation_override_selects_default_to_none_and_up
     assert snapshot["test_lab_overrides"]["balance_mode"] == "soft"
     assert snapshot["test_lab_overrides"]["orientation_percentage_mode"] == "hard"
     assert dialog._controller._request["test_lab_overrides"]["balance_mode"] == "soft"
-    assert dialog._controller._request["test_lab_overrides"]["orientation_percentage_mode"] == "hard"
+    assert (
+        dialog._controller._request["test_lab_overrides"]["orientation_percentage_mode"]
+        == "hard"
+    )
 
     dialog._on_running_changed(True)
     QTest.qWait(5)
@@ -131,7 +136,9 @@ def test_test_pipeline_dialog_validation_override_selects_default_to_none_and_up
 
 
 @pytest.mark.smoke
-def test_test_pipeline_dialog_layout_recommendation_shows_detail_and_applies_selected(qapp):
+def test_test_pipeline_dialog_layout_recommendation_shows_detail_and_applies_selected(
+    qapp,
+):
     from PySide6.QtTest import QTest
 
     from sst.ui.dialogs.test_pipeline_dialog import TestPipelineDialog
@@ -224,7 +231,9 @@ def test_test_pipeline_dialog_allows_card_navigation_and_log_toggle(qapp):
     dialog.show()
     QTest.qWait(20)
 
-    QTest.mouseClick(dialog._step_cards[TestStepId.WEIGHT_ADVISOR], Qt.MouseButton.LeftButton)
+    QTest.mouseClick(
+        dialog._step_cards[TestStepId.WEIGHT_ADVISOR], Qt.MouseButton.LeftButton
+    )
     QTest.qWait(5)
     assert dialog._focused_step == TestStepId.WEIGHT_ADVISOR
 

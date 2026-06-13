@@ -238,7 +238,8 @@ def validate_materials_config(
             "G12": parsed_card["G12"] * modulus_unit_scale(modulus_unit),
             "nu12": parsed_card["nu12"],
             "nu21": nu21,
-            "ply_thickness": parsed_card["ply_thickness"] * length_unit_scale(length_unit),
+            "ply_thickness": parsed_card["ply_thickness"]
+            * length_unit_scale(length_unit),
         }
         normalized["cards"].append(dict(parsed_card))
 
@@ -253,8 +254,11 @@ def validate_materials_config(
             "E2": float(fallback["E2"]) * modulus_unit_scale(modulus_unit),
             "G12": float(fallback["G12"]) * modulus_unit_scale(modulus_unit),
             "nu12": float(fallback["nu12"]),
-            "nu21": float(fallback["nu12"]) * float(fallback["E2"]) / float(fallback["E1"]),
-            "ply_thickness": float(fallback["ply_thickness"]) * length_unit_scale(length_unit),
+            "nu21": float(fallback["nu12"])
+            * float(fallback["E2"])
+            / float(fallback["E1"]),
+            "ply_thickness": float(fallback["ply_thickness"])
+            * length_unit_scale(length_unit),
         }
 
     global_card_id = str(normalized.get("global_card_id") or DEFAULT_CARD_ID)
@@ -278,7 +282,9 @@ def validate_materials_config(
             panel_name = str(entry_raw.get("panel_name") or "").strip()
             card_id = str(entry_raw.get("card_id") or "").strip()
             if not panel_name:
-                errors.append(f"materials.panel_overrides[{idx}].panel_name is required.")
+                errors.append(
+                    f"materials.panel_overrides[{idx}].panel_name is required."
+                )
                 continue
             if panel_name_set and panel_name not in panel_name_set:
                 errors.append(f"Unknown panel override target '{panel_name}'.")
@@ -289,7 +295,9 @@ def validate_materials_config(
                 )
                 continue
             if panel_name in seen_panels:
-                warnings.append(f"Multiple panel overrides found for '{panel_name}'; last entry wins.")
+                warnings.append(
+                    f"Multiple panel overrides found for '{panel_name}'; last entry wins."
+                )
             seen_panels.add(panel_name)
             normalized["panel_overrides"].append(
                 {"panel_name": panel_name, "card_id": card_id}
@@ -371,4 +379,3 @@ def validate_materials_config(
         cards_by_id=cards_by_id,
         canonical_cards_by_id=canonical_cards_by_id,
     )
-

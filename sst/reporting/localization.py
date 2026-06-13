@@ -32,7 +32,9 @@ def report_ui_text(key: str, *, language: str, **kwargs: object) -> str:
 
 
 @lru_cache(maxsize=8)
-def _compiled_regex_translations(language: str) -> Tuple[Tuple[re.Pattern[str], str], ...]:
+def _compiled_regex_translations(
+    language: str,
+) -> Tuple[Tuple[re.Pattern[str], str], ...]:
     lang = normalize_report_language(language)
     entries = REGEX_TRANSLATIONS.get(lang, [])
     out = []
@@ -97,7 +99,9 @@ def localize_text(value: str, *, language: str) -> str:
     return _localize_text_cached(str(value), normalize_report_language(language))
 
 
-def localize_report(report: DetailedEvaluationReport, *, language: str) -> DetailedEvaluationReport:
+def localize_report(
+    report: DetailedEvaluationReport, *, language: str
+) -> DetailedEvaluationReport:
     locale_code = normalize_report_locale(language)
     lang = normalize_report_language(locale_code)
     report.metadata["language"] = lang

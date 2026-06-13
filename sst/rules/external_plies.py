@@ -3,7 +3,13 @@ from __future__ import annotations
 from typing import List, Tuple
 
 from sst.model.types import ANGLE_INDEX
-from sst.rules.base import Rule, _bool_and, _bool_or, _enforce_if, _normalize_angle_value
+from sst.rules.base import (
+    Rule,
+    _bool_and,
+    _bool_or,
+    _enforce_if,
+    _normalize_angle_value,
+)
 
 
 _ORDER_PLUS_MINUS = "+45/-45"
@@ -144,12 +150,8 @@ class ExternalPliesRule(Rule):
 
         for r in range(len(layer1)):
             r_idx = row_map[r]
-            _condition(
-                model.AddImplication(layer1[r], angle_is[r_idx][angle_first])
-            )
-            _condition(
-                model.AddImplication(layer2[r], angle_is[r_idx][angle_second])
-            )
+            _condition(model.AddImplication(layer1[r], angle_is[r_idx][angle_first]))
+            _condition(model.AddImplication(layer2[r], angle_is[r_idx][angle_second]))
 
     def apply_hard(self, model, vars, data, assumption=None) -> None:
         angle_is = vars["angle_is"]
@@ -172,9 +174,7 @@ class ExternalPliesRule(Rule):
         allow_pm, allow_mp = self._parse_allowed_orders()
 
         for p in range(P):
-            max_layers = (
-                (data["T"][p] + 1) // 2 if half_laminate else data["T"][p]
-            )
+            max_layers = (data["T"][p] + 1) // 2 if half_laminate else data["T"][p]
             top_layers = self._build_surface_layers(
                 model,
                 active,
@@ -212,12 +212,8 @@ class ExternalPliesRule(Rule):
                 layer1 = layers[0]
                 layer2 = layers[1]
                 if allow_pm and allow_mp:
-                    order_pm = model.NewBoolVar(
-                        f"surface_order_pm_{p}_{surface_idx}"
-                    )
-                    order_mp = model.NewBoolVar(
-                        f"surface_order_mp_{p}_{surface_idx}"
-                    )
+                    order_pm = model.NewBoolVar(f"surface_order_pm_{p}_{surface_idx}")
+                    order_mp = model.NewBoolVar(f"surface_order_mp_{p}_{surface_idx}")
                     _enforce_if(model.Add(order_pm + order_mp == 1), assumption)
                     self._apply_order_constraints(
                         model,
@@ -343,12 +339,8 @@ class ExternalPliesRule(Rule):
                 )
             )
 
-        v1_bad = _bool_or(
-            model, v1_terms, f"surface_v1_bad_any_{p}_{surface_idx}"
-        )
-        v2_bad = _bool_or(
-            model, v2_terms, f"surface_v2_bad_any_{p}_{surface_idx}"
-        )
+        v1_bad = _bool_or(model, v1_terms, f"surface_v1_bad_any_{p}_{surface_idx}")
+        v2_bad = _bool_or(model, v2_terms, f"surface_v2_bad_any_{p}_{surface_idx}")
 
         l1_plus = _bool_or(
             model, l1_plus_terms, f"surface_l1_plus_any_{p}_{surface_idx}"
@@ -363,12 +355,8 @@ class ExternalPliesRule(Rule):
             model, l2_minus_terms, f"surface_l2_minus_any_{p}_{surface_idx}"
         )
 
-        l1_pm = _bool_or(
-            model, [l1_plus, l1_minus], f"surface_l1_pm_{p}_{surface_idx}"
-        )
-        l2_pm = _bool_or(
-            model, [l2_plus, l2_minus], f"surface_l2_pm_{p}_{surface_idx}"
-        )
+        l1_pm = _bool_or(model, [l1_plus, l1_minus], f"surface_l1_pm_{p}_{surface_idx}")
+        l2_pm = _bool_or(model, [l2_plus, l2_minus], f"surface_l2_pm_{p}_{surface_idx}")
 
         allowed_terms = []
         if allow_pm:
@@ -441,9 +429,7 @@ class ExternalPliesRule(Rule):
                     )
                 )
 
-            max_layers = (
-                (data["T"][p] + 1) // 2 if half_laminate else data["T"][p]
-            )
+            max_layers = (data["T"][p] + 1) // 2 if half_laminate else data["T"][p]
             top_layers = self._build_surface_layers(
                 model,
                 active,

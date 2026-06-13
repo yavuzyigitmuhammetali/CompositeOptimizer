@@ -85,7 +85,9 @@ def _normalize_grid(grid: Sequence[Sequence[Any]]) -> List[List[str]]:
     return normalized
 
 
-def _normalize_panel_names(panel_names: Optional[Sequence[str]], panels: int) -> List[str]:
+def _normalize_panel_names(
+    panel_names: Optional[Sequence[str]], panels: int
+) -> List[str]:
     if panel_names is None:
         return [f"P{i + 1}" for i in range(panels)]
     names = [str(name) for name in panel_names]
@@ -190,7 +192,9 @@ def _angle_diff_deg(a: str, b: str) -> float:
     return min(diff, abs(diff - 180.0), abs(diff + 180.0))
 
 
-def _adjacent_active_pairs(ctx: _Context, panel: int) -> List[Tuple[int, int, str, str]]:
+def _adjacent_active_pairs(
+    ctx: _Context, panel: int
+) -> List[Tuple[int, int, str, str]]:
     rows = ctx.active_rows_by_panel[panel]
     out = []
     for i in range(len(rows) - 1):
@@ -274,7 +278,9 @@ def _eval_balance(ctx: _Context) -> RuleEvaluation:
             continue
         penalty += diff * 6
         dominant = "+45" if plus_count > minus_count else "-45"
-        dominant_rows = [r for r in ctx.active_rows_by_panel[p] if ctx.grid[r][p] == dominant]
+        dominant_rows = [
+            r for r in ctx.active_rows_by_panel[p] if ctx.grid[r][p] == dominant
+        ]
         dominant_rows.sort(
             key=lambda r: abs(r - ctx.row_mid),
             reverse=True,
@@ -481,7 +487,10 @@ def _eval_external_plies(ctx: _Context) -> RuleEvaluation:
                             f"Panel {ctx.panel_names[p]} {side} yuzeyde iki ply da {pair_vals[0]}. "
                             "Birbirini dengeleyen +45/-45 ciftlenmesi beklenir."
                         ),
-                        cells=[CellRef(row=pair_rows[0], panel=p), CellRef(row=pair_rows[1], panel=p)],
+                        cells=[
+                            CellRef(row=pair_rows[0], panel=p),
+                            CellRef(row=pair_rows[1], panel=p),
+                        ],
                         panels=[p],
                     )
                 )
@@ -491,7 +500,9 @@ def _eval_external_plies(ctx: _Context) -> RuleEvaluation:
         "weighted_penalty": penalty,
         "weighted_penalty_max": max_penalty,
     }
-    explanation = "Ilk iki ust ve alt yuzey ply acilari +45/-45 beklentisine gore kontrol edildi."
+    explanation = (
+        "Ilk iki ust ve alt yuzey ply acilari +45/-45 beklentisine gore kontrol edildi."
+    )
     return _mk_eval(
         rule_id="ExternalPlies",
         display_name="Rule 4 - External Plies",
@@ -536,7 +547,9 @@ def _eval_regular_distribution(ctx: _Context) -> RuleEvaluation:
         if t <= 1:
             continue
         for angle in ANGLE_VALUES:
-            positions = [i + 1 for i, row in enumerate(rows) if ctx.grid[row][p] == angle]
+            positions = [
+                i + 1 for i, row in enumerate(rows) if ctx.grid[row][p] == angle
+            ]
             k = len(positions)
             if k <= 1:
                 panel_metrics[panel_key]["angles"][angle] = {
@@ -556,7 +569,9 @@ def _eval_regular_distribution(ctx: _Context) -> RuleEvaluation:
             panel_pen = int(round(norm_dev * 20.0))
             penalty += panel_pen
             if norm_dev > 0.35:
-                issue_rows = [rows[pos - 1] for pos in positions[: min(3, len(positions))]]
+                issue_rows = [
+                    rows[pos - 1] for pos in positions[: min(3, len(positions))]
+                ]
                 findings.append(
                     RuleFinding(
                         rule_id="RegularDistribution",
@@ -675,7 +690,9 @@ def _eval_buckling(ctx: _Context) -> RuleEvaluation:
     max_mid_distance = max(abs(r - ctx.row_mid) for r in range(ctx.rows))
     pm_count_total = 0
     for p in range(ctx.panels):
-        pm_rows = [r for r in ctx.active_rows_by_panel[p] if ctx.grid[r][p] in {"+45", "-45"}]
+        pm_rows = [
+            r for r in ctx.active_rows_by_panel[p] if ctx.grid[r][p] in {"+45", "-45"}
+        ]
         pm_count_total += len(pm_rows)
         for row in pm_rows:
             mid_distance = abs(row - ctx.row_mid)
@@ -904,7 +921,9 @@ def _drop_events(ctx: _Context) -> List[List[int]]:
     return events
 
 
-def _drop_event_angle(ctx: _Context, events: List[List[int]]) -> List[List[Optional[str]]]:
+def _drop_event_angle(
+    ctx: _Context, events: List[List[int]]
+) -> List[List[Optional[str]]]:
     out: List[List[Optional[str]]] = []
     for b in range(ctx.panels - 1):
         row_angles: List[Optional[str]] = [None] * ctx.rows
@@ -938,7 +957,7 @@ def _eval_dropoff_strategy(ctx: _Context) -> RuleEvaluation:
             for start in range(0, ctx.rows - 2):
                 count = sum(drops[start : start + 3])
                 if count > 1:
-                    uniform_excess += (count - 1)
+                    uniform_excess += count - 1
         for r in range(ctx.rows):
             mirror = ctx.rows - 1 - r
             if r >= mirror:
@@ -1145,7 +1164,7 @@ def _matrix_frobenius(matrix: Sequence[Sequence[Any]]) -> float:
             except Exception:
                 numeric = 0.0
             total += numeric * numeric
-    return total ** 0.5
+    return total**0.5
 
 
 def _matrix_abs_max(matrix: Sequence[Sequence[Any]]) -> float:
@@ -1210,12 +1229,17 @@ def _eval_material_coupling(
     findings: List[RuleFinding] = []
     component_scores: List[float] = []
     per_panel: Dict[str, Any] = {}
-    raw_panels = abd_report.panel_results if isinstance(abd_report.panel_results, list) else []
+    raw_panels = (
+        abd_report.panel_results if isinstance(abd_report.panel_results, list) else []
+    )
 
     for panel_idx, panel in enumerate(raw_panels):
         if not isinstance(panel, dict):
             continue
-        panel_name = str(panel.get("panel_name") or ctx.panel_names[min(panel_idx, len(ctx.panel_names) - 1)])
+        panel_name = str(
+            panel.get("panel_name")
+            or ctx.panel_names[min(panel_idx, len(ctx.panel_names) - 1)]
+        )
         matrix_a = panel.get("A") if isinstance(panel.get("A"), list) else []
         matrix_b = panel.get("B") if isinstance(panel.get("B"), list) else []
         matrix_d = panel.get("D") if isinstance(panel.get("D"), list) else []
@@ -1234,13 +1258,23 @@ def _eval_material_coupling(
             abs(_safe_matrix_value(matrix_d, 2, 2)),
             _matrix_abs_max(matrix_d),
         )
-        b_ref = max(1e-9, (_matrix_frobenius(matrix_a) * _matrix_frobenius(matrix_d)) ** 0.5)
+        b_ref = max(
+            1e-9, (_matrix_frobenius(matrix_a) * _matrix_frobenius(matrix_d)) ** 0.5
+        )
 
         ext_ratio = (
-            (_safe_matrix_value(matrix_a, 0, 2) ** 2 + _safe_matrix_value(matrix_a, 1, 2) ** 2) ** 0.5
+            (
+                _safe_matrix_value(matrix_a, 0, 2) ** 2
+                + _safe_matrix_value(matrix_a, 1, 2) ** 2
+            )
+            ** 0.5
         ) / a_ref
         bend_ratio = (
-            (_safe_matrix_value(matrix_d, 0, 2) ** 2 + _safe_matrix_value(matrix_d, 1, 2) ** 2) ** 0.5
+            (
+                _safe_matrix_value(matrix_d, 0, 2) ** 2
+                + _safe_matrix_value(matrix_d, 1, 2) ** 2
+            )
+            ** 0.5
         ) / d_ref
         mb_ratio = _matrix_frobenius(matrix_b) / b_ref
 
@@ -1396,12 +1430,18 @@ def _eval_panel_validation(ctx: _Context) -> Tuple[RuleEvaluation, List[RuleFind
             )
 
     for r in range(ctx.rows):
-        active_vals = {ctx.grid[r][p] for p in range(ctx.panels) if ctx.grid[r][p] != "DROP"}
+        active_vals = {
+            ctx.grid[r][p] for p in range(ctx.panels) if ctx.grid[r][p] != "DROP"
+        }
         if len(active_vals) <= 1:
             continue
         row_consistency_violations += 1
         penalty += 8
-        cells = [CellRef(row=r, panel=p) for p in range(ctx.panels) if ctx.grid[r][p] != "DROP"]
+        cells = [
+            CellRef(row=r, panel=p)
+            for p in range(ctx.panels)
+            if ctx.grid[r][p] != "DROP"
+        ]
         findings.append(
             RuleFinding(
                 rule_id="PanelValidation",
@@ -1501,7 +1541,9 @@ def _finding_highlights(findings: List[RuleFinding]) -> List[Dict[str, object]]:
 
 
 def _sanitize_rule_id(rule_id: str) -> str:
-    return "".join(ch if ch.isalnum() else "_" for ch in str(rule_id)).strip("_").lower()
+    return (
+        "".join(ch if ch.isalnum() else "_" for ch in str(rule_id)).strip("_").lower()
+    )
 
 
 def _attach_artifacts(
@@ -1577,9 +1619,11 @@ def evaluate_sst_detailed(
     evaluations.append(_eval_surface_drop_protection(ctx))
     material_diag_error: Optional[str] = None
     material_diag_metadata: Optional[Dict[str, Any]] = None
-    material_eval, material_diag_error, material_diag_metadata = _eval_material_coupling(
-        ctx,
-        materials=dict(materials or {}),
+    material_eval, material_diag_error, material_diag_metadata = (
+        _eval_material_coupling(
+            ctx,
+            materials=dict(materials or {}),
+        )
     )
     if material_eval is not None:
         evaluations.append(material_eval)
@@ -1613,11 +1657,11 @@ def evaluate_sst_detailed(
         "Solver penalty bilgileri sadece referans amaclidir.",
     ]
     if material_diag_metadata is not None:
-        notes.append("Malzeme tanimi mevcut oldugu icin CLT/ABD tabanli baglasim tanilari da eklendi.")
-    elif material_diag_error:
         notes.append(
-            f"Malzeme tabanli audit tanilari atlandi: {material_diag_error}"
+            "Malzeme tanimi mevcut oldugu icin CLT/ABD tabanli baglasim tanilari da eklendi."
         )
+    elif material_diag_error:
+        notes.append(f"Malzeme tabanli audit tanilari atlandi: {material_diag_error}")
     report = DetailedEvaluationReport(
         metadata=metadata,
         grid=ctx.grid,

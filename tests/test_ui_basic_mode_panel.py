@@ -74,7 +74,9 @@ def test_basic_mode_panel_growth_keeps_generated_angle_targets_paintable(qapp):
     assert generated["count90"] >= 1
     assert generated["count45"] >= 1
     assert generated["countm45"] >= 1
-    assert sum(generated[key] for key in ("count0", "count90", "count45", "countm45")) == 4
+    assert (
+        sum(generated[key] for key in ("count0", "count90", "count45", "countm45")) == 4
+    )
 
 
 @pytest.mark.smoke
@@ -121,7 +123,10 @@ def test_configure_panels_dialog_color_coding_is_checkbox_controlled(qapp):
     assert "background-color:" in zero_editor.styleSheet()
     assert ratio_item.data(Qt.ItemDataRole.BackgroundRole) is not None
     assert "display:inline-block" in dialog._warnings_label.text()
-    assert "0° ratio fell below the recommended 10% minimum" in dialog._warnings_label.text()
+    assert (
+        "0° ratio fell below the recommended 10% minimum"
+        in dialog._warnings_label.text()
+    )
 
 
 @pytest.mark.smoke
@@ -162,19 +167,31 @@ def test_configure_panels_dialog_uses_theme_aware_highlight_colors(qapp):
 
     assert light_palette["bg"] != dark_palette["bg"]
     assert light_palette["fg"] != dark_palette["fg"]
-    assert "background-color: " + dark_palette["bg"] in dark_dialog._table.cellWidget(0, 1).styleSheet()
-    assert ConfigurePanelsDialog._contrast_ratio(
-        QColor(dark_palette["bg"]),
-        QColor(dark_palette["fg"]),
-    ) >= 4.5
-    assert ConfigurePanelsDialog._contrast_ratio(
-        qapp.palette().color(QPalette.ColorRole.Window),
-        QColor(dark_palette["body_fg"]),
-    ) >= 4.5
-    assert ConfigurePanelsDialog._contrast_ratio(
-        QColor(dark_palette["bg"]),
-        QColor(dark_palette["border"]),
-    ) >= 1.2
+    assert (
+        "background-color: " + dark_palette["bg"]
+        in dark_dialog._table.cellWidget(0, 1).styleSheet()
+    )
+    assert (
+        ConfigurePanelsDialog._contrast_ratio(
+            QColor(dark_palette["bg"]),
+            QColor(dark_palette["fg"]),
+        )
+        >= 4.5
+    )
+    assert (
+        ConfigurePanelsDialog._contrast_ratio(
+            qapp.palette().color(QPalette.ColorRole.Window),
+            QColor(dark_palette["body_fg"]),
+        )
+        >= 4.5
+    )
+    assert (
+        ConfigurePanelsDialog._contrast_ratio(
+            QColor(dark_palette["bg"]),
+            QColor(dark_palette["border"]),
+        )
+        >= 1.2
+    )
 
     light_dialog.close()
     dark_dialog.close()

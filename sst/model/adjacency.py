@@ -35,9 +35,7 @@ def build_adjacency(model, vars, data):
                 )
                 has_below[r][p] = hb
                 model.Add(sum(candidates) <= active_at(r, p))
-                both = _bool_and(
-                    model, [active_at(r, p), hb], f"has_next_{r}_{p}"
-                )
+                both = _bool_and(model, [active_at(r, p), hb], f"has_next_{r}_{p}")
                 model.Add(sum(candidates) == both)
             else:
                 hb = model.NewBoolVar(f"has_below_{r}_{p}")

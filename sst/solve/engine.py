@@ -68,9 +68,9 @@ class SolutionPool:
         self._solutions.append(record)
         # Keep the pool ordered by objective value, with None treated as worst.
         self._solutions.sort(
-            key=lambda rec: rec.objective_value
-            if rec.objective_value is not None
-            else float("inf")
+            key=lambda rec: (
+                rec.objective_value if rec.objective_value is not None else float("inf")
+            )
         )
         if len(self._solutions) > self._max_size:
             removed = self._solutions[self._max_size :]
@@ -314,7 +314,9 @@ def _best_solution_from_attempts(
     return best_solution
 
 
-def _solution_hints(best_solution: Optional[SSTSolution]) -> Optional[Dict[str, object]]:
+def _solution_hints(
+    best_solution: Optional[SSTSolution],
+) -> Optional[Dict[str, object]]:
     if best_solution and best_solution.grid:
         return {"grid": best_solution.grid}
     return None

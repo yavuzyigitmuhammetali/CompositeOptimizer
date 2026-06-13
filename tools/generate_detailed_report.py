@@ -13,7 +13,9 @@ if str(PROJECT_ROOT) not in sys.path:
 from sst.reporting import build_detailed_pdf_report, evaluate_sst_detailed
 
 
-def _extract_entry_payload(data: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+def _extract_entry_payload(
+    data: Dict[str, Any],
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     if isinstance(data.get("solution"), dict):
         entry = dict(data["solution"])
     elif isinstance(data.get("entry"), dict):
@@ -38,8 +40,12 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="Generate detailed external SST evaluation PDF report."
     )
-    parser.add_argument("input", help="Path to solution JSON (entry/exported solution).")
-    parser.add_argument("--output-pdf", required=True, help="Path to output PDF report.")
+    parser.add_argument(
+        "input", help="Path to solution JSON (entry/exported solution)."
+    )
+    parser.add_argument(
+        "--output-pdf", required=True, help="Path to output PDF report."
+    )
     parser.add_argument(
         "--output-json",
         help="Optional path to write evaluation report JSON.",
@@ -70,9 +76,15 @@ def main(argv=None) -> int:
     if not isinstance(grid, list) or not grid:
         raise ValueError("No grid found in input JSON.")
 
-    panel_names = payload.get("panel_names") if isinstance(payload.get("panel_names"), list) else None
+    panel_names = (
+        payload.get("panel_names")
+        if isinstance(payload.get("panel_names"), list)
+        else None
+    )
     solver_rule_report = payload.get("rule_report")
-    if not isinstance(solver_rule_report, dict) and isinstance(entry.get("rule_report"), dict):
+    if not isinstance(solver_rule_report, dict) and isinstance(
+        entry.get("rule_report"), dict
+    ):
         solver_rule_report = entry.get("rule_report")
     if not isinstance(solver_rule_report, dict):
         solver_rule_report = {}

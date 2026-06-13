@@ -40,7 +40,9 @@ def compute_abd_report(
     width = len(normalized_grid[0])
     resolved_panel_names = _normalize_panel_names(panel_names, width)
     panel_ply_counts = {
-        resolved_panel_names[idx]: sum(1 for row in normalized_grid if row[idx] != "DROP")
+        resolved_panel_names[idx]: sum(
+            1 for row in normalized_grid if row[idx] != "DROP"
+        )
         for idx in range(width)
     }
 
@@ -56,9 +58,12 @@ def compute_abd_report(
     unit_labels = matrix_unit_labels(units)
     matrix_divisors = {
         "Qbar": modulus_unit_scale(unit_labels["modulus"]),
-        "A": modulus_unit_scale(unit_labels["modulus"]) * length_unit_scale(unit_labels["length"]),
-        "B": modulus_unit_scale(unit_labels["modulus"]) * (length_unit_scale(unit_labels["length"]) ** 2),
-        "D": modulus_unit_scale(unit_labels["modulus"]) * (length_unit_scale(unit_labels["length"]) ** 3),
+        "A": modulus_unit_scale(unit_labels["modulus"])
+        * length_unit_scale(unit_labels["length"]),
+        "B": modulus_unit_scale(unit_labels["modulus"])
+        * (length_unit_scale(unit_labels["length"]) ** 2),
+        "D": modulus_unit_scale(unit_labels["modulus"])
+        * (length_unit_scale(unit_labels["length"]) ** 3),
         "ABD": None,
         "length": length_unit_scale(unit_labels["length"]),
     }
@@ -74,7 +79,9 @@ def compute_abd_report(
 
     for panel_idx, panel_name in enumerate(resolved_panel_names):
         active_rows = [
-            row_idx for row_idx, row in enumerate(normalized_grid) if row[panel_idx] != "DROP"
+            row_idx
+            for row_idx, row in enumerate(normalized_grid)
+            if row[panel_idx] != "DROP"
         ]
         panel_plies = []
         for ply_number, row_idx in enumerate(active_rows, start=1):
@@ -114,15 +121,17 @@ def compute_abd_report(
         B = _zero_3x3()
         D = _zero_3x3()
         cards_used: List[str] = []
-        panel_override_card_id = _panel_override_card_id(validation.normalized, panel_name)
+        panel_override_card_id = _panel_override_card_id(
+            validation.normalized, panel_name
+        )
 
         for ply in panel_plies:
             t = float(ply["thickness"])
             z_bottom = z_top - t
             z_mid = (z_top + z_bottom) / 2.0
             delta_A = _scale_3x3(ply["Qbar"], z_top - z_bottom)
-            delta_B = _scale_3x3(ply["Qbar"], 0.5 * ((z_top ** 2) - (z_bottom ** 2)))
-            delta_D = _scale_3x3(ply["Qbar"], ((z_top ** 3) - (z_bottom ** 3)) / 3.0)
+            delta_B = _scale_3x3(ply["Qbar"], 0.5 * ((z_top**2) - (z_bottom**2)))
+            delta_D = _scale_3x3(ply["Qbar"], ((z_top**3) - (z_bottom**3)) / 3.0)
 
             A = _add_3x3(A, delta_A)
             B = _add_3x3(B, delta_B)
@@ -135,7 +144,9 @@ def compute_abd_report(
                     "ply_number": int(ply["ply_number"]),
                     "angle": str(ply["angle"]),
                     "card_id": str(ply["card_id"]),
-                    "thickness": _convert_length(float(ply["thickness"]), matrix_divisors["length"]),
+                    "thickness": _convert_length(
+                        float(ply["thickness"]), matrix_divisors["length"]
+                    ),
                     "z_top": _convert_length(z_top, matrix_divisors["length"]),
                     "z_mid": _convert_length(z_mid, matrix_divisors["length"]),
                     "z_bottom": _convert_length(z_bottom, matrix_divisors["length"]),
@@ -154,7 +165,9 @@ def compute_abd_report(
             {
                 "panel_name": panel_name,
                 "ply_count": len(panel_plies),
-                "total_thickness": _convert_length(total_thickness, matrix_divisors["length"]),
+                "total_thickness": _convert_length(
+                    total_thickness, matrix_divisors["length"]
+                ),
                 "A": _convert_3x3(A, matrix_divisors["A"]),
                 "B": _convert_3x3(B, matrix_divisors["B"]),
                 "D": _convert_3x3(D, matrix_divisors["D"]),
@@ -162,7 +175,9 @@ def compute_abd_report(
                 "cards_used": cards_used,
                 "base_card_id": str(validation.normalized.get("global_card_id") or ""),
                 "panel_override_card_id": panel_override_card_id,
-                "ply_override_count": _panel_ply_override_count(validation.normalized, panel_name),
+                "ply_override_count": _panel_ply_override_count(
+                    validation.normalized, panel_name
+                ),
             }
         )
 
@@ -215,7 +230,9 @@ def _normalize_grid(grid: Sequence[Sequence[Any]]) -> List[List[str]]:
         for col_idx, value in enumerate(row):
             token = str(value)
             if token not in {"0", "90", "+45", "-45", "DROP"}:
-                raise ValueError(f"Invalid grid value at row {row_idx + 1}, col {col_idx + 1}: {token}")
+                raise ValueError(
+                    f"Invalid grid value at row {row_idx + 1}, col {col_idx + 1}: {token}"
+                )
             out_row.append(token)
         normalized.append(out_row)
     return normalized
@@ -256,8 +273,8 @@ def _transformed_reduced_stiffness(
     q11b = q11 * m4 + 2.0 * (q12 + 2.0 * q66) * m2 * n2 + q22 * n4
     q22b = q11 * n4 + 2.0 * (q12 + 2.0 * q66) * m2 * n2 + q22 * m4
     q12b = (q11 + q22 - 4.0 * q66) * m2 * n2 + q12 * (m4 + n4)
-    q16b = (q11 - q12 - 2.0 * q66) * (m ** 3) * n - (q22 - q12 - 2.0 * q66) * m * (n ** 3)
-    q26b = (q11 - q12 - 2.0 * q66) * m * (n ** 3) - (q22 - q12 - 2.0 * q66) * (m ** 3) * n
+    q16b = (q11 - q12 - 2.0 * q66) * (m**3) * n - (q22 - q12 - 2.0 * q66) * m * (n**3)
+    q26b = (q11 - q12 - 2.0 * q66) * m * (n**3) - (q22 - q12 - 2.0 * q66) * (m**3) * n
     q66b = (q11 + q22 - 2.0 * q12 - 2.0 * q66) * m2 * n2 + q66 * (m4 + n4)
 
     return [
@@ -267,7 +284,9 @@ def _transformed_reduced_stiffness(
     ]
 
 
-def _panel_override_card_id(materials: Mapping[str, Any], panel_name: str) -> str | None:
+def _panel_override_card_id(
+    materials: Mapping[str, Any], panel_name: str
+) -> str | None:
     for entry in materials.get("panel_overrides", []):
         if not isinstance(entry, dict):
             continue
@@ -280,7 +299,8 @@ def _panel_ply_override_count(materials: Mapping[str, Any], panel_name: str) -> 
     return sum(
         1
         for entry in materials.get("ply_overrides", [])
-        if isinstance(entry, dict) and str(entry.get("panel_name") or "") == str(panel_name)
+        if isinstance(entry, dict)
+        and str(entry.get("panel_name") or "") == str(panel_name)
     )
 
 
@@ -288,14 +308,18 @@ def _zero_3x3() -> List[List[float]]:
     return [[0.0, 0.0, 0.0] for _ in range(3)]
 
 
-def _add_3x3(left: Iterable[Iterable[float]], right: Iterable[Iterable[float]]) -> List[List[float]]:
+def _add_3x3(
+    left: Iterable[Iterable[float]], right: Iterable[Iterable[float]]
+) -> List[List[float]]:
     left_rows = [list(row) for row in left]
     right_rows = [list(row) for row in right]
     out: List[List[float]] = []
     for row_idx in range(3):
         out_row: List[float] = []
         for col_idx in range(3):
-            out_row.append(float(left_rows[row_idx][col_idx]) + float(right_rows[row_idx][col_idx]))
+            out_row.append(
+                float(left_rows[row_idx][col_idx]) + float(right_rows[row_idx][col_idx])
+            )
         out.append(out_row)
     return out
 
@@ -304,21 +328,69 @@ def _scale_3x3(matrix: Iterable[Iterable[float]], scalar: float) -> List[List[fl
     rows = [list(row) for row in matrix]
     out: List[List[float]] = []
     for row_idx in range(3):
-        out.append([float(rows[row_idx][col_idx]) * float(scalar) for col_idx in range(3)])
+        out.append(
+            [float(rows[row_idx][col_idx]) * float(scalar) for col_idx in range(3)]
+        )
     return out
 
 
-def _assemble_abd(A: Iterable[Iterable[float]], B: Iterable[Iterable[float]], D: Iterable[Iterable[float]]) -> List[List[float]]:
+def _assemble_abd(
+    A: Iterable[Iterable[float]],
+    B: Iterable[Iterable[float]],
+    D: Iterable[Iterable[float]],
+) -> List[List[float]]:
     a_rows = [list(row) for row in A]
     b_rows = [list(row) for row in B]
     d_rows = [list(row) for row in D]
     return [
-        [a_rows[0][0], a_rows[0][1], a_rows[0][2], b_rows[0][0], b_rows[0][1], b_rows[0][2]],
-        [a_rows[1][0], a_rows[1][1], a_rows[1][2], b_rows[1][0], b_rows[1][1], b_rows[1][2]],
-        [a_rows[2][0], a_rows[2][1], a_rows[2][2], b_rows[2][0], b_rows[2][1], b_rows[2][2]],
-        [b_rows[0][0], b_rows[0][1], b_rows[0][2], d_rows[0][0], d_rows[0][1], d_rows[0][2]],
-        [b_rows[1][0], b_rows[1][1], b_rows[1][2], d_rows[1][0], d_rows[1][1], d_rows[1][2]],
-        [b_rows[2][0], b_rows[2][1], b_rows[2][2], d_rows[2][0], d_rows[2][1], d_rows[2][2]],
+        [
+            a_rows[0][0],
+            a_rows[0][1],
+            a_rows[0][2],
+            b_rows[0][0],
+            b_rows[0][1],
+            b_rows[0][2],
+        ],
+        [
+            a_rows[1][0],
+            a_rows[1][1],
+            a_rows[1][2],
+            b_rows[1][0],
+            b_rows[1][1],
+            b_rows[1][2],
+        ],
+        [
+            a_rows[2][0],
+            a_rows[2][1],
+            a_rows[2][2],
+            b_rows[2][0],
+            b_rows[2][1],
+            b_rows[2][2],
+        ],
+        [
+            b_rows[0][0],
+            b_rows[0][1],
+            b_rows[0][2],
+            d_rows[0][0],
+            d_rows[0][1],
+            d_rows[0][2],
+        ],
+        [
+            b_rows[1][0],
+            b_rows[1][1],
+            b_rows[1][2],
+            d_rows[1][0],
+            d_rows[1][1],
+            d_rows[1][2],
+        ],
+        [
+            b_rows[2][0],
+            b_rows[2][1],
+            b_rows[2][2],
+            d_rows[2][0],
+            d_rows[2][1],
+            d_rows[2][2],
+        ],
     ]
 
 
@@ -326,7 +398,9 @@ def _convert_length(value: float, divisor: float) -> float:
     return _clean_float(float(value) / float(divisor))
 
 
-def _convert_3x3(matrix: Iterable[Iterable[float]], divisor: float) -> List[List[float]]:
+def _convert_3x3(
+    matrix: Iterable[Iterable[float]], divisor: float
+) -> List[List[float]]:
     rows = [list(row) for row in matrix]
     out: List[List[float]] = []
     for row_idx in range(3):
@@ -339,7 +413,9 @@ def _convert_3x3(matrix: Iterable[Iterable[float]], divisor: float) -> List[List
     return out
 
 
-def _convert_abd(matrix: Iterable[Iterable[float]], divisors: Mapping[str, float | None]) -> List[List[float]]:
+def _convert_abd(
+    matrix: Iterable[Iterable[float]], divisors: Mapping[str, float | None]
+) -> List[List[float]]:
     rows = [list(row) for row in matrix]
     out: List[List[float]] = []
     for row_idx in range(6):
@@ -360,4 +436,3 @@ def _clean_float(value: float) -> float:
     if abs(value) < 1e-12:
         return 0.0
     return float(value)
-

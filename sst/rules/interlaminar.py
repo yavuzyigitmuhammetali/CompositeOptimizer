@@ -32,16 +32,14 @@ class InterlaminarShearRule(Rule):
         P = data["P"]
         bad_pairs = self._bad_pairs()
         allowed_pairs = [
-            (a, b)
-            for a in range(4)
-            for b in range(4)
-            if (a, b) not in bad_pairs
+            (a, b) for a in range(4) for b in range(4) if (a, b) not in bad_pairs
         ]
 
         def in_band(idx: int) -> bool:
             if band_k is None:
                 return True
             return idx < band_k or idx >= R_full - band_k
+
         none_symbol = 4
         violations = []
         for p in range(P):

@@ -55,7 +55,9 @@ def test_gap_external_two_ply_requirement_missing():
 
     try:
         ExternalPliesRule(
-            RuleConfig(mode="HARD", params={"n_surface_plies": 2, "both_surfaces": True})
+            RuleConfig(
+                mode="HARD", params={"n_surface_plies": 2, "both_surfaces": True}
+            )
         )
     except Exception:
         pytest.fail(
@@ -81,9 +83,7 @@ def test_gap_general_disorientation_missing():
     from sst_cp_sat import InterlaminarShearRule, RuleConfig
 
     try:
-        InterlaminarShearRule(
-            RuleConfig(mode="HARD", params={"variant": "DELTA_45"})
-        )
+        InterlaminarShearRule(RuleConfig(mode="HARD", params={"variant": "DELTA_45"}))
     except Exception:
         pytest.fail(
             "GAP: general disorientation limits beyond 0/90 adjacency are not implemented."

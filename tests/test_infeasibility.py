@@ -20,9 +20,7 @@ class TestInfeasibility(unittest.TestCase):
         self.assertEqual(sol.status, "INFEASIBLE")
 
     def test_dropoff_package_rule_infeasible(self):
-        rule = DropOffPackageRule(
-            RuleConfig(mode="HARD", params={"window": 2, "k": 1})
-        )
+        rule = DropOffPackageRule(RuleConfig(mode="HARD", params={"window": 2, "k": 1}))
         locks = {
             (2, 0): "0",
             (2, 1): "DROP",
@@ -44,7 +42,9 @@ class TestInfeasibility(unittest.TestCase):
 
     def test_grouping_infeasible_assumptions(self):
         rule = MaxGroupingRule(
-            RuleConfig(mode="HARD", params={"max_group": 2, "assumption_friendly": True})
+            RuleConfig(
+                mode="HARD", params={"max_group": 2, "assumption_friendly": True}
+            )
         )
         locks = {(0, 0): "0", (1, 0): "0", (2, 0): "0"}
         problem = SSTProblem(

@@ -27,7 +27,9 @@ def test_live_next_does_not_sigterm_worker(qapp, monkeypatch):
 
     from sst.ui.main_window import MainWindow
 
-    monkeypatch.setattr(QMessageBox, "question", lambda *args, **kwargs: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *args, **kwargs: QMessageBox.StandardButton.Yes
+    )
 
     window = MainWindow()
     # Keep the instance tiny + deterministic for a fast, stable stop/restart.
@@ -41,7 +43,9 @@ def test_live_next_does_not_sigterm_worker(qapp, monkeypatch):
     def _build_request():
         window._artifacts_dir = None
         return {
-            "panels": [{"name": "P1", "count0": 2, "count90": 2, "count45": 0, "countm45": 0}],
+            "panels": [
+                {"name": "P1", "count0": 2, "count90": 2, "count45": 0, "countm45": 0}
+            ],
             "rules": [],
             "solve": {
                 "mode": "live",
@@ -67,7 +71,10 @@ def test_live_next_does_not_sigterm_worker(qapp, monkeypatch):
     deadline = time.monotonic() + 10.0
     while time.monotonic() < deadline:
         qapp.processEvents()
-        if window._worker_process is not None and window._worker_process.state() == QProcess.ProcessState.Running:
+        if (
+            window._worker_process is not None
+            and window._worker_process.state() == QProcess.ProcessState.Running
+        ):
             if window._current_job_id is not None:
                 break
         QTest.qWait(20)
@@ -96,7 +103,10 @@ def test_live_next_does_not_sigterm_worker(qapp, monkeypatch):
     deadline = time.monotonic() + 10.0
     while time.monotonic() < deadline:
         qapp.processEvents()
-        if window._run_controller.current_run_id() >= start_run_id + 1 and window._current_job_id != start_job_id:
+        if (
+            window._run_controller.current_run_id() >= start_run_id + 1
+            and window._current_job_id != start_job_id
+        ):
             break
         QTest.qWait(50)
 

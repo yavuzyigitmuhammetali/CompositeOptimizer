@@ -1,4 +1,5 @@
 """Test Lab dialog with pipeline-based rule checks and recommendations."""
+
 from __future__ import annotations
 
 import json
@@ -58,8 +59,12 @@ class TestPipelineDialog(QDialog):
         self,
         *,
         request_builder: Optional[Callable[[], Dict[str, Any]]] = None,
-        apply_recommendations_handler: Optional[Callable[[List[Dict[str, Any]]], bool]] = None,
-        apply_layout_suggestion_handler: Optional[Callable[[Dict[str, Any]], bool]] = None,
+        apply_recommendations_handler: Optional[
+            Callable[[List[Dict[str, Any]]], bool]
+        ] = None,
+        apply_layout_suggestion_handler: Optional[
+            Callable[[Dict[str, Any]], bool]
+        ] = None,
         disable_rules_handler: Optional[Callable[[List[str]], bool]] = None,
         rule_weight_max: int = ABSOLUTE_RULE_WEIGHT_MAX,
         parent: Optional[QWidget] = None,
@@ -261,9 +266,7 @@ class TestPipelineDialog(QDialog):
             section.setCursor(Qt.CursorShape.PointingHandCursor)
             section.setMinimumWidth(200)
             section.setMaximumWidth(250)
-            section.clicked.connect(
-                lambda sid=step_id: self._on_step_card_clicked(sid)
-            )
+            section.clicked.connect(lambda sid=step_id: self._on_step_card_clicked(sid))
             section_layout = QVBoxLayout(section)
             section_layout.setContentsMargins(12, 12, 12, 12)
             section_layout.setSpacing(8)
@@ -283,7 +286,9 @@ class TestPipelineDialog(QDialog):
 
             status_label = QLabel()
             status_label.setProperty("variant", "metric")
-            status_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            status_label.setAlignment(
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            )
             header_row.addWidget(status_label, 1)
             self._step_status_labels[step_id] = status_label
             section_layout.addLayout(header_row)
@@ -304,7 +309,9 @@ class TestPipelineDialog(QDialog):
             run_button = QPushButton()
             run_button.setProperty("role", "info")
             run_button.setProperty("compactAction", True)
-            run_button.clicked.connect(lambda _checked=False, sid=step_id: self._on_run_step_clicked(sid))
+            run_button.clicked.connect(
+                lambda _checked=False, sid=step_id: self._on_run_step_clicked(sid)
+            )
             section_layout.addWidget(run_button)
             self._step_run_buttons[step_id] = run_button
 
@@ -381,9 +388,15 @@ class TestPipelineDialog(QDialog):
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
         self._analysis_flow_table.horizontalHeader().setStretchLastSection(True)
-        self._analysis_flow_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self._analysis_flow_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
-        self._analysis_flow_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._analysis_flow_table.setSelectionBehavior(
+            QTableWidget.SelectionBehavior.SelectRows
+        )
+        self._analysis_flow_table.setSelectionMode(
+            QTableWidget.SelectionMode.SingleSelection
+        )
+        self._analysis_flow_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+        )
         self._analysis_flow_table.verticalHeader().setVisible(False)
         self._analysis_flow_table.setAlternatingRowColors(True)
         self._analysis_flow_table.itemSelectionChanged.connect(
@@ -407,7 +420,9 @@ class TestPipelineDialog(QDialog):
         self._analysis_detail_text.setReadOnly(True)
         self._analysis_detail_text.setMaximumBlockCount(250)
         self._analysis_detail_text.setPlaceholderText(
-            self.tr("Select a rule set to review the detected conflict and disable it directly.")
+            self.tr(
+                "Select a rule set to review the detected conflict and disable it directly."
+            )
         )
         analysis_detail_layout.addWidget(self._analysis_detail_text, 1)
 
@@ -417,7 +432,9 @@ class TestPipelineDialog(QDialog):
         analysis_actions.addStretch(1)
         self._disable_rules_button = QPushButton()
         self._disable_rules_button.setProperty("role", "danger")
-        self._disable_rules_button.clicked.connect(self._on_disable_selected_rules_clicked)
+        self._disable_rules_button.clicked.connect(
+            self._on_disable_selected_rules_clicked
+        )
         analysis_actions.addWidget(self._disable_rules_button)
         analysis_detail_layout.addLayout(analysis_actions)
         self._analysis_splitter.addWidget(analysis_detail_frame)
@@ -445,14 +462,22 @@ class TestPipelineDialog(QDialog):
         recommendation_table_layout.setContentsMargins(10, 10, 10, 10)
         recommendation_table_layout.setSpacing(8)
         self._recommendations_table = QTableWidget(0, 6)
-        self._recommendations_table.setHorizontalHeaderLabels(self._weight_recommendation_headers())
+        self._recommendations_table.setHorizontalHeaderLabels(
+            self._weight_recommendation_headers()
+        )
         self._recommendations_table.horizontalHeader().setStretchLastSection(True)
         self._recommendations_table.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
-        self._recommendations_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self._recommendations_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
-        self._recommendations_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._recommendations_table.setSelectionBehavior(
+            QTableWidget.SelectionBehavior.SelectRows
+        )
+        self._recommendations_table.setSelectionMode(
+            QTableWidget.SelectionMode.SingleSelection
+        )
+        self._recommendations_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+        )
         self._recommendations_table.verticalHeader().setVisible(False)
         self._recommendations_table.setAlternatingRowColors(True)
         self._recommendations_table.itemSelectionChanged.connect(
@@ -486,7 +511,9 @@ class TestPipelineDialog(QDialog):
         rec_actions.addStretch(1)
         self._apply_recommendations_button = QPushButton()
         self._apply_recommendations_button.setProperty("role", "primary")
-        self._apply_recommendations_button.clicked.connect(self._on_apply_recommendations_clicked)
+        self._apply_recommendations_button.clicked.connect(
+            self._on_apply_recommendations_clicked
+        )
         rec_actions.addWidget(self._apply_recommendations_button)
         recommendation_detail_layout.addLayout(rec_actions)
         self._recommendations_splitter.addWidget(recommendation_detail_frame)
@@ -518,8 +545,12 @@ class TestPipelineDialog(QDialog):
         self._controller.step_result.connect(self._on_step_result)
         self._controller.log_message.connect(self._append_log)
         self._controller.analysis_progress.connect(self._on_analysis_progress)
-        self._controller.first_solution_time_changed.connect(self._on_first_solution_time_changed)
-        self._controller.recommendations_changed.connect(self._on_recommendations_changed)
+        self._controller.first_solution_time_changed.connect(
+            self._on_first_solution_time_changed
+        )
+        self._controller.recommendations_changed.connect(
+            self._on_recommendations_changed
+        )
         self._controller.run_all_finished.connect(self._on_run_all_finished)
         self._controller.running_changed.connect(self._on_running_changed)
 
@@ -672,9 +703,9 @@ class TestPipelineDialog(QDialog):
                 payload = self._request_builder()
             except Exception as exc:
                 self._append_log(
-                    self.tr("Failed to collect latest panel/rule state: {error}").format(
-                        error=str(exc)
-                    )
+                    self.tr(
+                        "Failed to collect latest panel/rule state: {error}"
+                    ).format(error=str(exc))
                 )
                 return None
             if not isinstance(payload, dict):
@@ -808,14 +839,18 @@ class TestPipelineDialog(QDialog):
         self._header_run_state = state
         if self._header_status_label is not None:
             self._header_status_label.setText(
-                self.tr("Status: {status}").format(status=self._header_state_label(state))
+                self.tr("Status: {status}").format(
+                    status=self._header_state_label(state)
+                )
             )
         if self._header_frame is not None:
             changed = self._set_dynamic_property(self._header_frame, "runState", state)
             if changed:
                 self._polish_widget(self._header_frame)
         if self._header_progress is not None:
-            progress_changed = self._set_dynamic_property(self._header_progress, "runState", state)
+            progress_changed = self._set_dynamic_property(
+                self._header_progress, "runState", state
+            )
             if state == "running":
                 self._header_progress.setVisible(True)
                 self._header_progress.setRange(0, 0)
@@ -876,8 +911,12 @@ class TestPipelineDialog(QDialog):
 
         step_id = self._focused_step
         title = self._step_title_labels.get(step_id).text().strip()
-        summary = self._step_summary_labels.get(step_id).text().strip() or self.tr("Not started.")
-        status = self._status_label(self._step_last_status.get(step_id, StepStatus.IDLE))
+        summary = self._step_summary_labels.get(step_id).text().strip() or self.tr(
+            "Not started."
+        )
+        status = self._status_label(
+            self._step_last_status.get(step_id, StepStatus.IDLE)
+        )
         self._active_step_title_label.setText(title)
         self._active_step_status_label.setText(status)
         self._active_step_summary_label.setText(summary)
@@ -1068,7 +1107,9 @@ class TestPipelineDialog(QDialog):
             return
         role = "info"
         text = self.tr("Run")
-        if status == StepStatus.RUNNING or (status == StepStatus.SUCCESS and not is_final):
+        if status == StepStatus.RUNNING or (
+            status == StepStatus.SUCCESS and not is_final
+        ):
             role = "primary"
             progress = str(self._step_progress_text.get(step_id, "")).strip()
             if progress:
@@ -1098,7 +1139,9 @@ class TestPipelineDialog(QDialog):
             )
             return
         self._first_solution_label.setText(
-            self.tr("First solution found at {seconds:.3f}s.").format(seconds=float(seconds))
+            self.tr("First solution found at {seconds:.3f}s.").format(
+                seconds=float(seconds)
+            )
         )
 
     def _reset_analysis_flow_table(self) -> None:
@@ -1145,7 +1188,9 @@ class TestPipelineDialog(QDialog):
         return dict(entry) if isinstance(entry, dict) else None
 
     def _build_analysis_detail(self, item: Dict[str, Any]) -> str:
-        rules = [str(rule).strip() for rule in item.get("rules", []) if str(rule).strip()]
+        rules = [
+            str(rule).strip() for rule in item.get("rules", []) if str(rule).strip()
+        ]
         lines = [
             f"Resolution path: {item.get('combination', '')}",
             "",
@@ -1180,9 +1225,13 @@ class TestPipelineDialog(QDialog):
             self._append_log(self.tr("Select a detected rule set first."))
             self._refresh_controls()
             return
-        rules = [str(rule).strip() for rule in entry.get("rules", []) if str(rule).strip()]
+        rules = [
+            str(rule).strip() for rule in entry.get("rules", []) if str(rule).strip()
+        ]
         if not rules:
-            self._append_log(self.tr("The selected entry does not expose any rule names to disable."))
+            self._append_log(
+                self.tr("The selected entry does not expose any rule names to disable.")
+            )
             self._refresh_controls()
             return
         handler = self._disable_rules_handler
@@ -1194,7 +1243,9 @@ class TestPipelineDialog(QDialog):
             applied = bool(handler(rules))
         except Exception as exc:
             self._append_log(
-                self.tr("Failed to disable selected rules: {error}").format(error=str(exc))
+                self.tr("Failed to disable selected rules: {error}").format(
+                    error=str(exc)
+                )
             )
             self._refresh_controls()
             return
@@ -1203,7 +1254,11 @@ class TestPipelineDialog(QDialog):
                 self.tr("Disabled selected rules in the active Rules configuration.")
             )
         else:
-            self._append_log(self.tr("Selected rules were already disabled or no change was applied."))
+            self._append_log(
+                self.tr(
+                    "Selected rules were already disabled or no change was applied."
+                )
+            )
         self._refresh_controls()
 
     def _set_step_progress_text(self, step_id: TestStepId, text: str) -> None:
@@ -1318,7 +1373,9 @@ class TestPipelineDialog(QDialog):
 
         if result_obj.step_id in {TestStepId.WEIGHT_ADVISOR, TestStepId.LAYOUT_ADVISOR}:
             data = result_obj.data if isinstance(result_obj.data, dict) else {}
-            recommendations = data.get("recommendations") if isinstance(data, dict) else []
+            recommendations = (
+                data.get("recommendations") if isinstance(data, dict) else []
+            )
             if isinstance(recommendations, list):
                 self._set_recommendations(recommendations)
 
@@ -1343,7 +1400,9 @@ class TestPipelineDialog(QDialog):
         event_type = str(event_obj.get("event", "")).strip().lower()
         if event_type == "analysis_start":
             try:
-                self._analysis_stage_total = max(1, int(event_obj.get("max_group_size", 0) or 0))
+                self._analysis_stage_total = max(
+                    1, int(event_obj.get("max_group_size", 0) or 0)
+                )
             except Exception:
                 self._analysis_stage_total = 0
             return
@@ -1352,7 +1411,9 @@ class TestPipelineDialog(QDialog):
                 stage = max(1, int(event_obj.get("stage", 0) or 0))
             except Exception:
                 stage = 0
-            total = self._analysis_stage_total if self._analysis_stage_total > 0 else stage
+            total = (
+                self._analysis_stage_total if self._analysis_stage_total > 0 else stage
+            )
             if stage > 0 and total > 0:
                 self._set_step_progress_text(
                     TestStepId.INFEASIBILITY_ANALYSIS,
@@ -1427,7 +1488,11 @@ class TestPipelineDialog(QDialog):
             lines.append("")
             if isinstance(validation_messages, list) and validation_messages:
                 lines.append("Validation details:")
-                lines.extend(str(message) for message in validation_messages if str(message).strip())
+                lines.extend(
+                    str(message)
+                    for message in validation_messages
+                    if str(message).strip()
+                )
             else:
                 lines.append("Validation details:")
                 lines.append("Balance and Orientation passed the default validations.")
@@ -1473,23 +1538,35 @@ class TestPipelineDialog(QDialog):
         for row, item in enumerate(sanitized):
             if self._recommendation_mode == "layout":
                 table.setItem(row, 0, QTableWidgetItem(str(row + 1)))
-                table.setItem(row, 1, QTableWidgetItem(str(item.get("total_deviation", ""))))
-                table.setItem(row, 2, QTableWidgetItem(str(item.get("changed_panels", ""))))
+                table.setItem(
+                    row, 1, QTableWidgetItem(str(item.get("total_deviation", "")))
+                )
+                table.setItem(
+                    row, 2, QTableWidgetItem(str(item.get("changed_panels", "")))
+                )
                 table.setItem(
                     row,
                     3,
-                    QTableWidgetItem("PASS" if bool(item.get("balance_ok", False)) else "FAIL"),
+                    QTableWidgetItem(
+                        "PASS" if bool(item.get("balance_ok", False)) else "FAIL"
+                    ),
                 )
                 table.setItem(
                     row,
                     4,
-                    QTableWidgetItem("PASS" if bool(item.get("orientation_ok", False)) else "FAIL"),
+                    QTableWidgetItem(
+                        "PASS" if bool(item.get("orientation_ok", False)) else "FAIL"
+                    ),
                 )
                 table.setItem(row, 5, QTableWidgetItem(str(item.get("summary", ""))))
             else:
                 table.setItem(row, 0, QTableWidgetItem(str(item.get("rule_name", ""))))
-                table.setItem(row, 1, QTableWidgetItem(str(item.get("current_weight", ""))))
-                table.setItem(row, 2, QTableWidgetItem(str(item.get("suggested_weight", ""))))
+                table.setItem(
+                    row, 1, QTableWidgetItem(str(item.get("current_weight", "")))
+                )
+                table.setItem(
+                    row, 2, QTableWidgetItem(str(item.get("suggested_weight", "")))
+                )
                 table.setItem(row, 3, QTableWidgetItem(str(item.get("impact", ""))))
                 table.setItem(row, 4, QTableWidgetItem(str(item.get("confidence", ""))))
                 table.setItem(row, 5, QTableWidgetItem(str(item.get("reason", ""))))
@@ -1527,14 +1604,20 @@ class TestPipelineDialog(QDialog):
                 applied = bool(handler(dict(item)))
             except Exception as exc:
                 self._append_log(
-                    self.tr("Failed to apply suggested counts: {error}").format(error=str(exc))
+                    self.tr("Failed to apply suggested counts: {error}").format(
+                        error=str(exc)
+                    )
                 )
                 self._refresh_controls()
                 return
             if applied:
-                self._append_log(self.tr("Selected count suggestion applied to panels."))
+                self._append_log(
+                    self.tr("Selected count suggestion applied to panels.")
+                )
             else:
-                self._append_log(self.tr("Selected count suggestion did not change panel counts."))
+                self._append_log(
+                    self.tr("Selected count suggestion did not change panel counts.")
+                )
         else:
             handler = self._apply_recommendations_handler
             if not callable(handler):
@@ -1545,14 +1628,20 @@ class TestPipelineDialog(QDialog):
                 applied = bool(handler(list(self._last_recommendations)))
             except Exception as exc:
                 self._append_log(
-                    self.tr("Failed to apply recommended weights: {error}").format(error=str(exc))
+                    self.tr("Failed to apply recommended weights: {error}").format(
+                        error=str(exc)
+                    )
                 )
                 self._refresh_controls()
                 return
             if applied:
-                self._append_log(self.tr("Recommended weights applied to active rules."))
+                self._append_log(
+                    self.tr("Recommended weights applied to active rules.")
+                )
             else:
-                self._append_log(self.tr("No rule weight was changed by recommendations."))
+                self._append_log(
+                    self.tr("No rule weight was changed by recommendations.")
+                )
         self._refresh_controls()
 
     def start_step(self, step_id: TestStepId) -> None:

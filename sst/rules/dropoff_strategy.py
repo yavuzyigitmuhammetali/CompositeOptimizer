@@ -57,7 +57,7 @@ def _coerce_int(value, default: int) -> int:
         return default
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return default
 
 
@@ -187,10 +187,7 @@ def _apply_base_weight(
 ) -> List[List[Tuple[cp_model.IntVar, int]]]:
     if base_weight <= 0:
         return [[(var, 0) for var, _ in tier] for tier in tiers]
-    return [
-        [(var, weight * base_weight) for var, weight in tier]
-        for tier in tiers
-    ]
+    return [[(var, weight * base_weight) for var, weight in tier] for tier in tiers]
 
 
 def _bool_gt(
@@ -282,8 +279,12 @@ class DropOffStrategyRule(Rule):
         surface_guard_rows = max(0, min(surface_guard_rows, max_surface))
 
         # SAWTOOTH-only weights (multiplied by base_weight). UI only exposes these when SAWTOOTH.
-        valley_count_weight = max(0, _coerce_int(params.get("valley_count_weight", 1), 1))
-        valley_depth_weight = max(0, _coerce_int(params.get("valley_depth_weight", 1), 1))
+        valley_count_weight = max(
+            0, _coerce_int(params.get("valley_count_weight", 1), 1)
+        )
+        valley_depth_weight = max(
+            0, _coerce_int(params.get("valley_depth_weight", 1), 1)
+        )
         # SAWTOOTH_ANGLE: secondary "same-angle valleys" (tie-breaker-like) weights.
         angle_valley_count_weight = max(
             0, _coerce_int(params.get("angle_valley_count_weight", 1), 1)
@@ -307,11 +308,17 @@ class DropOffStrategyRule(Rule):
         package_count = sum((R - 1) for b in range(P - 1) if td[b] > 1)
         surface_count = 0
         if surface_guard_rows > 0:
-            surface_count = sum((2 * surface_guard_rows) for b in range(P - 1) if td[b] > 0)
+            surface_count = sum(
+                (2 * surface_guard_rows) for b in range(P - 1) if td[b] > 0
+            )
 
         # SAWTOOTH: maximize valley count (primary) and valley depth (secondary) across boundaries.
         saw_bound_sum = 0
-        if strategy_id in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE) and P >= 4:
+        if (
+            strategy_id
+            in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE)
+            and P >= 4
+        ):
             slots = 0
             depth_ub_total = 0
             for b in range(1, P - 2):
@@ -320,9 +327,9 @@ class DropOffStrategyRule(Rule):
                 slots += 1
                 # left_ub + right_ub
                 depth_ub_total += (R - 1) * td[b] * (td[b - 1] + td[b + 1])
-            saw_bound_sum = valley_count_weight * _ub_contrib(slots) + valley_depth_weight * _ub_contrib(
-                depth_ub_total
-            )
+            saw_bound_sum = valley_count_weight * _ub_contrib(
+                slots
+            ) + valley_depth_weight * _ub_contrib(depth_ub_total)
 
         # SAWTOOTH_ANGLE: same valley idea, but per-angle. Bounds derived from targets deltas.
         angle_saw_bound_sum = 0
@@ -340,9 +347,9 @@ class DropOffStrategyRule(Rule):
                             continue
                         slots += 1
                         depth_ub_total += (R - 1) * td_cur * (td_prev + td_next)
-                angle_saw_bound_sum = angle_valley_count_weight * _ub_contrib(slots) + angle_valley_depth_weight * _ub_contrib(
-                    depth_ub_total
-                )
+                angle_saw_bound_sum = angle_valley_count_weight * _ub_contrib(
+                    slots
+                ) + angle_valley_depth_weight * _ub_contrib(depth_ub_total)
 
         same_angle_order_bound_sum = 0
         if (
@@ -353,10 +360,14 @@ class DropOffStrategyRule(Rule):
 
         # SAWTOOTH_CROSS: cross-boundary same-angle adjacent-row penalty bound.
         cross_bound_sum = 0
-        if strategy_id in (
-            DropOffStrategyId.PLY_DROP_ALTERNATION,
-            DropOffStrategyId.SAME_ANGLE_ORDER_BREAK,
-        ) and P >= 3:
+        if (
+            strategy_id
+            in (
+                DropOffStrategyId.PLY_DROP_ALTERNATION,
+                DropOffStrategyId.SAME_ANGLE_ORDER_BREAK,
+            )
+            and P >= 3
+        ):
             for b in range(P - 2):
                 if td[b] > 0 and td[b + 1] > 0:
                     cross_bound_sum += 2 * min(td[b], td[b + 1])
@@ -380,10 +391,15 @@ class DropOffStrategyRule(Rule):
 
         # Coefficient cap (weights are base_weight * multiplier). Keep all resulting coefficients <= _MAX_COEFF.
         max_mult = 1
-        if strategy_id in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE):
+        if strategy_id in (
+            DropOffStrategyId.SAWTOOTH,
+            DropOffStrategyId.SAWTOOTH_ANGLE,
+        ):
             max_mult = max(1, valley_count_weight, valley_depth_weight)
         if strategy_id == DropOffStrategyId.SAWTOOTH_ANGLE:
-            max_mult = max(max_mult, angle_valley_count_weight, angle_valley_depth_weight)
+            max_mult = max(
+                max_mult, angle_valley_count_weight, angle_valley_depth_weight
+            )
         if strategy_id == DropOffStrategyId.PLY_DROP_ALTERNATION:
             max_mult = max(max_mult, cross_boundary_weight)
         if strategy_id == DropOffStrategyId.SAME_ANGLE_ORDER_BREAK:
@@ -403,7 +419,9 @@ class DropOffStrategyRule(Rule):
             self.sawtooth_terms = 0
             self.angle_sawtooth_terms = 0
             self.cross_boundary_terms = 0
-            self.notes.append("Drop-off disabled: scaling/caps reduced base weight to 0.")
+            self.notes.append(
+                "Drop-off disabled: scaling/caps reduced base weight to 0."
+            )
             return []
 
         drop_event = ensure_drop_events(model, vars, data)  # [r_full][b]
@@ -452,16 +470,18 @@ class DropOffStrategyRule(Rule):
                         surface_terms.append((drops[r], base_weight))
 
         # 3) SAWTOOTH: maximize valleys (local minima) in drop-front mean depth across boundaries.
-        if strategy_id in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE) and P >= 4:
+        if (
+            strategy_id
+            in (DropOffStrategyId.SAWTOOTH, DropOffStrategyId.SAWTOOTH_ANGLE)
+            and P >= 4
+        ):
             sum_idx: List[Optional[cp_model.IntVar]] = [None] * (P - 1)
             for b in range(P - 1):
                 if td[b] == 0:
                     continue
                 ub = (R - 1) * td[b]
                 var_sum = model.NewIntVar(0, ub, f"drop_sum_idx_{b}")
-                model.Add(
-                    var_sum == sum(r * D_by_b[b][r] for r in range(R))
-                )
+                model.Add(var_sum == sum(r * D_by_b[b][r] for r in range(R)))
                 sum_idx[b] = var_sum
 
             valley_bools: List[cp_model.BoolVar] = []
@@ -472,12 +492,12 @@ class DropOffStrategyRule(Rule):
                     continue
                 valley = model.NewBoolVar(f"drop_valley_{b}")
                 # Strict mean comparisons via cross-multiplying (no division).
-                model.Add(sum_idx[b] * td[b - 1] + 1 <= sum_idx[b - 1] * td[b]).OnlyEnforceIf(
-                    valley
-                )
-                model.Add(sum_idx[b] * td[b + 1] + 1 <= sum_idx[b + 1] * td[b]).OnlyEnforceIf(
-                    valley
-                )
+                model.Add(
+                    sum_idx[b] * td[b - 1] + 1 <= sum_idx[b - 1] * td[b]
+                ).OnlyEnforceIf(valley)
+                model.Add(
+                    sum_idx[b] * td[b + 1] + 1 <= sum_idx[b + 1] * td[b]
+                ).OnlyEnforceIf(valley)
 
                 left_ub = (R - 1) * td[b - 1] * td[b]
                 right_ub = (R - 1) * td[b + 1] * td[b]
@@ -492,7 +512,9 @@ class DropOffStrategyRule(Rule):
                 ).OnlyEnforceIf(valley)
                 model.Add(right_depth == 0).OnlyEnforceIf(valley.Not())
 
-                valley_depth = model.NewIntVar(0, left_ub + right_ub, f"drop_valley_depth_{b}")
+                valley_depth = model.NewIntVar(
+                    0, left_ub + right_ub, f"drop_valley_depth_{b}"
+                )
                 model.Add(valley_depth == left_depth + right_depth)
 
                 valley_bools.append(valley)
@@ -506,7 +528,9 @@ class DropOffStrategyRule(Rule):
                 pen_count = model.NewIntVar(0, slots, "drop_valley_pen_count")
                 model.Add(pen_count == slots - valley_count)
 
-                valley_depth_total = model.NewIntVar(0, depth_ub_total, "drop_valley_depth_total")
+                valley_depth_total = model.NewIntVar(
+                    0, depth_ub_total, "drop_valley_depth_total"
+                )
                 model.Add(valley_depth_total == sum(valley_depth_vars))
                 pen_depth = model.NewIntVar(0, depth_ub_total, "drop_valley_pen_depth")
                 model.Add(pen_depth == depth_ub_total - valley_depth_total)
@@ -524,7 +548,9 @@ class DropOffStrategyRule(Rule):
             if isinstance(targets, list) and len(targets) == P:
                 from sst.rules.dropoff_helpers import ensure_drop_event_angles
 
-                drop_event_angle = ensure_drop_event_angles(model, vars, data)  # [r_full][b][a]
+                drop_event_angle = ensure_drop_event_angles(
+                    model, vars, data
+                )  # [r_full][b][a]
 
                 # Precompute per-boundary, per-angle drop counts from targets deltas.
                 td_a = [
@@ -572,8 +598,12 @@ class DropOffStrategyRule(Rule):
 
                         left_ub = (R - 1) * td_prev * td_cur
                         right_ub = (R - 1) * td_next * td_cur
-                        left_depth = model.NewIntVar(0, left_ub, f"drop_valley_left_a{a}_{b}")
-                        right_depth = model.NewIntVar(0, right_ub, f"drop_valley_right_a{a}_{b}")
+                        left_depth = model.NewIntVar(
+                            0, left_ub, f"drop_valley_left_a{a}_{b}"
+                        )
+                        right_depth = model.NewIntVar(
+                            0, right_ub, f"drop_valley_right_a{a}_{b}"
+                        )
                         model.Add(
                             left_depth
                             == sum_idx_a[b - 1][a] * td_cur - sum_idx_a[b][a] * td_prev
@@ -619,10 +649,14 @@ class DropOffStrategyRule(Rule):
                         angle_saw_terms.append((pen_depth, w_depth))
 
         # 5) PLY_DROP_ALTERNATION: same-angle adjacent-row anti-staircase penalty.
-        if strategy_id in (
-            DropOffStrategyId.PLY_DROP_ALTERNATION,
-            DropOffStrategyId.SAME_ANGLE_ORDER_BREAK,
-        ) and P >= 3:
+        if (
+            strategy_id
+            in (
+                DropOffStrategyId.PLY_DROP_ALTERNATION,
+                DropOffStrategyId.SAME_ANGLE_ORDER_BREAK,
+            )
+            and P >= 3
+        ):
             angle_is = vars.get("angle_is")
             if angle_is is not None:
                 row_map = data.get("row_map_full_to_model", list(range(R)))
@@ -636,15 +670,23 @@ class DropOffStrategyRule(Rule):
                             for a in range(4):
                                 fwd = _bool_and(
                                     model,
-                                    [drop_event[r][b], angle_is[r_m][a],
-                                     drop_event[r + 1][b + 1], angle_is[r1_m][a]],
+                                    [
+                                        drop_event[r][b],
+                                        angle_is[r_m][a],
+                                        drop_event[r + 1][b + 1],
+                                        angle_is[r1_m][a],
+                                    ],
                                     f"xpkg_f_{r}_{b}_{a}",
                                 )
                                 cross_terms.append((fwd, cross_boundary_weight))
                                 bwd = _bool_and(
                                     model,
-                                    [drop_event[r + 1][b], angle_is[r1_m][a],
-                                     drop_event[r][b + 1], angle_is[r_m][a]],
+                                    [
+                                        drop_event[r + 1][b],
+                                        angle_is[r1_m][a],
+                                        drop_event[r][b + 1],
+                                        angle_is[r_m][a],
+                                    ],
                                     f"xpkg_b_{r}_{b}_{a}",
                                 )
                                 cross_terms.append((bwd, cross_boundary_weight))
@@ -670,7 +712,9 @@ class DropOffStrategyRule(Rule):
 
                 for r in range(R - same_angle_order_window + 1):
                     for a in range(4):
-                        window_rows = [r + offset for offset in range(same_angle_order_window)]
+                        window_rows = [
+                            r + offset for offset in range(same_angle_order_window)
+                        ]
                         window_row_model = [row_map[idx] for idx in window_rows]
                         same_window = _bool_and(
                             model,
@@ -736,7 +780,9 @@ class DropOffStrategyRule(Rule):
                 self.sawtooth_terms = 0
                 self.angle_sawtooth_terms = 0
                 self.cross_boundary_terms = 0
-                self.notes.append("Drop-off disabled: scaling/caps reduced base weight to 0.")
+                self.notes.append(
+                    "Drop-off disabled: scaling/caps reduced base weight to 0."
+                )
                 return []
 
             scaled_weighted_tiers = _apply_base_weight(scaled_raw_tiers, base_weight)
@@ -774,7 +820,9 @@ class DropOffStrategyRule(Rule):
                 self.sawtooth_terms = 0
                 self.angle_sawtooth_terms = 0
                 self.cross_boundary_terms = 0
-                self.notes.append("Drop-off disabled: scaling/caps reduced base weight to 0.")
+                self.notes.append(
+                    "Drop-off disabled: scaling/caps reduced base weight to 0."
+                )
                 return []
 
             scaled_weighted_tiers = _apply_base_weight(scaled_raw_tiers, base_weight)
@@ -838,7 +886,9 @@ class DropOffStrategyRule(Rule):
                 "surface_guard": surface_terms,
             }
             self.component_weights = {
-                "same_angle_order_conflicts": max((w for _, w in order_terms), default=0),
+                "same_angle_order_conflicts": max(
+                    (w for _, w in order_terms), default=0
+                ),
                 "alternation_conflicts": max((w for _, w in cross_terms), default=0),
                 "anti_packaging": max((w for _, w in package_terms), default=0),
                 "surface_guard": max((w for _, w in surface_terms), default=0),

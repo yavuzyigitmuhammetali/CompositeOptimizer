@@ -9,7 +9,9 @@ from sst.rules.regular_distribution import RegularDistributionRule
 pytestmark = pytest.mark.unit
 
 
-def _solve_case(T, *, rules, targets, fixed_grid, time_limit_s=0.2, collect_stats=False):
+def _solve_case(
+    T, *, rules, targets, fixed_grid, time_limit_s=0.2, collect_stats=False
+):
     problem = SSTProblem(
         T=T,
         targets=targets,
@@ -198,7 +200,9 @@ def test_regular_distribution_cluster_penalty_toggle():
             },
         )
     )
-    sol_cluster = _solve_case([3], rules=[rule_cluster], targets=targets, fixed_grid=grid)
+    sol_cluster = _solve_case(
+        [3], rules=[rule_cluster], targets=targets, fixed_grid=grid
+    )
     sol_no_cluster = _solve_case(
         [3], rules=[rule_no_cluster], targets=targets, fixed_grid=grid
     )
@@ -253,9 +257,7 @@ def test_regular_distribution_scale_by_stride_brings_penalty_closer():
     penalty_unscaled = unscaled_sol.rule_report["RegularDistribution"]["penalty"]
     penalty_scaled = scaled_sol.rule_report["RegularDistribution"]["penalty"]
     assert penalty_scaled >= penalty_unscaled * 1.5
-    assert abs(penalty_scaled - penalty_legacy) < abs(
-        penalty_unscaled - penalty_legacy
-    )
+    assert abs(penalty_scaled - penalty_legacy) < abs(penalty_unscaled - penalty_legacy)
 
 
 def test_regular_distribution_zero_target_skip_reduces_model_size():

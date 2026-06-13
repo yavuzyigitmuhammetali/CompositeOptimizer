@@ -13,8 +13,22 @@ pytestmark = pytest.mark.unit
 
 def _panels() -> list[dict[str, int | str]]:
     return [
-        {"name": "P1", "count0": 1, "count90": 1, "count45": 1, "countm45": 0, "thickness": 3},
-        {"name": "P2", "count0": 1, "count90": 1, "count45": 0, "countm45": 0, "thickness": 2},
+        {
+            "name": "P1",
+            "count0": 1,
+            "count90": 1,
+            "count45": 1,
+            "countm45": 0,
+            "thickness": 3,
+        },
+        {
+            "name": "P2",
+            "count0": 1,
+            "count90": 1,
+            "count45": 0,
+            "countm45": 0,
+            "thickness": 2,
+        },
     ]
 
 
@@ -90,7 +104,14 @@ def test_drop_and_angle_conflict_rejected() -> None:
 
 def test_target_zero_guard_blocks_angle() -> None:
     panels = [
-        {"name": "P1", "count0": 4, "count90": 0, "count45": 0, "countm45": 0, "thickness": 4}
+        {
+            "name": "P1",
+            "count0": 4,
+            "count90": 0,
+            "count45": 0,
+            "countm45": 0,
+            "thickness": 4,
+        }
     ]
     state = build_paint_state(
         [{"row": 0, "panel": 0, "value": "90"}],

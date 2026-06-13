@@ -6,7 +6,13 @@ from typing import Any, Dict, Iterable, List
 
 def leaderboard_entry_fingerprint(entry: Dict[str, Any]) -> str:
     try:
-        return json.dumps(entry, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+        return json.dumps(
+            entry,
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            default=str,
+        )
     except Exception:
         return repr(entry)
 

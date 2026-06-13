@@ -22,7 +22,9 @@ def main(
     parser = argparse.ArgumentParser(description="SST CP-SAT prototype")
     parser.add_argument("--benchmark", action="store_true", help="Run benchmarks")
     parser.add_argument("--short", action="store_true", help="Run short benchmarks")
-    parser.add_argument("--pareto", action="store_true", help="Run scenario A delta sweep")
+    parser.add_argument(
+        "--pareto", action="store_true", help="Run scenario A delta sweep"
+    )
     parser.add_argument(
         "--ib-it-check",
         action="store_true",

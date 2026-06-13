@@ -8,6 +8,7 @@ from typing import Dict, List, Optional
 ANGLE_STRINGS = ["0", "90", "+45", "-45"]
 ANGLE_INDEX = {"0": 0, "90": 1, "+45": 2, "-45": 3}
 
+
 class CountsSemantics(str, Enum):
     EXACT = "EXACT"
     SPARSE = "SPARSE"

@@ -15,7 +15,9 @@ def _problematic_grid() -> list[list[str]]:
 
 
 def test_external_evaluator_generates_explanations_and_cell_findings() -> None:
-    report = evaluate_sst_detailed(grid=_problematic_grid(), panel_names=["P1", "P2", "P3"])
+    report = evaluate_sst_detailed(
+        grid=_problematic_grid(), panel_names=["P1", "P2", "P3"]
+    )
 
     assert report.rule_evaluations
     assert all(str(entry.explanation).strip() for entry in report.rule_evaluations)
@@ -26,7 +28,9 @@ def test_external_evaluator_generates_explanations_and_cell_findings() -> None:
             if finding.cells:
                 detailed_findings.append(finding)
 
-    assert detailed_findings, "Expected at least one finding with explicit cell coordinates."
+    assert detailed_findings, (
+        "Expected at least one finding with explicit cell coordinates."
+    )
     assert any(
         ("Panel" in finding.message) or ("satir" in finding.message)
         for finding in detailed_findings

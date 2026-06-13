@@ -90,7 +90,9 @@ class TestAcceptanceScenarios(unittest.TestCase):
         problem = SSTProblem(T=T, locks=locks, targets=targets)
         sol = problem.solve(time_limit_s=1.0)
         self.assertIn(sol.status, ("OPTIMAL", "FEASIBLE"))
-        self.assertEqual(validate_solution(T, sol.grid, locks=locks, targets=targets), [])
+        self.assertEqual(
+            validate_solution(T, sol.grid, locks=locks, targets=targets), []
+        )
         for (r, p), value in locks.items():
             self.assertEqual(sol.grid[r][p], value)
         for r in range(len(sol.grid)):

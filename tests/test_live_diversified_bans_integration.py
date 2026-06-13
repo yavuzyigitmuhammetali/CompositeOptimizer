@@ -53,4 +53,3 @@ def test_live_diversified_ban_prevents_exact_grid_repeat():
     assert grid2
 
     assert signature_from_grid(grid2) != signature_from_grid(grid1)
-

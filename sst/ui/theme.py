@@ -1,4 +1,5 @@
 """Centralized theme tokens and stylesheet helpers for the desktop UI."""
+
 from __future__ import annotations
 
 import sys
@@ -301,25 +302,49 @@ def build_palette(theme_id: str | None = None, tokens: ThemeTokens | None = None
         palette.setColor(group, QPalette.ColorRole.PlaceholderText, text_muted)
 
     palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Window, window)
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText, disabled)
+    palette.setColor(
+        QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText, disabled
+    )
     palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Base, surface_alt)
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.AlternateBase, surface_alt)
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ToolTipBase, surface_alt)
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ToolTipText, disabled)
+    palette.setColor(
+        QPalette.ColorGroup.Disabled, QPalette.ColorRole.AlternateBase, surface_alt
+    )
+    palette.setColor(
+        QPalette.ColorGroup.Disabled, QPalette.ColorRole.ToolTipBase, surface_alt
+    )
+    palette.setColor(
+        QPalette.ColorGroup.Disabled, QPalette.ColorRole.ToolTipText, disabled
+    )
     palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, disabled)
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Button, surface_alt)
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, disabled)
+    palette.setColor(
+        QPalette.ColorGroup.Disabled, QPalette.ColorRole.Button, surface_alt
+    )
+    palette.setColor(
+        QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, disabled
+    )
     palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.BrightText, white)
     palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Highlight, border)
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.HighlightedText, white)
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Light, surface_alt)
+    palette.setColor(
+        QPalette.ColorGroup.Disabled, QPalette.ColorRole.HighlightedText, white
+    )
+    palette.setColor(
+        QPalette.ColorGroup.Disabled, QPalette.ColorRole.Light, surface_alt
+    )
     palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Midlight, border)
     palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Mid, border)
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Dark, border_strong)
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Shadow, border_strong)
+    palette.setColor(
+        QPalette.ColorGroup.Disabled, QPalette.ColorRole.Dark, border_strong
+    )
+    palette.setColor(
+        QPalette.ColorGroup.Disabled, QPalette.ColorRole.Shadow, border_strong
+    )
     palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Link, info)
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.LinkVisited, accent)
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.PlaceholderText, disabled)
+    palette.setColor(
+        QPalette.ColorGroup.Disabled, QPalette.ColorRole.LinkVisited, accent
+    )
+    palette.setColor(
+        QPalette.ColorGroup.Disabled, QPalette.ColorRole.PlaceholderText, disabled
+    )
     return palette
 
 
@@ -399,7 +424,9 @@ class _WindowSurfacePolisher:
         self.filter = _Filter(app)
 
 
-def build_stylesheet(theme_id: str | None = None, tokens: ThemeTokens | None = None) -> str:
+def build_stylesheet(
+    theme_id: str | None = None, tokens: ThemeTokens | None = None
+) -> str:
     """Build application-wide QSS from semantic tokens."""
     normalized = normalize_theme_id(theme_id)
     t = tokens or tokens_for_theme(normalized)

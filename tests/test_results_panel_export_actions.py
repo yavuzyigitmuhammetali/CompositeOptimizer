@@ -68,8 +68,12 @@ def test_results_panel_export_json_png_and_open_folder_for_selected_leaderboard_
     QTest.qWait(10)
 
     # Avoid modal dialogs in tests.
-    monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: None, raising=True)
-    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: None, raising=True)
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda *args, **kwargs: None, raising=True
+    )
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *args, **kwargs: None, raising=True
+    )
 
     out_json = tmp_path / "export.json"
 
@@ -100,9 +104,16 @@ def test_results_panel_export_json_png_and_open_folder_for_selected_leaderboard_
     open_calls = []
     import subprocess
 
-    monkeypatch.setattr(subprocess, "run", lambda args, **kwargs: open_calls.append(args), raising=True)
+    monkeypatch.setattr(
+        subprocess, "run", lambda args, **kwargs: open_calls.append(args), raising=True
+    )
     if hasattr(os, "startfile"):
-        monkeypatch.setattr(os, "startfile", lambda path: open_calls.append(["startfile", path]), raising=False)
+        monkeypatch.setattr(
+            os,
+            "startfile",
+            lambda path: open_calls.append(["startfile", path]),
+            raising=False,
+        )
 
     panel._on_open_folder()
     assert open_calls, "Expected an OS open call"
@@ -130,8 +141,12 @@ def test_results_panel_uses_panel_headers_with_ply_counts_for_grid_and_png_expor
         lambda **kwargs: None,
         raising=True,
     )
-    monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: None, raising=True)
-    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: None, raising=True)
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda *args, **kwargs: None, raising=True
+    )
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *args, **kwargs: None, raising=True
+    )
 
     entry = {
         "signature": "sig-header",
@@ -195,8 +210,12 @@ def test_results_panel_exports_selected_leaderboard_entry_to_excel(
     panel.show()
     QTest.qWait(10)
 
-    monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: None, raising=True)
-    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: None, raising=True)
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda *args, **kwargs: None, raising=True
+    )
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *args, **kwargs: None, raising=True
+    )
 
     entry = {
         "signature": "sig-excel",
@@ -260,14 +279,17 @@ def test_results_panel_exports_selected_leaderboard_entry_to_excel(
         fill_rgb_by_id: list[str | None] = []
         for fill in fills.findall("a:fill", ns):
             pattern_fill = fill.find("a:patternFill", ns)
-            fg_color = pattern_fill.find("a:fgColor", ns) if pattern_fill is not None else None
-            fill_rgb_by_id.append(fg_color.attrib.get("rgb") if fg_color is not None else None)
+            fg_color = (
+                pattern_fill.find("a:fgColor", ns) if pattern_fill is not None else None
+            )
+            fill_rgb_by_id.append(
+                fg_color.attrib.get("rgb") if fg_color is not None else None
+            )
 
         cell_xfs = styles_root.find("a:cellXfs", ns)
         assert cell_xfs is not None
         fill_id_by_style = [
-            int(xf.attrib.get("fillId", "0"))
-            for xf in cell_xfs.findall("a:xf", ns)
+            int(xf.attrib.get("fillId", "0")) for xf in cell_xfs.findall("a:xf", ns)
         ]
 
         grid_xml = archive.read("xl/worksheets/sheet2.xml").decode("utf-8")

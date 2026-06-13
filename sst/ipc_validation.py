@@ -56,7 +56,10 @@ def validate_run_event(event: Any) -> Tuple[bool, str]:
             return False, f"{event_type}.payload.payload must be an object"
         leaderboard = payload.get("leaderboard")
         if leaderboard is not None and not isinstance(leaderboard, list):
-            return False, f"{event_type}.payload.leaderboard must be a list when present"
+            return (
+                False,
+                f"{event_type}.payload.leaderboard must be a list when present",
+            )
         return True, ""
 
     if event_type == "LIVE_PHASE_CHANGED":
@@ -89,12 +92,20 @@ def validate_run_event(event: Any) -> Tuple[bool, str]:
                 return False, err
         reason = payload.get("reason")
         if not isinstance(reason, str) or not reason:
-            return False, "LIVE_NEXT_TRIGGERED.payload.reason must be a non-empty string"
+            return (
+                False,
+                "LIVE_NEXT_TRIGGERED.payload.reason must be a non-empty string",
+            )
         # best_penalty_at_trigger may be None.
         return True, ""
 
     if event_type in {"TEST_RUN_STOPPED", "LIVE_RUN_STOPPED"}:
-        for key in ("run_id", "stop_time_ms", "total_solutions_seen", "unique_solutions_seen"):
+        for key in (
+            "run_id",
+            "stop_time_ms",
+            "total_solutions_seen",
+            "unique_solutions_seen",
+        ):
             err = require_int(key)
             if err:
                 return False, err

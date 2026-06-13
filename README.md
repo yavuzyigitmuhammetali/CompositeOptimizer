@@ -22,9 +22,9 @@ Basic Mode requires exact counts per panel (targets must sum to T for every pane
 Deprecated (UI): `single_best`, `timed`, and `n_best` are still supported by the engine/API, but the Desktop UI now encourages streaming modes (`LIVE` / `TEST`) for interactive workflows.
 
 ```python
-from sst.solve import StopToken, solve_n_best, solve_single_best, solve_timed
-from sst_cp_sat import RuleConfig, SSTProblem
+from sst.model import RuleConfig
 from sst.rules.same_angle_adjacency import SameAngleAdjacencyRule
+from sst.solve import SSTProblem, StopToken, solve_n_best, solve_single_best, solve_timed
 
 targets = [{"0": 1, "90": 1, "+45": 1, "-45": 1}]
 rules = [SameAngleAdjacencyRule(RuleConfig(mode="SOFT", weight=1))]
@@ -47,6 +47,10 @@ nbest = solve_n_best(
     store_non_improving=True,
 )
 ```
+
+Compatibility modules `sst_cp_sat.py` and `sst_scoring.py` remain available for
+legacy scripts, tests, and older documentation. New code should import directly
+from `sst.model`, `sst.rules`, `sst.solve`, and `sst.scoring`.
 
 ## Basic Mode API (UI-Ready)
 For the stable Basic Mode API entrypoint, schema, and examples, see:

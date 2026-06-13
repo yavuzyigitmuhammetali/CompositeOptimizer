@@ -129,13 +129,20 @@ class RunController:
     def _uses_session_bans(mode: Optional[RunMode]) -> bool:
         return mode in (RunMode.LIVE_DIVERSIFIED, RunMode.LIVE_SMART)
 
-    def start_test(self, *, base_request: Dict[str, Any], top_n: int, seed: int) -> None:
+    def start_test(
+        self, *, base_request: Dict[str, Any], top_n: int, seed: int
+    ) -> None:
         with self._lock:
             if self.is_running():
                 raise RuntimeError("A run is already active.")
-            base_solve = base_request.get("solve") if isinstance(base_request, dict) else {}
+            base_solve = (
+                base_request.get("solve") if isinstance(base_request, dict) else {}
+            )
             requested_workers = None
-            if isinstance(base_solve, dict) and base_solve.get("num_search_workers") is not None:
+            if (
+                isinstance(base_solve, dict)
+                and base_solve.get("num_search_workers") is not None
+            ):
                 try:
                     requested_workers = int(base_solve.get("num_search_workers"))
                 except Exception:
@@ -167,7 +174,9 @@ class RunController:
             if requested_workers is not None:
                 payload["requested_num_search_workers"] = requested_workers
                 if requested_workers != effective_workers:
-                    payload["note"] = "TEST mode forces workers=1 due to OR-Tools limitations."
+                    payload["note"] = (
+                        "TEST mode forces workers=1 due to OR-Tools limitations."
+                    )
 
             self._emit({"type": "TEST_RUN_STARTED", "payload": payload})
 
@@ -278,7 +287,9 @@ class RunController:
             self._start_time_ms = self._now_ms()
 
             job_id = self._new_job_id_locked()
-            request = self._build_worker_request_locked(mode="live_diversified", seed=self._seed)
+            request = self._build_worker_request_locked(
+                mode="live_diversified", seed=self._seed
+            )
             self._worker.start(job_id=job_id, request=request)
 
             self._emit(
@@ -351,7 +362,9 @@ class RunController:
             self._start_time_ms = self._now_ms()
 
             job_id = self._new_job_id_locked()
-            request = self._build_worker_request_locked(mode="live_smart", seed=self._seed)
+            request = self._build_worker_request_locked(
+                mode="live_smart", seed=self._seed
+            )
             self._worker.start(job_id=job_id, request=request)
 
             self._emit(
@@ -418,7 +431,8 @@ class RunController:
                 return
             reason = (
                 LiveNextReason.NO_FEASIBLE_MANUAL
-                if self._phase == LivePhase.FINDING_FIRST and self._first_solution_time_ms is None
+                if self._phase == LivePhase.FINDING_FIRST
+                and self._first_solution_time_ms is None
                 else LiveNextReason.MANUAL
             )
             self._trigger_next_locked(reason)
@@ -448,7 +462,9 @@ class RunController:
                     return
                 if self._auto_next_time_max_sec > 0:
                     elapsed_since_first_ms = now - self._first_solution_time_ms
-                    if elapsed_since_first_ms >= int(self._auto_next_time_max_sec * 1000):
+                    if elapsed_since_first_ms >= int(
+                        self._auto_next_time_max_sec * 1000
+                    ):
                         self._trigger_next_locked(LiveNextReason.TIME)
                         return
                 if self._auto_next_time_sec <= 0:
@@ -464,7 +480,10 @@ class RunController:
                 self._trigger_next_locked(LiveNextReason.PERFECT_ZERO)
                 return
 
-            if self._auto_next_penalty > 0 and self._best_penalty_so_far <= self._auto_next_penalty:
+            if (
+                self._auto_next_penalty > 0
+                and self._best_penalty_so_far <= self._auto_next_penalty
+            ):
                 self._trigger_next_locked(LiveNextReason.PENALTY)
                 return
 
@@ -594,7 +613,10 @@ class RunController:
             if self._best_penalty_so_far == 0:
                 self._trigger_next_locked(LiveNextReason.PERFECT_ZERO)
                 return
-            if self._auto_next_penalty > 0 and self._best_penalty_so_far <= self._auto_next_penalty:
+            if (
+                self._auto_next_penalty > 0
+                and self._best_penalty_so_far <= self._auto_next_penalty
+            ):
                 self._trigger_next_locked(LiveNextReason.PENALTY)
                 return
             if self._auto_next_time_sec > 0:
@@ -670,7 +692,9 @@ class RunController:
             if requested_workers_i is not None and requested_workers_i != 1:
                 solve["num_search_workers_requested"] = requested_workers_i
             solve["num_search_workers"] = 1
-            solve["workers_note"] = "TEST mode forces workers=1 due to OR-Tools enumerate_all_solutions limitations."
+            solve["workers_note"] = (
+                "TEST mode forces workers=1 due to OR-Tools enumerate_all_solutions limitations."
+            )
         mode_l = str(mode).lower()
         if mode_l in {"live", "live_diversified", "live_smart"}:
             solve["objective"] = "on"
@@ -687,13 +711,17 @@ class RunController:
         return base
 
     def _effective_time_sec_locked(self) -> int:
-        effective = int(self._auto_next_time_base_sec) + int(self._next_count) * int(self._auto_next_time_step_sec)
+        effective = int(self._auto_next_time_base_sec) + int(self._next_count) * int(
+            self._auto_next_time_step_sec
+        )
         if int(self._auto_next_time_max_sec) > 0:
             effective = min(effective, int(self._auto_next_time_max_sec))
         return max(0, int(effective))
 
     def _effective_penalty_locked(self) -> int:
-        effective = int(self._auto_next_penalty_base) + int(self._next_count) * int(self._auto_next_penalty_step)
+        effective = int(self._auto_next_penalty_base) + int(self._next_count) * int(
+            self._auto_next_penalty_step
+        )
         if int(self._auto_next_penalty_max) > 0:
             effective = min(effective, int(self._auto_next_penalty_max))
         return max(0, int(effective))
@@ -719,7 +747,9 @@ class RunController:
             return bool(artifacts.get("symmetry_line", True))
         return True
 
-    def _compute_soft_penalty(self, payload: Dict[str, Any]) -> tuple[int, Dict[str, int]]:
+    def _compute_soft_penalty(
+        self, payload: Dict[str, Any]
+    ) -> tuple[int, Dict[str, int]]:
         rule_report = payload.get("rule_report") or {}
         if isinstance(rule_report, dict) and rule_report:
             breakdown: Dict[str, int] = {}
@@ -813,7 +843,9 @@ class RunController:
             out_dir = artifacts.get("output_dir")
             if isinstance(out_dir, str) and out_dir:
                 payload_for_ui.setdefault("artifacts_dir", out_dir)
-                payload_for_ui.setdefault("request_path", str(Path(out_dir) / "request.json"))
+                payload_for_ui.setdefault(
+                    "request_path", str(Path(out_dir) / "request.json")
+                )
                 payload_for_ui.setdefault(
                     "solution_dir",
                     str(Path(out_dir) / f"solution_{self._solution_id:04d}"),
@@ -892,7 +924,11 @@ class RunController:
                 best = self._best_penalty_so_far
                 if best == 0:
                     self._trigger_next_locked(LiveNextReason.PERFECT_ZERO)
-                elif best is not None and self._auto_next_penalty > 0 and best <= self._auto_next_penalty:
+                elif (
+                    best is not None
+                    and self._auto_next_penalty > 0
+                    and best <= self._auto_next_penalty
+                ):
                     self._trigger_next_locked(LiveNextReason.PENALTY)
 
     def _handle_done_locked(self, done_payload: Dict[str, Any]) -> None:
@@ -1041,7 +1077,11 @@ class RunController:
             if best_entry is not None:
                 payload = best_entry.get("payload")
                 no_good = payload.get("no_good") if isinstance(payload, dict) else None
-                if isinstance(no_good, dict) and "angle" in no_good and "active" in no_good:
+                if (
+                    isinstance(no_good, dict)
+                    and "angle" in no_good
+                    and "active" in no_good
+                ):
                     self._session_bans.append(deepcopy(no_good))
                     self._ban_count += 1
             self._next_count += 1
@@ -1052,8 +1092,8 @@ class RunController:
         elapsed_since_first_solution_sec = None
         if self._first_solution_time_ms is not None:
             elapsed_since_first_solution_sec = (
-                (self._now_ms() - self._first_solution_time_ms) / 1000.0
-            )
+                self._now_ms() - self._first_solution_time_ms
+            ) / 1000.0
         pending = _PendingNext(
             reason=reason,
             seed_old=seed_old,

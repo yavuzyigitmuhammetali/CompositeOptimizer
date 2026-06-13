@@ -14,9 +14,7 @@ _XML_NS_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationshi
 _PKG_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
 
 _INVALID_SHEET_CHARS = re.compile(r"[\[\]:*?/\\]")
-_INVALID_XML_CHARS = re.compile(
-    r"[\x00-\x08\x0B\x0C\x0E-\x1F]"
-)
+_INVALID_XML_CHARS = re.compile(r"[\x00-\x08\x0B\x0C\x0E-\x1F]")
 
 
 @dataclass(frozen=True)
@@ -62,15 +60,22 @@ def write_workbook(output_path: str | Path, sheets: Sequence[WorksheetSpec]) -> 
     destination.parent.mkdir(parents=True, exist_ok=True)
 
     prepared_sheets = _prepare_sheets(sheets)
-    timestamp = datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    timestamp = (
+        datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    )
 
     with ZipFile(destination, "w", compression=ZIP_DEFLATED) as archive:
-        archive.writestr("[Content_Types].xml", _content_types_xml(len(prepared_sheets)))
+        archive.writestr(
+            "[Content_Types].xml", _content_types_xml(len(prepared_sheets))
+        )
         archive.writestr("_rels/.rels", _package_relationships_xml())
         archive.writestr("docProps/app.xml", _app_properties_xml())
         archive.writestr("docProps/core.xml", _core_properties_xml(timestamp))
         archive.writestr("xl/workbook.xml", _workbook_xml(prepared_sheets))
-        archive.writestr("xl/_rels/workbook.xml.rels", _workbook_relationships_xml(len(prepared_sheets)))
+        archive.writestr(
+            "xl/_rels/workbook.xml.rels",
+            _workbook_relationships_xml(len(prepared_sheets)),
+        )
         archive.writestr("xl/styles.xml", _styles_xml())
         for sheet_index, sheet in enumerate(prepared_sheets, start=1):
             archive.writestr(
@@ -83,7 +88,9 @@ def _prepare_sheets(sheets: Sequence[WorksheetSpec]) -> list[WorksheetSpec]:
     used_names: set[str] = set()
     prepared: list[WorksheetSpec] = []
     for index, sheet in enumerate(sheets, start=1):
-        sheet_name = _unique_sheet_name(str(sheet.name or f"Sheet {index}"), used_names, index)
+        sheet_name = _unique_sheet_name(
+            str(sheet.name or f"Sheet {index}"), used_names, index
+        )
         prepared.append(
             WorksheetSpec(
                 name=sheet_name,
@@ -136,7 +143,7 @@ def _content_types_xml(sheet_count: int) -> str:
         '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
         '<Default Extension="xml" ContentType="application/xml"/>'
-        f'{"".join(overrides)}'
+        f"{''.join(overrides)}"
         "</Types>"
     )
 
@@ -171,7 +178,7 @@ def _app_properties_xml() -> str:
 def _core_properties_xml(timestamp: str) -> str:
     return (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<cp:coreProperties '
+        "<cp:coreProperties "
         'xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
         'xmlns:dc="http://purl.org/dc/elements/1.1/" '
         'xmlns:dcterms="http://purl.org/dc/terms/" '
@@ -196,7 +203,7 @@ def _workbook_xml(sheets: Sequence[WorksheetSpec]) -> str:
         f'<workbook xmlns="{_XML_NS_MAIN}" xmlns:r="{_XML_NS_REL}">'
         "<workbookPr/>"
         '<bookViews><workbookView xWindow="0" yWindow="0" windowWidth="28800" windowHeight="17280"/></bookViews>'
-        f'<sheets>{"".join(sheet_nodes)}</sheets>'
+        f"<sheets>{''.join(sheet_nodes)}</sheets>"
         "</workbook>"
     )
 
@@ -218,7 +225,7 @@ def _workbook_relationships_xml(sheet_count: int) -> str:
     return (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         f'<Relationships xmlns="{_PKG_REL_NS}">'
-        f'{"".join(relationships)}'
+        f"{''.join(relationships)}"
         "</Relationships>"
     )
 
@@ -241,14 +248,14 @@ def _styles_xml() -> str:
         '<fill><patternFill patternType="solid"><fgColor rgb="FF43A047"/><bgColor indexed="64"/></patternFill></fill>'
         "</fills>"
         '<borders count="2">'
-        '<border><left/><right/><top/><bottom/><diagonal/></border>'
-        '<border>'
+        "<border><left/><right/><top/><bottom/><diagonal/></border>"
+        "<border>"
         '<left style="thin"><color rgb="FF2E2E2E"/></left>'
         '<right style="thin"><color rgb="FF2E2E2E"/></right>'
         '<top style="thin"><color rgb="FF2E2E2E"/></top>'
         '<bottom style="thin"><color rgb="FF2E2E2E"/></bottom>'
-        '<diagonal/>'
-        '</border>'
+        "<diagonal/>"
+        "</border>"
         "</borders>"
         '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
         '<cellXfs count="16">'
@@ -321,7 +328,7 @@ def _worksheet_xml(sheet: WorksheetSpec) -> str:
             _cell_xml(cell=cell, row_index=row_index, col_index=col_index)
             for col_index, cell in enumerate(row, start=1)
         ]
-        row_nodes.append(f'<row {" ".join(row_attrs)}>{"".join(cell_nodes)}</row>')
+        row_nodes.append(f"<row {' '.join(row_attrs)}>{''.join(cell_nodes)}</row>")
 
     cols_xml = ""
     if sheet.column_widths:
@@ -333,7 +340,7 @@ def _worksheet_xml(sheet: WorksheetSpec) -> str:
                 f'<col min="{col_index}" max="{col_index}" width="{float(width):g}" customWidth="1"/>'
             )
         if columns:
-            cols_xml = f'<cols>{"".join(columns)}</cols>'
+            cols_xml = f"<cols>{''.join(columns)}</cols>"
 
     sheet_views = '<sheetViews><sheetView workbookViewId="0">'
     if sheet.freeze_top_row and row_count > 0:
@@ -350,7 +357,7 @@ def _worksheet_xml(sheet: WorksheetSpec) -> str:
         f"{sheet_views}"
         '<sheetFormatPr defaultRowHeight="15"/>'
         f"{cols_xml}"
-        f'<sheetData>{"".join(row_nodes)}</sheetData>'
+        f"<sheetData>{''.join(row_nodes)}</sheetData>"
         "</worksheet>"
     )
 

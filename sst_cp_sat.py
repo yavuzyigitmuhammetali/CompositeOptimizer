@@ -1,3 +1,10 @@
+"""Backward-compatible CP-SAT facade for legacy imports.
+
+New code should prefer importing from `sst.model`, `sst.rules`, and `sst.solve`.
+This module remains intentionally import-compatible for existing scripts, tests,
+and documentation.
+"""
+
 from __future__ import annotations
 
 import math
@@ -7,6 +14,7 @@ from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 from ortools.sat.python import cp_model
 
+from sst.model.normalization import normalize_targets
 from sst.model.types import ANGLE_INDEX, ANGLE_STRINGS, RuleConfig, SSTSolution
 from sst.model.adjacency import build_adjacency
 from sst.model.constraints import add_core_constraints
@@ -48,28 +56,11 @@ from sst.solve.pareto import run_scenario_a_interlaminar_check, run_scenario_a_p
 def _angle_to_str(index: int) -> str:
     return ANGLE_STRINGS[index]
 
+
 def _normalize_targets_for_validation(
     targets: Optional[Sequence[object]], panel_count: int
 ) -> List[List[int]]:
-    if targets is None:
-        return []
-    if len(targets) != panel_count:
-        raise ValueError("targets length must match panel count")
-    normalized = []
-    for entry in targets:
-        if isinstance(entry, dict):
-            counts = [0, 0, 0, 0]
-            for key, val in entry.items():
-                idx = _normalize_angle_value(key)
-                if idx is None:
-                    raise ValueError("DROP not allowed in targets")
-                counts[idx] = int(val)
-            normalized.append(counts)
-        else:
-            if len(entry) != 4:
-                raise ValueError("targets entries must have 4 values")
-            normalized.append([int(v) for v in entry])
-    return normalized
+    return normalize_targets(targets, panel_count, missing="empty")
 
 
 def validate_solution(
@@ -133,9 +124,7 @@ def validate_solution(
         idx = _normalize_angle_value(value)
         expected = "DROP" if idx is None else _angle_to_str(idx)
         if grid[r][p] != expected:
-            errors.append(
-                f"Lock mismatch at ({r},{p}): {grid[r][p]} != {expected}."
-            )
+            errors.append(f"Lock mismatch at ({r},{p}): {grid[r][p]} != {expected}.")
 
     shear_bad = 0
     coupling_bad = 0
@@ -155,9 +144,7 @@ def validate_solution(
             opposite = "-45" if angle == "+45" else "+45"
             prev_angle = grid[active_rows[idx - 1]][p] if idx > 0 else None
             next_angle = (
-                grid[active_rows[idx + 1]][p]
-                if idx + 1 < len(active_rows)
-                else None
+                grid[active_rows[idx + 1]][p] if idx + 1 < len(active_rows) else None
             )
             if not ((prev_angle == opposite) or (next_angle == opposite)):
                 coupling_bad += 1
@@ -175,6 +162,52 @@ def validate_solution(
             )
 
     return errors
+
+
+__all__ = [
+    "ANGLE_INDEX",
+    "ANGLE_STRINGS",
+    "BalanceRule",
+    "BucklingPlacementRule",
+    "CouplingRule",
+    "Dict",
+    "DropOffPackageRule",
+    "DropOffPairingRule",
+    "DropOffStrategyRule",
+    "DropOffSymmetryRule",
+    "DropOffUniformRule",
+    "ExternalPliesRule",
+    "GeneralDisorientationRule",
+    "InterlaminarShearRule",
+    "LateralBendingRule",
+    "List",
+    "MaxGroupingRule",
+    "NoSurfaceDropRule",
+    "Optional",
+    "OrientationPercentageRule",
+    "RegularDistributionRule",
+    "Rule",
+    "RuleConfig",
+    "SSTProblem",
+    "SSTSolution",
+    "SameAngleAdjacencyRule",
+    "Sequence",
+    "Set",
+    "SymmetryRule",
+    "Tuple",
+    "build_adjacency",
+    "add_core_constraints",
+    "build_variables",
+    "cp_model",
+    "math",
+    "run_benchmarks",
+    "run_scenario_a_interlaminar_check",
+    "run_scenario_a_pareto",
+    "scale_lexicographic_tiers",
+    "time",
+    "unittest",
+    "validate_solution",
+]
 
 
 if __name__ == "__main__":

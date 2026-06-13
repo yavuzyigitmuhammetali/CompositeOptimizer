@@ -77,7 +77,9 @@ def test_settings_menu_toggles_developer_mode_and_console(qapp):
 
 
 @pytest.mark.smoke
-def test_settings_menu_rule_weight_max_defaults_to_1000_and_is_adjustable(qapp, monkeypatch):
+def test_settings_menu_rule_weight_max_defaults_to_1000_and_is_adjustable(
+    qapp, monkeypatch
+):
     from PySide6.QtCore import QSettings
     from PySide6.QtTest import QTest
 
@@ -230,7 +232,9 @@ def test_settings_menu_open_dialog_action_applies_preferences(qapp, monkeypatch)
         manager = get_translation_manager(qapp)
         manager.set_language(LANGUAGE_EN_US, persist=False)
 
-        window = MainWindow(worker_client=_FakeWorkerClient(), translation_manager=manager)
+        window = MainWindow(
+            worker_client=_FakeWorkerClient(), translation_manager=manager
+        )
         window.show()
         QTest.qWait(20)
         assert window._header_settings_button.isVisible()
@@ -374,13 +378,21 @@ def test_settings_menu_theme_selection_applies_runtime_stylesheet(qapp):
 def test_night_theme_styles_explicit_input_surfaces_and_borders():
     from PySide6.QtGui import QPalette
 
-    from sst.ui.theme import THEME_NIGHT, build_palette, build_stylesheet, tokens_for_theme
+    from sst.ui.theme import (
+        THEME_NIGHT,
+        build_palette,
+        build_stylesheet,
+        tokens_for_theme,
+    )
 
     stylesheet = build_stylesheet(THEME_NIGHT)
     tokens = tokens_for_theme(THEME_NIGHT)
     palette = build_palette(THEME_NIGHT)
 
-    assert "QAbstractSpinBox, QComboBox, QLineEdit, QTextEdit, QPlainTextEdit" in stylesheet
+    assert (
+        "QAbstractSpinBox, QComboBox, QLineEdit, QTextEdit, QPlainTextEdit"
+        in stylesheet
+    )
     assert "QTableWidget, QListWidget" in stylesheet
     assert "QWidget {\n    color:" in stylesheet
     assert "QWidget#centralRoot" in stylesheet
@@ -395,11 +407,14 @@ def test_night_theme_styles_explicit_input_surfaces_and_borders():
     assert "file:" not in stylesheet
     assert "QComboBox QAbstractItemView" in stylesheet
     assert "QCheckBox::indicator, QRadioButton::indicator" in stylesheet
-    assert "QCheckBox::indicator:checked, QCheckBox::indicator:indeterminate, QRadioButton::indicator:checked" in stylesheet
+    assert (
+        "QCheckBox::indicator:checked, QCheckBox::indicator:indeterminate, QRadioButton::indicator:checked"
+        in stylesheet
+    )
     assert "QScrollBar:vertical" in stylesheet
     assert "QScrollBar:horizontal" in stylesheet
     assert "QScrollBar::handle:vertical:pressed" in stylesheet
-    assert 'QDialog#contextHelpDialog' in stylesheet
+    assert "QDialog#contextHelpDialog" in stylesheet
     assert 'QLabel[helpTitle="true"]' in stylesheet
     assert "image: none;" in stylesheet
     assert "background-color: transparent;" in stylesheet
@@ -407,8 +422,14 @@ def test_night_theme_styles_explicit_input_surfaces_and_borders():
     assert f"border: 1px solid {tokens.colors.border_strong};" in stylesheet
     assert f"border: 1px solid {tokens.colors.accent};" in stylesheet
 
-    assert palette.color(QPalette.ColorRole.Window).name().lower() == tokens.colors.background.lower()
-    assert palette.color(QPalette.ColorRole.Base).name().lower() == tokens.colors.surface.lower()
+    assert (
+        palette.color(QPalette.ColorRole.Window).name().lower()
+        == tokens.colors.background.lower()
+    )
+    assert (
+        palette.color(QPalette.ColorRole.Base).name().lower()
+        == tokens.colors.surface.lower()
+    )
     assert palette.color(QPalette.ColorRole.AlternateBase).name().lower() == (
         tokens.colors.surface_alt.lower()
     )

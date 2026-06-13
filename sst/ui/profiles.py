@@ -1,4 +1,5 @@
 """Persistent profile storage for left-side UI configuration scopes."""
+
 from __future__ import annotations
 
 import json
@@ -95,7 +96,11 @@ class ProfileScopeStore:
                 profiles[profile.name] = profile
 
         active_profile_name = raw.get("active_profile_name")
-        active = str(active_profile_name).strip() if isinstance(active_profile_name, str) else None
+        active = (
+            str(active_profile_name).strip()
+            if isinstance(active_profile_name, str)
+            else None
+        )
         if active and active not in profiles:
             active = None
         return cls(profiles=profiles, active_profile_name=active)
@@ -109,8 +114,7 @@ class UiProfilesStore:
         return {
             "version": PROFILE_STORE_VERSION,
             "scopes": {
-                scope_id: self.scope(scope_id).to_dict()
-                for scope_id in PROFILE_SCOPES
+                scope_id: self.scope(scope_id).to_dict() for scope_id in PROFILE_SCOPES
             },
         }
 
@@ -119,7 +123,9 @@ class UiProfilesStore:
 
     @classmethod
     def empty(cls) -> "UiProfilesStore":
-        return cls(scopes={scope_id: ProfileScopeStore.empty() for scope_id in PROFILE_SCOPES})
+        return cls(
+            scopes={scope_id: ProfileScopeStore.empty() for scope_id in PROFILE_SCOPES}
+        )
 
 
 class UiProfilesRepository:
@@ -193,11 +199,17 @@ class UiProfilesRepository:
                 continue
             payload = legacy.payload if isinstance(legacy.payload, dict) else {}
             rule_payload = {
-                "rules": payload.get("rules") if isinstance(payload.get("rules"), list) else [],
-                "drop_off": payload.get("drop_off") if isinstance(payload.get("drop_off"), dict) else {},
+                "rules": payload.get("rules")
+                if isinstance(payload.get("rules"), list)
+                else [],
+                "drop_off": payload.get("drop_off")
+                if isinstance(payload.get("drop_off"), dict)
+                else {},
             }
             basic_payload = {
-                "panels": payload.get("panels") if isinstance(payload.get("panels"), list) else [],
+                "panels": payload.get("panels")
+                if isinstance(payload.get("panels"), list)
+                else [],
             }
             rule_profiles[legacy.name] = UiProfile(
                 name=legacy.name,
@@ -213,9 +225,15 @@ class UiProfilesRepository:
             )
 
         legacy_active = raw.get("active_profile_name")
-        active_name = str(legacy_active).strip() if isinstance(legacy_active, str) else None
-        active_rule = active_name if active_name and active_name in rule_profiles else None
-        active_basic = active_name if active_name and active_name in basic_profiles else None
+        active_name = (
+            str(legacy_active).strip() if isinstance(legacy_active, str) else None
+        )
+        active_rule = (
+            active_name if active_name and active_name in rule_profiles else None
+        )
+        active_basic = (
+            active_name if active_name and active_name in basic_profiles else None
+        )
         return UiProfilesStore(
             scopes={
                 PROFILE_SCOPE_RULE_SET: ProfileScopeStore(
@@ -242,7 +260,9 @@ def _default_store_path() -> Path:
     if override:
         return Path(override).expanduser().resolve()
 
-    config_root = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppConfigLocation)
+    config_root = QStandardPaths.writableLocation(
+        QStandardPaths.StandardLocation.AppConfigLocation
+    )
     if config_root:
         return Path(config_root) / "left_ui_profiles.json"
 

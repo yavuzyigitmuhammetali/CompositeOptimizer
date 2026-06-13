@@ -52,7 +52,8 @@ class CouplingRule(Rule):
                 model.NewBoolVar(f"couple_prev_plus_{p}_{i}") for i in range(R_full + 1)
             ]
             prev_minus = [
-                model.NewBoolVar(f"couple_prev_minus_{p}_{i}") for i in range(R_full + 1)
+                model.NewBoolVar(f"couple_prev_minus_{p}_{i}")
+                for i in range(R_full + 1)
             ]
             model.Add(prev_has[0] == 0)
             model.Add(prev_plus[0] == 0)
@@ -73,7 +74,8 @@ class CouplingRule(Rule):
                 model.NewBoolVar(f"couple_next_plus_{p}_{i}") for i in range(R_full + 1)
             ]
             next_minus = [
-                model.NewBoolVar(f"couple_next_minus_{p}_{i}") for i in range(R_full + 1)
+                model.NewBoolVar(f"couple_next_minus_{p}_{i}")
+                for i in range(R_full + 1)
             ]
             model.Add(next_has[R_full] == 0)
             model.Add(next_plus[R_full] == 0)
@@ -137,9 +139,9 @@ class CouplingRule(Rule):
                         model.Add(next_inband[r_full] == 1).OnlyEnforceIf(kept)
                     else:
                         model.Add(next_inband[r_full] == 0).OnlyEnforceIf(kept)
-                    model.Add(next_inband[r_full] == next_inband[r_full + 1]).OnlyEnforceIf(
-                        kept.Not()
-                    )
+                    model.Add(
+                        next_inband[r_full] == next_inband[r_full + 1]
+                    ).OnlyEnforceIf(kept.Not())
 
             for r_full in range(R_full):
                 r_idx = map_row(r_full)
@@ -310,12 +312,22 @@ class CouplingRule(Rule):
 
                 violation_plus = _bool_and(
                     model,
-                    [gate, angle_is[r_idx][plus_idx], prev_minus.Not(), next_minus.Not()],
+                    [
+                        gate,
+                        angle_is[r_idx][plus_idx],
+                        prev_minus.Not(),
+                        next_minus.Not(),
+                    ],
                     f"couple_violation_plus_{p}_{r}",
                 )
                 violation_minus = _bool_and(
                     model,
-                    [gate, angle_is[r_idx][minus_idx], prev_plus.Not(), next_plus.Not()],
+                    [
+                        gate,
+                        angle_is[r_idx][minus_idx],
+                        prev_plus.Not(),
+                        next_plus.Not(),
+                    ],
                     f"couple_violation_minus_{p}_{r}",
                 )
                 violations.extend([violation_plus, violation_minus])

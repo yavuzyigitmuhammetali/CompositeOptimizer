@@ -78,8 +78,12 @@ def test_results_panel_exports_replaced_solver_entries_and_manual_variants(
     panel.show()
     QTest.qWait(10)
 
-    monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: None, raising=True)
-    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: None, raising=True)
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda *args, **kwargs: None, raising=True
+    )
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *args, **kwargs: None, raising=True
+    )
 
     panel.reset_session()
     panel.on_live_run_started(run_id=10, seed=129)
@@ -117,10 +121,14 @@ def test_results_panel_exports_replaced_solver_entries_and_manual_variants(
     )
     panel._on_save_run()
 
-    exported_solver = json.loads((out_run / "solution_1_1.json").read_text(encoding="utf-8"))
+    exported_solver = json.loads(
+        (out_run / "solution_1_1.json").read_text(encoding="utf-8")
+    )
     assert exported_solver["entry"]["payload"]["grid"] == replaced_grid
     assert exported_solver["entry"]["manual_edit"]["save_mode"] == "replace"
-    assert exported_solver["entry"]["manual_edit"]["change_notes"] == ["Swapped the two plies."]
+    assert exported_solver["entry"]["manual_edit"]["change_notes"] == [
+        "Swapped the two plies."
+    ]
 
     variant_entry = panel._build_manual_variant_entry(
         source_entry=panel._runs[10].topn_entries[0],
@@ -146,9 +154,15 @@ def test_results_panel_exports_replaced_solver_entries_and_manual_variants(
     )
     panel._on_save_run()
 
-    run_summary = json.loads((out_variants / "run_summary.json").read_text(encoding="utf-8"))
-    variants_summary = json.loads((out_variants / "variants_summary.json").read_text(encoding="utf-8"))
-    exported_variant = json.loads((out_variants / "variant_1_V1.json").read_text(encoding="utf-8"))
+    run_summary = json.loads(
+        (out_variants / "run_summary.json").read_text(encoding="utf-8")
+    )
+    variants_summary = json.loads(
+        (out_variants / "variants_summary.json").read_text(encoding="utf-8")
+    )
+    exported_variant = json.loads(
+        (out_variants / "variant_1_V1.json").read_text(encoding="utf-8")
+    )
 
     assert run_summary["collection_kind"] == "manual_variants"
     assert run_summary["variant_count"] == 1
@@ -169,7 +183,9 @@ def test_results_panel_exports_replaced_solver_entries_and_manual_variants(
     panel._on_save_session()
 
     session_root = out_session / "session_export"
-    session_summary = json.loads((session_root / "session_summary.json").read_text(encoding="utf-8"))
+    session_summary = json.loads(
+        (session_root / "session_summary.json").read_text(encoding="utf-8")
+    )
     assert (session_root / "runs" / "10" / "run_summary.json").exists()
     assert (session_root / "manual_variants" / "variants_summary.json").exists()
     assert (session_root / "manual_variants" / "variant_1_V1.json").exists()

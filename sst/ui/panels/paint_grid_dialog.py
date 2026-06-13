@@ -111,7 +111,9 @@ class PaintGridDialog(QDialog):
             button = QPushButton(tool)
             button.setCheckable(True)
             button.setMinimumWidth(70)
-            button.clicked.connect(lambda _checked, value=tool: self._on_tool_selected(value))
+            button.clicked.connect(
+                lambda _checked, value=tool: self._on_tool_selected(value)
+            )
             self._tool_buttons[tool] = button
             tool_layout.addWidget(button)
         tool_layout.addStretch(1)
@@ -124,7 +126,10 @@ class PaintGridDialog(QDialog):
         layout.addWidget(self._tool_group)
 
         table = QTableWidget(self._rows, self._panel_count)
-        panel_headers = [str(panel.get("name") or f"P{idx + 1}") for idx, panel in enumerate(self._panels)]
+        panel_headers = [
+            str(panel.get("name") or f"P{idx + 1}")
+            for idx, panel in enumerate(self._panels)
+        ]
         table.setHorizontalHeaderLabels(panel_headers)
         table.setVerticalHeaderLabels([str(idx + 1) for idx in range(self._rows)])
         table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
@@ -142,7 +147,9 @@ class PaintGridDialog(QDialog):
         self._details_toggle.setCheckable(True)
         self._details_toggle.setChecked(False)
         self._details_toggle.setArrowType(Qt.ArrowType.RightArrow)
-        self._details_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self._details_toggle.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        )
         self._details_toggle.setAutoRaise(True)
         self._details_toggle.setText(self.tr("Paint Details"))
         self._details_toggle.toggled.connect(self._on_details_toggled)
@@ -160,8 +167,12 @@ class PaintGridDialog(QDialog):
 
         self._details_scroll = QScrollArea()
         self._details_scroll.setWidgetResizable(True)
-        self._details_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._details_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self._details_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self._details_scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
         self._details_scroll.setMinimumHeight(72)
         self._details_scroll.setMaximumHeight(150)
         self._details_scroll.setWidget(details_body)
@@ -300,8 +311,7 @@ class PaintGridDialog(QDialog):
                     item = QTableWidgetItem()
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                     item.setFlags(
-                        Qt.ItemFlag.ItemIsEnabled
-                        | Qt.ItemFlag.ItemIsSelectable
+                        Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
                     )
                     table.setItem(r, p, item)
 
@@ -320,7 +330,9 @@ class PaintGridDialog(QDialog):
                 elif value is None:
                     item.setForeground(QColor("#333333"))
                 else:
-                    item.setForeground(QColor("#FFFFFF") if is_explicit else QColor("#111111"))
+                    item.setForeground(
+                        QColor("#FFFFFF") if is_explicit else QColor("#111111")
+                    )
 
         self._render_stats()
 
@@ -363,7 +375,9 @@ class PaintGridDialog(QDialog):
                     drop=drops,
                 )
             )
-        lines.append(self.tr("Locked cells: {count}").format(count=len(self._state.lock_payload)))
+        lines.append(
+            self.tr("Locked cells: {count}").format(count=len(self._state.lock_payload))
+        )
         self._stats_label.setText("\n".join(lines))
 
     def _on_accept(self) -> None:

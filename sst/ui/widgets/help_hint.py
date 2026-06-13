@@ -1,4 +1,5 @@
 """Reusable context-help widgets (hover hint + click-for-details)."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -106,7 +107,9 @@ class ContextHelpDialog(QDialog):
         if note_text:
             note_label = QLabel(note_text)
             note_label.setWordWrap(True)
-            note_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            note_label.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse
+            )
             note_label.setProperty("helpNote", True)
             body_layout.addWidget(note_label)
 
@@ -184,7 +187,9 @@ class ContextHelpDialog(QDialog):
         for line in self._clean_lines(self._content.visual_lines):
             visual_line = QLabel(line)
             visual_line.setWordWrap(True)
-            visual_line.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            visual_line.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse
+            )
             visual_line.setProperty("helpBodyStrong", True)
             layout.addWidget(visual_line)
 
@@ -208,7 +213,9 @@ class ContextHelpDialog(QDialog):
         for line in lines:
             line_label = QLabel(line)
             line_label.setWordWrap(True)
-            line_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            line_label.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse
+            )
             line_label.setProperty("helpBody", True)
             layout.addWidget(line_label)
 
@@ -223,7 +230,9 @@ class ContextHelpDialog(QDialog):
                 cleaned.append(text)
         return tuple(cleaned)
 
-    def _sectioned_lines(self, lines: Iterable[str]) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    def _sectioned_lines(
+        self, lines: Iterable[str]
+    ) -> tuple[tuple[str, tuple[str, ...]], ...]:
         sections: list[tuple[str, tuple[str, ...]]] = []
         current_title = self.tr("Details")
         current_lines: list[str] = []

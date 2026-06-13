@@ -32,7 +32,11 @@ class NoSurfaceDropRule(Rule):
         penalties = []
         for r_full in range(min(n_surface, R_full)):
             r_model = row_map[r_full]
-            weight = self.config.weight * (n_surface - r_full) if use_linear else self.config.weight
+            weight = (
+                self.config.weight * (n_surface - r_full)
+                if use_linear
+                else self.config.weight
+            )
             for p in range(P):
                 literal = active[r_model][p]
                 if hasattr(literal, "Not"):

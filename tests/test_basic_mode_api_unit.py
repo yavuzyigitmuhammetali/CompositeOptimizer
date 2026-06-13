@@ -71,12 +71,16 @@ def test_basic_mode_validation_balance_hard():
 
 def test_basic_mode_warns_on_soft_not_supported_rule():
     request = _base_request()
-    request["rules"] = [{"name": "MaxGrouping", "mode": "SOFT", "params": {"max_group": 3}}]
+    request["rules"] = [
+        {"name": "MaxGrouping", "mode": "SOFT", "params": {"max_group": 3}}
+    ]
     response = solve_basic_mode(request)
     data = response.to_dict()
     warnings = {warn["code"] for warn in data.get("warnings", [])}
     assert "RULE_SOFT_NOT_SUPPORTED" in warnings
-    warning = next(warn for warn in data["warnings"] if warn["code"] == "RULE_SOFT_NOT_SUPPORTED")
+    warning = next(
+        warn for warn in data["warnings"] if warn["code"] == "RULE_SOFT_NOT_SUPPORTED"
+    )
     assert warning["rule_name"] == "MaxGrouping"
     assert warning["requested_mode"] == "SOFT"
     assert warning["applied_mode"] == "HARD"
@@ -96,7 +100,9 @@ def test_basic_mode_warns_on_hard_unsupported_rule():
     assert response.status == "OK"
     warnings = {warn["code"] for warn in data.get("warnings", [])}
     assert "RULE_HARD_UNSUPPORTED" in warnings
-    warning = next(warn for warn in data["warnings"] if warn["code"] == "RULE_HARD_UNSUPPORTED")
+    warning = next(
+        warn for warn in data["warnings"] if warn["code"] == "RULE_HARD_UNSUPPORTED"
+    )
     assert warning["rule_name"] == "BucklingPlacement"
     assert warning["message"] == "BucklingPlacement is SOFT-only; applied as SOFT."
     assert warning["requested_mode"] == "HARD"
@@ -133,16 +139,24 @@ def test_basic_mode_no_near_midplane_drop_infeasible_thickness():
         {"name": "P1", "count0": 6, "count90": 0, "count45": 0, "countm45": 0},
         {"name": "P2", "count0": 3, "count90": 0, "count45": 0, "countm45": 0},
     ]
-    request["rules"] = [{"name": "NoNearMidplaneDrop", "mode": "HARD", "params": {"n_core": 2}}]
+    request["rules"] = [
+        {"name": "NoNearMidplaneDrop", "mode": "HARD", "params": {"n_core": 2}}
+    ]
     response = solve_basic_mode(request)
     assert response.status == "INVALID_INPUT"
     assert "CORE_NO_DROP_MIN_THICKNESS_VIOLATION" in _error_codes(response)
     data = response.to_dict()
-    issue = next(err for err in data.get("errors", []) if err.get("code") == "CORE_NO_DROP_MIN_THICKNESS_VIOLATION")
+    issue = next(
+        err
+        for err in data.get("errors", [])
+        if err.get("code") == "CORE_NO_DROP_MIN_THICKNESS_VIOLATION"
+    )
     assert issue.get("rule_name") == "NoNearMidplaneDrop"
     details = issue.get("details", {})
     assert details.get("n_core") == 2
-    assert details.get("required_protected_rows") == 4  # R_full=6, n_core=2 => 4 core rows
+    assert (
+        details.get("required_protected_rows") == 4
+    )  # R_full=6, n_core=2 => 4 core rows
     assert details.get("thickness") == 3
 
 

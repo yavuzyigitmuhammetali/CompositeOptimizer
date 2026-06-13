@@ -1,6 +1,7 @@
 """
 Rule Set configuration panel.
 """
+
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
@@ -507,20 +508,60 @@ RULE_DEFINITION_BY_NAME: Dict[str, Dict[str, Any]] = {
 PRESETS = {
     "Default (TUSAŞ)": {
         "Symmetry": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
-        "GeneralDisorientation": {"enabled": True, "mode": "SOFT", "weight": 200, "params": {"max_delta_deg": 45, "allow_pm45_adjacency": True}},
-        "ExternalPlies": {"enabled": True, "mode": "SOFT", "weight": 40, "params": {"order_plus_minus": True, "order_minus_plus": True}},
-        "NoSurfaceDrop": {"enabled": True, "mode": "HARD", "weight": 5, "params": {"n_surface": 2, "profile": "linear"}},
-        "MaxGrouping": {"enabled": True, "mode": "HARD", "weight": 1, "params": {"max_group": 3}},
+        "GeneralDisorientation": {
+            "enabled": True,
+            "mode": "SOFT",
+            "weight": 200,
+            "params": {"max_delta_deg": 45, "allow_pm45_adjacency": True},
+        },
+        "ExternalPlies": {
+            "enabled": True,
+            "mode": "SOFT",
+            "weight": 40,
+            "params": {"order_plus_minus": True, "order_minus_plus": True},
+        },
+        "NoSurfaceDrop": {
+            "enabled": True,
+            "mode": "HARD",
+            "weight": 5,
+            "params": {"n_surface": 2, "profile": "linear"},
+        },
+        "MaxGrouping": {
+            "enabled": True,
+            "mode": "HARD",
+            "weight": 1,
+            "params": {"max_group": 3},
+        },
     },
     "Minimal": {
         "Symmetry": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
     },
     "Strict": {
         "Symmetry": {"enabled": True, "mode": "HARD", "weight": 1, "params": {}},
-        "GeneralDisorientation": {"enabled": True, "mode": "SOFT", "weight": 200, "params": {"max_delta_deg": 45, "allow_pm45_adjacency": True}},
-        "ExternalPlies": {"enabled": True, "mode": "SOFT", "weight": 40, "params": {"order_plus_minus": True, "order_minus_plus": True}},
-        "NoSurfaceDrop": {"enabled": True, "mode": "HARD", "weight": 5, "params": {"n_surface": 2, "profile": "linear"}},
-        "MaxGrouping": {"enabled": True, "mode": "HARD", "weight": 1, "params": {"max_group": 3}},
+        "GeneralDisorientation": {
+            "enabled": True,
+            "mode": "SOFT",
+            "weight": 200,
+            "params": {"max_delta_deg": 45, "allow_pm45_adjacency": True},
+        },
+        "ExternalPlies": {
+            "enabled": True,
+            "mode": "SOFT",
+            "weight": 40,
+            "params": {"order_plus_minus": True, "order_minus_plus": True},
+        },
+        "NoSurfaceDrop": {
+            "enabled": True,
+            "mode": "HARD",
+            "weight": 5,
+            "params": {"n_surface": 2, "profile": "linear"},
+        },
+        "MaxGrouping": {
+            "enabled": True,
+            "mode": "HARD",
+            "weight": 1,
+            "params": {"max_group": 3},
+        },
     },
 }
 
@@ -552,69 +593,210 @@ _RULE_TRANSLATION_SOURCES = (
     QCoreApplication.translate("RuleLocalization", "Buckling Placement"),
     QCoreApplication.translate("RuleLocalization", "Surface Angle Preference"),
     QCoreApplication.translate("RuleLocalization", "Drop-Off Strategy"),
-    QCoreApplication.translate("RuleLocalization", "Keeps the laminate mirrored about the mid-plane so the stacking sequence stays symmetric above and below the center."),
-    QCoreApplication.translate("RuleLocalization", "Limits orientation jumps between neighboring plies so adjacent layers do not change angle too abruptly."),
-    QCoreApplication.translate("RuleLocalization", "Controls the allowed order of the first two outer plies on each laminate face."),
-    QCoreApplication.translate("RuleLocalization", "Keeps ply drops away from the first N rows beneath each surface."),
-    QCoreApplication.translate("RuleLocalization", "Keeps ply drops away from rows closest to the mid-plane."),
-    QCoreApplication.translate("RuleLocalization", "Caps how many consecutive plies may use the same angle."),
-    QCoreApplication.translate("RuleLocalization", "Adds penalty when the same angle appears in adjacent plies."),
-    QCoreApplication.translate("RuleLocalization", "Steers the stacking sequence toward lower interlaminar shear stress."),
-    QCoreApplication.translate("RuleLocalization", "Prefers neighboring +45/-45 twin pairs to reduce coupling effects."),
-    QCoreApplication.translate("RuleLocalization", "Encourages a more even distribution of orientations through the laminate."),
-    QCoreApplication.translate("RuleLocalization", "Places buckling-sensitive plies where surface support is stronger."),
-    QCoreApplication.translate("RuleLocalization", "Keeps selected angles closer to the surfaces to steer lateral bending behavior."),
-    QCoreApplication.translate("RuleLocalization", "Scores ply-drop patterns so the laminate avoids undesirable drop-front shapes."),
-    QCoreApplication.translate("RuleLocalization", "Use HARD when manufacturing or certification requires exact mirror symmetry around the laminate center."),
-    QCoreApplication.translate("RuleLocalization", "Use SOFT only for exploratory runs where a near-symmetric result is acceptable."),
-    QCoreApplication.translate("RuleLocalization", "Lower limits reduce abrupt angle jumps; 45 degrees is a conservative default for many stacks."),
-    QCoreApplication.translate("RuleLocalization", "Enable +45/-45 adjacency only if you intentionally want to preserve the common twin-pair behavior."),
-    QCoreApplication.translate("RuleLocalization", "This rule checks only the first two plies on each outer face, not the whole laminate."),
-    QCoreApplication.translate("RuleLocalization", "Keep at least one surface order enabled, or the rule becomes impossible to satisfy."),
-    QCoreApplication.translate("RuleLocalization", "Use this when outer-skin continuity, appearance, or damage tolerance matters near the surface."),
-    QCoreApplication.translate("RuleLocalization", "Increase the protected row count to push drops deeper into the laminate."),
-    QCoreApplication.translate("RuleLocalization", "Use this when the core zone around the symmetry line should remain uninterrupted."),
-    QCoreApplication.translate("RuleLocalization", "Linear profile makes drops closest to the mid-plane more expensive than drops farther away."),
-    QCoreApplication.translate("RuleLocalization", "Smaller limits force more orientation mixing; larger limits allow longer same-angle blocks."),
-    QCoreApplication.translate("RuleLocalization", "Use this when repeated neighbors are undesirable but do not need to be forbidden outright."),
-    QCoreApplication.translate("RuleLocalization", "Useful when through-thickness shear transfer matters and smoother angle transitions are preferred."),
-    QCoreApplication.translate("RuleLocalization", "This rule rewards nearby +45/-45 twins because that pairing usually reduces extension-bending coupling."),
-    QCoreApplication.translate("RuleLocalization", "Use this to stop one orientation from dominating too much of the laminate."),
-    QCoreApplication.translate("RuleLocalization", "Higher distance power penalizes buckling-sensitive plies more strongly as they move away from the surface."),
-    QCoreApplication.translate("RuleLocalization", "Select only the orientations that truly need to stay near the surface for the intended bending response."),
-    QCoreApplication.translate("RuleLocalization", "Choose the strategy that most directly penalizes the drop-front shape you want to avoid."),
-    QCoreApplication.translate("RuleLocalization", "Overall weight sets importance; sub-weights tune which geometric pattern matters more."),
-    QCoreApplication.translate("RuleLocalization", "Only when mirrored rows are active"),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Keeps the laminate mirrored about the mid-plane so the stacking sequence stays symmetric above and below the center.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Limits orientation jumps between neighboring plies so adjacent layers do not change angle too abruptly.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Controls the allowed order of the first two outer plies on each laminate face.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Keeps ply drops away from the first N rows beneath each surface.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization", "Keeps ply drops away from rows closest to the mid-plane."
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization", "Caps how many consecutive plies may use the same angle."
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Adds penalty when the same angle appears in adjacent plies.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Steers the stacking sequence toward lower interlaminar shear stress.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Prefers neighboring +45/-45 twin pairs to reduce coupling effects.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Encourages a more even distribution of orientations through the laminate.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Places buckling-sensitive plies where surface support is stronger.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Keeps selected angles closer to the surfaces to steer lateral bending behavior.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Scores ply-drop patterns so the laminate avoids undesirable drop-front shapes.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Use HARD when manufacturing or certification requires exact mirror symmetry around the laminate center.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Use SOFT only for exploratory runs where a near-symmetric result is acceptable.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Lower limits reduce abrupt angle jumps; 45 degrees is a conservative default for many stacks.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Enable +45/-45 adjacency only if you intentionally want to preserve the common twin-pair behavior.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "This rule checks only the first two plies on each outer face, not the whole laminate.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Keep at least one surface order enabled, or the rule becomes impossible to satisfy.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Use this when outer-skin continuity, appearance, or damage tolerance matters near the surface.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Increase the protected row count to push drops deeper into the laminate.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Use this when the core zone around the symmetry line should remain uninterrupted.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Linear profile makes drops closest to the mid-plane more expensive than drops farther away.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Smaller limits force more orientation mixing; larger limits allow longer same-angle blocks.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Use this when repeated neighbors are undesirable but do not need to be forbidden outright.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Useful when through-thickness shear transfer matters and smoother angle transitions are preferred.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "This rule rewards nearby +45/-45 twins because that pairing usually reduces extension-bending coupling.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Use this to stop one orientation from dominating too much of the laminate.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Higher distance power penalizes buckling-sensitive plies more strongly as they move away from the surface.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Select only the orientations that truly need to stay near the surface for the intended bending response.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Choose the strategy that most directly penalizes the drop-front shape you want to avoid.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Overall weight sets importance; sub-weights tune which geometric pattern matters more.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization", "Only when mirrored rows are active"
+    ),
     QCoreApplication.translate("RuleLocalization", "Gate by row activity"),
-    QCoreApplication.translate("RuleLocalization", "If enabled, the symmetry penalty is applied only when the mirrored rows are active in at least one panel."),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "If enabled, the symmetry penalty is applied only when the mirrored rows are active in at least one panel.",
+    ),
     QCoreApplication.translate("RuleLocalization", "Maximum orientation jump (deg)"),
-    QCoreApplication.translate("RuleLocalization", "Largest allowed angle change between neighboring plies. Example: 45 blocks a 0 to 90 jump and is stricter than 90."),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Largest allowed angle change between neighboring plies. Example: 45 blocks a 0 to 90 jump and is stricter than 90.",
+    ),
     QCoreApplication.translate("RuleLocalization", "Allow +45/-45 twin pair"),
     QCoreApplication.translate("RuleLocalization", "Allow +45 / -45 pair"),
-    QCoreApplication.translate("RuleLocalization", "Allows adjacent +45 and -45 plies even when the maximum angle change is 45 degrees."),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Allows adjacent +45 and -45 plies even when the maximum angle change is 45 degrees.",
+    ),
     QCoreApplication.translate("RuleLocalization", "Allow +45 then -45"),
-    QCoreApplication.translate("RuleLocalization", "Allows the first outer ply to be +45 and the second outer ply to be -45."),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Allows the first outer ply to be +45 and the second outer ply to be -45.",
+    ),
     QCoreApplication.translate("RuleLocalization", "Allow -45 then +45"),
-    QCoreApplication.translate("RuleLocalization", "Allows the first outer ply to be -45 and the second outer ply to be +45."),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Allows the first outer ply to be -45 and the second outer ply to be +45.",
+    ),
     QCoreApplication.translate("RuleLocalization", "Protected surface rows"),
-    QCoreApplication.translate("RuleLocalization", "Number of rows counted inward from each surface where ply drops should be avoided."),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Number of rows counted inward from each surface where ply drops should be avoided.",
+    ),
     QCoreApplication.translate("RuleLocalization", "Penalty profile"),
-    QCoreApplication.translate("RuleLocalization", "Linear penalizes rows near the surface more strongly. Flat gives the same penalty to every protected row."),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Linear penalizes rows near the surface more strongly. Flat gives the same penalty to every protected row.",
+    ),
     QCoreApplication.translate("RuleLocalization", "Protected mid-plane rows"),
-    QCoreApplication.translate("RuleLocalization", "Number of rows nearest the mid-plane where ply drops should be avoided."),
-    QCoreApplication.translate("RuleLocalization", "Linear penalizes rows closest to the mid-plane more strongly. Flat keeps the penalty uniform."),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Number of rows nearest the mid-plane where ply drops should be avoided.",
+    ),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Linear penalizes rows closest to the mid-plane more strongly. Flat keeps the penalty uniform.",
+    ),
     QCoreApplication.translate("RuleLocalization", "Maximum same-angle run length"),
-    QCoreApplication.translate("RuleLocalization", "Largest number of consecutive plies allowed to use the same orientation."),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Largest number of consecutive plies allowed to use the same orientation.",
+    ),
     QCoreApplication.translate("RuleLocalization", "Penalty method"),
-    QCoreApplication.translate("RuleLocalization", "Selects which internal scoring method is used for the same-angle adjacency penalty."),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Selects which internal scoring method is used for the same-angle adjacency penalty.",
+    ),
     QCoreApplication.translate("RuleLocalization", "Maximum tracked run length"),
-    QCoreApplication.translate("RuleLocalization", "Higher values track longer same-angle runs but can increase objective size and solve cost."),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Higher values track longer same-angle runs but can increase objective size and solve cost.",
+    ),
     QCoreApplication.translate("RuleLocalization", "Distance power"),
-    QCoreApplication.translate("RuleLocalization", "Controls how quickly the penalty grows as a targeted ply moves away from the surface."),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Controls how quickly the penalty grows as a targeted ply moves away from the surface.",
+    ),
     QCoreApplication.translate("RuleLocalization", "Ignore first surface layers"),
-    QCoreApplication.translate("RuleLocalization", "Skips the first N surface layers when applying the buckling placement penalty."),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Skips the first N surface layers when applying the buckling placement penalty.",
+    ),
     QCoreApplication.translate("RuleLocalization", "Preferred surface orientations"),
-    QCoreApplication.translate("RuleLocalization", "Orientations selected here are preferred near the surfaces; the rule penalizes them when they move inward."),
+    QCoreApplication.translate(
+        "RuleLocalization",
+        "Orientations selected here are preferred near the surfaces; the rule penalizes them when they move inward.",
+    ),
     QCoreApplication.translate("RuleLocalization", "Linear"),
     QCoreApplication.translate("RuleLocalization", "Flat"),
     QCoreApplication.translate("RuleLocalization", "Legacy"),
@@ -693,49 +875,87 @@ def _localized_rule_description(rule_name: str) -> str:
 def _localized_rule_help_lines(rule_name: str) -> tuple[str, ...]:
     lines = {
         "Symmetry": (
-            _rule_tr("Use HARD when manufacturing or certification requires exact mirror symmetry around the laminate center."),
-            _rule_tr("Use SOFT only for exploratory runs where a near-symmetric result is acceptable."),
+            _rule_tr(
+                "Use HARD when manufacturing or certification requires exact mirror symmetry around the laminate center."
+            ),
+            _rule_tr(
+                "Use SOFT only for exploratory runs where a near-symmetric result is acceptable."
+            ),
         ),
         "GeneralDisorientation": (
-            _rule_tr("Lower limits reduce abrupt angle jumps; 45 degrees is a conservative default for many stacks."),
-            _rule_tr("Enable +45/-45 adjacency only if you intentionally want to preserve the common twin-pair behavior."),
+            _rule_tr(
+                "Lower limits reduce abrupt angle jumps; 45 degrees is a conservative default for many stacks."
+            ),
+            _rule_tr(
+                "Enable +45/-45 adjacency only if you intentionally want to preserve the common twin-pair behavior."
+            ),
         ),
         "ExternalPlies": (
-            _rule_tr("This rule checks only the first two plies on each outer face, not the whole laminate."),
-            _rule_tr("Keep at least one surface order enabled, or the rule becomes impossible to satisfy."),
+            _rule_tr(
+                "This rule checks only the first two plies on each outer face, not the whole laminate."
+            ),
+            _rule_tr(
+                "Keep at least one surface order enabled, or the rule becomes impossible to satisfy."
+            ),
         ),
         "NoSurfaceDrop": (
-            _rule_tr("Use this when outer-skin continuity, appearance, or damage tolerance matters near the surface."),
-            _rule_tr("Increase the protected row count to push drops deeper into the laminate."),
+            _rule_tr(
+                "Use this when outer-skin continuity, appearance, or damage tolerance matters near the surface."
+            ),
+            _rule_tr(
+                "Increase the protected row count to push drops deeper into the laminate."
+            ),
         ),
         "NoNearMidplaneDrop": (
-            _rule_tr("Use this when the core zone around the symmetry line should remain uninterrupted."),
-            _rule_tr("Linear profile makes drops closest to the mid-plane more expensive than drops farther away."),
+            _rule_tr(
+                "Use this when the core zone around the symmetry line should remain uninterrupted."
+            ),
+            _rule_tr(
+                "Linear profile makes drops closest to the mid-plane more expensive than drops farther away."
+            ),
         ),
         "MaxGrouping": (
-            _rule_tr("Smaller limits force more orientation mixing; larger limits allow longer same-angle blocks."),
+            _rule_tr(
+                "Smaller limits force more orientation mixing; larger limits allow longer same-angle blocks."
+            ),
         ),
         "SameAngleAdjacency": (
-            _rule_tr("Use this when repeated neighbors are undesirable but do not need to be forbidden outright."),
+            _rule_tr(
+                "Use this when repeated neighbors are undesirable but do not need to be forbidden outright."
+            ),
         ),
         "InterlaminarShear": (
-            _rule_tr("Useful when through-thickness shear transfer matters and smoother angle transitions are preferred."),
+            _rule_tr(
+                "Useful when through-thickness shear transfer matters and smoother angle transitions are preferred."
+            ),
         ),
         "Coupling": (
-            _rule_tr("This rule rewards nearby +45/-45 twins because that pairing usually reduces extension-bending coupling."),
+            _rule_tr(
+                "This rule rewards nearby +45/-45 twins because that pairing usually reduces extension-bending coupling."
+            ),
         ),
         "RegularDistribution": (
-            _rule_tr("Use this to stop one orientation from dominating too much of the laminate."),
+            _rule_tr(
+                "Use this to stop one orientation from dominating too much of the laminate."
+            ),
         ),
         "BucklingPlacement": (
-            _rule_tr("Higher distance power penalizes buckling-sensitive plies more strongly as they move away from the surface."),
+            _rule_tr(
+                "Higher distance power penalizes buckling-sensitive plies more strongly as they move away from the surface."
+            ),
         ),
         "LateralBending": (
-            _rule_tr("Select only the orientations that truly need to stay near the surface for the intended bending response."),
+            _rule_tr(
+                "Select only the orientations that truly need to stay near the surface for the intended bending response."
+            ),
         ),
         "Drop-Off Strategy": (
-            _rule_tr("Choose the strategy that most directly penalizes the drop-front shape you want to avoid."),
-            _rule_tr("Overall weight sets importance; sub-weights tune which geometric pattern matters more."),
+            _rule_tr(
+                "Choose the strategy that most directly penalizes the drop-front shape you want to avoid."
+            ),
+            _rule_tr(
+                "Overall weight sets importance; sub-weights tune which geometric pattern matters more."
+            ),
         ),
     }
     return lines.get(str(rule_name), ())
@@ -867,7 +1087,9 @@ def _localized_param_option_label(
         ("SameAngleAdjacency", "impl", "legacy"): _rule_tr("Legacy"),
         ("SameAngleAdjacency", "impl", "banded_lexi"): _rule_tr("Banded Lexi"),
     }
-    return labels.get((str(rule_name), str(param_name), str(value)), str(fallback_label))
+    return labels.get(
+        (str(rule_name), str(param_name), str(value)), str(fallback_label)
+    )
 
 
 class RuleWidget(QFrame):
@@ -875,7 +1097,9 @@ class RuleWidget(QFrame):
 
     changed = Signal()
 
-    def __init__(self, rule_def: Dict[str, Any], parent: Optional[QWidget] = None) -> None:
+    def __init__(
+        self, rule_def: Dict[str, Any], parent: Optional[QWidget] = None
+    ) -> None:
         super().__init__(parent)
         self._rule_def = rule_def
         self._param_widgets: Dict[str, QWidget] = {}
@@ -974,7 +1198,9 @@ class RuleWidget(QFrame):
             params_layout.setContentsMargins(0, 2, 0, 0)
             params_layout.setSpacing(4)
             params_layout.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
-            params_layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+            params_layout.setFieldGrowthPolicy(
+                QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+            )
             params_layout.setFormAlignment(
                 Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft
             )
@@ -1003,7 +1229,9 @@ class RuleWidget(QFrame):
                             rule_name,
                             str(param.get("name", "")),
                             fallback_label=str(param.get("label", "")),
-                            fallback_checkbox_label=str(param.get("checkbox_label", "")),
+                            fallback_checkbox_label=str(
+                                param.get("checkbox_label", "")
+                            ),
                             fallback_tooltip=str(param.get("tooltip", "")),
                         )
                         label = QLabel(meta["label"] + ":")
@@ -1091,7 +1319,9 @@ class RuleWidget(QFrame):
                 value = str(option.get("value", ""))
                 fallback_label = str(option.get("label", value))
                 widget.addItem(
-                    _localized_param_option_label(rule_name, param_name, value, fallback_label),
+                    _localized_param_option_label(
+                        rule_name, param_name, value, fallback_label
+                    ),
                     option.get("value"),
                 )
             default_value = param.get("default")
@@ -1258,7 +1488,9 @@ class RuleWidget(QFrame):
 
     def set_config(self, config: Dict[str, Any]) -> None:
         """Set the rule configuration."""
-        self._enabled_checkbox.setChecked(config.get("enabled", self._rule_def["default_enabled"]))
+        self._enabled_checkbox.setChecked(
+            config.get("enabled", self._rule_def["default_enabled"])
+        )
 
         if self._mode_combo:
             mode = config.get("mode", self._rule_def["default_mode"])
@@ -1323,7 +1555,9 @@ class RuleWidget(QFrame):
             self._mode_combo.setItemText(0, self.tr("Hard"))
             self._mode_combo.setItemText(1, self.tr("Soft"))
         elif self._mode_label is not None:
-            mode_text = self.tr("Hard") if self._rule_def["supports_hard"] else self.tr("Soft")
+            mode_text = (
+                self.tr("Hard") if self._rule_def["supports_hard"] else self.tr("Soft")
+            )
             self._mode_label.setText(mode_text)
 
         if self._weight_label is not None:
@@ -1356,7 +1590,9 @@ class RuleWidget(QFrame):
                     fallback_label = str(option.get("label", value))
                     widget.setItemText(
                         idx,
-                        _localized_param_option_label(rule_name, param_name, value, fallback_label),
+                        _localized_param_option_label(
+                            rule_name, param_name, value, fallback_label
+                        ),
                     )
 
 
@@ -1422,7 +1658,9 @@ class RuleCardWidget(QFrame):
             self._mode_combo = QComboBox()
             self._mode_combo.addItem(self.tr("Hard"), "HARD")
             self._mode_combo.addItem(self.tr("Soft"), "SOFT")
-            default_mode = str(self._rule_def.get("default_mode", "HARD")).strip().upper()
+            default_mode = (
+                str(self._rule_def.get("default_mode", "HARD")).strip().upper()
+            )
             self._mode_combo.setCurrentIndex(1 if default_mode == "SOFT" else 0)
             self._mode_combo.currentIndexChanged.connect(self._on_mode_changed)
             mode_row.addWidget(self._mode_combo, 1)
@@ -1447,7 +1685,9 @@ class RuleCardWidget(QFrame):
             weight_row.addWidget(self._weight_label)
             self._weight_spin = QSpinBox()
             self._weight_spin.setRange(self._weight_min, DEFAULT_RULE_WEIGHT_MAX)
-            self._weight_spin.setValue(int(self._rule_def.get("default_weight", 1) or 1))
+            self._weight_spin.setValue(
+                int(self._rule_def.get("default_weight", 1) or 1)
+            )
             self._weight_spin.setFixedWidth(90)
             self._weight_spin.valueChanged.connect(self._on_weight_changed)
             weight_row.addWidget(self._weight_spin)
@@ -1562,7 +1802,10 @@ class RuleCardWidget(QFrame):
                 weight = int(config.get("weight"))
             except Exception:
                 weight = int(self._weight_spin.value())
-            weight = max(int(self._weight_spin.minimum()), min(int(self._weight_spin.maximum()), weight))
+            weight = max(
+                int(self._weight_spin.minimum()),
+                min(int(self._weight_spin.maximum()), weight),
+            )
             self._weight_spin.blockSignals(True)
             self._weight_spin.setValue(weight)
             self._weight_spin.blockSignals(False)
@@ -1582,7 +1825,9 @@ class RuleCardWidget(QFrame):
             self._mode_combo.setItemText(0, self.tr("Hard"))
             self._mode_combo.setItemText(1, self.tr("Soft"))
         elif self._mode_label is not None:
-            mode_text = self.tr("Hard") if self._rule_def["supports_hard"] else self.tr("Soft")
+            mode_text = (
+                self.tr("Hard") if self._rule_def["supports_hard"] else self.tr("Soft")
+            )
             self._mode_label.setText(mode_text)
         if self._enabled_toggle is not None:
             self._enabled_toggle.setText(self.tr("Enabled"))
@@ -1649,8 +1894,12 @@ class RuleSetPanel(QGroupBox):
         self._drop_layout.setContentsMargins(8, 6, 8, 6)
         self._drop_layout.setSpacing(4)
         self._drop_layout.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
-        self._drop_layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        self._drop_layout.setFormAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        self._drop_layout.setFieldGrowthPolicy(
+            QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+        )
+        self._drop_layout.setFormAlignment(
+            Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft
+        )
         self._drop_layout.setLabelAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         )
@@ -1691,9 +1940,15 @@ class RuleSetPanel(QGroupBox):
         for value, label, tooltip in drop_options:
             idx = self._drop_strategy_combo.count()
             self._drop_strategy_combo.addItem(self.tr(label), value)
-            self._drop_strategy_combo.setItemData(idx, self.tr(tooltip), Qt.ItemDataRole.ToolTipRole)
-        self._drop_strategy_combo.currentIndexChanged.connect(self._on_drop_setting_changed)
-        self._drop_layout.addRow(self.tr("Drop-Off Strategy:"), self._drop_strategy_combo)
+            self._drop_strategy_combo.setItemData(
+                idx, self.tr(tooltip), Qt.ItemDataRole.ToolTipRole
+            )
+        self._drop_strategy_combo.currentIndexChanged.connect(
+            self._on_drop_setting_changed
+        )
+        self._drop_layout.addRow(
+            self.tr("Drop-Off Strategy:"), self._drop_strategy_combo
+        )
 
         weight_widget = QWidget()
         weight_layout = QHBoxLayout(weight_widget)
@@ -1724,7 +1979,9 @@ class RuleSetPanel(QGroupBox):
         self._drop_valley_count_spin.setValue(1)
         self._drop_valley_count_spin.setFixedWidth(80)
         self._drop_valley_count_spin.valueChanged.connect(self._on_drop_setting_changed)
-        self._drop_layout.addRow(self._drop_valley_count_label, self._drop_valley_count_spin)
+        self._drop_layout.addRow(
+            self._drop_valley_count_label, self._drop_valley_count_spin
+        )
 
         self._drop_valley_depth_label = QLabel(self.tr("Valley Depth Weight:"))
         self._drop_valley_depth_spin = QSpinBox()
@@ -1732,25 +1989,35 @@ class RuleSetPanel(QGroupBox):
         self._drop_valley_depth_spin.setValue(1)
         self._drop_valley_depth_spin.setFixedWidth(80)
         self._drop_valley_depth_spin.valueChanged.connect(self._on_drop_setting_changed)
-        self._drop_layout.addRow(self._drop_valley_depth_label, self._drop_valley_depth_spin)
+        self._drop_layout.addRow(
+            self._drop_valley_depth_label, self._drop_valley_depth_spin
+        )
 
         # SAWTOOTH_ANGLE-only weights (shown only for angle-aware strategy).
-        self._drop_angle_valley_count_label = QLabel(self.tr("Angle Valley Count Weight:"))
+        self._drop_angle_valley_count_label = QLabel(
+            self.tr("Angle Valley Count Weight:")
+        )
         self._drop_angle_valley_count_spin = QSpinBox()
         self._drop_angle_valley_count_spin.setRange(0, 100)
         self._drop_angle_valley_count_spin.setValue(1)
         self._drop_angle_valley_count_spin.setFixedWidth(80)
-        self._drop_angle_valley_count_spin.valueChanged.connect(self._on_drop_setting_changed)
+        self._drop_angle_valley_count_spin.valueChanged.connect(
+            self._on_drop_setting_changed
+        )
         self._drop_layout.addRow(
             self._drop_angle_valley_count_label, self._drop_angle_valley_count_spin
         )
 
-        self._drop_angle_valley_depth_label = QLabel(self.tr("Angle Valley Depth Weight:"))
+        self._drop_angle_valley_depth_label = QLabel(
+            self.tr("Angle Valley Depth Weight:")
+        )
         self._drop_angle_valley_depth_spin = QSpinBox()
         self._drop_angle_valley_depth_spin.setRange(0, 100)
         self._drop_angle_valley_depth_spin.setValue(1)
         self._drop_angle_valley_depth_spin.setFixedWidth(80)
-        self._drop_angle_valley_depth_spin.valueChanged.connect(self._on_drop_setting_changed)
+        self._drop_angle_valley_depth_spin.valueChanged.connect(
+            self._on_drop_setting_changed
+        )
         self._drop_layout.addRow(
             self._drop_angle_valley_depth_label, self._drop_angle_valley_depth_spin
         )
@@ -1761,7 +2028,9 @@ class RuleSetPanel(QGroupBox):
         self._drop_cross_boundary_spin.setRange(0, 100)
         self._drop_cross_boundary_spin.setValue(1)
         self._drop_cross_boundary_spin.setFixedWidth(80)
-        self._drop_cross_boundary_spin.valueChanged.connect(self._on_drop_setting_changed)
+        self._drop_cross_boundary_spin.valueChanged.connect(
+            self._on_drop_setting_changed
+        )
         self._drop_layout.addRow(
             self._drop_cross_boundary_label, self._drop_cross_boundary_spin
         )
@@ -1771,7 +2040,9 @@ class RuleSetPanel(QGroupBox):
         self._drop_same_angle_order_window_spin.setRange(3, 100)
         self._drop_same_angle_order_window_spin.setValue(3)
         self._drop_same_angle_order_window_spin.setFixedWidth(80)
-        self._drop_same_angle_order_window_spin.valueChanged.connect(self._on_drop_setting_changed)
+        self._drop_same_angle_order_window_spin.valueChanged.connect(
+            self._on_drop_setting_changed
+        )
         self._drop_layout.addRow(
             self._drop_same_angle_order_window_label,
             self._drop_same_angle_order_window_spin,
@@ -1782,7 +2053,9 @@ class RuleSetPanel(QGroupBox):
         self._rules_splitter.setChildrenCollapsible(False)
 
         self._cards_container = QWidget()
-        self._cards_container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._cards_container.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
         self._rules_layout = FlowLayout(
             self._cards_container,
             horizontal_spacing=6,
@@ -1801,7 +2074,9 @@ class RuleSetPanel(QGroupBox):
         self._cards_scroll_area.setWidget(self._cards_container)
 
         self._rule_detail_group = QGroupBox(self.tr("Rule Details"))
-        self._rule_detail_group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+        self._rule_detail_group.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding
+        )
         self._rule_detail_group.setMinimumWidth(320)
         self._rule_detail_group.setMaximumWidth(520)
         detail_layout = QVBoxLayout(self._rule_detail_group)
@@ -1829,7 +2104,9 @@ class RuleSetPanel(QGroupBox):
         self._rule_cards[DROP_OFF_CARD_KEY] = drop_card
         self._rules_layout.addWidget(drop_card)
         if self._rule_detail_stack is not None and self._drop_group is not None:
-            self._rule_detail_indices[DROP_OFF_CARD_KEY] = self._rule_detail_stack.addWidget(self._drop_group)
+            self._rule_detail_indices[DROP_OFF_CARD_KEY] = (
+                self._rule_detail_stack.addWidget(self._drop_group)
+            )
 
         for rule_def in RULE_DEFINITIONS:
             rule_name = str(rule_def["name"])
@@ -1845,7 +2122,9 @@ class RuleSetPanel(QGroupBox):
             self._rule_name_by_widget[widget] = rule_name
             self._rule_widgets[rule_name] = widget
             if self._rule_detail_stack is not None:
-                self._rule_detail_indices[rule_name] = self._rule_detail_stack.addWidget(widget)
+                self._rule_detail_indices[rule_name] = (
+                    self._rule_detail_stack.addWidget(widget)
+                )
 
         if self._cards_scroll_area is not None:
             self._rules_splitter.addWidget(self._cards_scroll_area)
@@ -1905,7 +2184,9 @@ class RuleSetPanel(QGroupBox):
             return
         if name == DROP_OFF_CARD_KEY:
             config = self.get_drop_off_config()
-            card.set_quick_config({"mode": "SOFT", "weight": int(config.get("weight", 10) or 0)})
+            card.set_quick_config(
+                {"mode": "SOFT", "weight": int(config.get("weight", 10) or 0)}
+            )
             card.set_enabled_state(bool(config.get("enabled", True)))
             card.set_weight_max(self._rule_weight_max)
             return
@@ -1926,11 +2207,19 @@ class RuleSetPanel(QGroupBox):
             return
         if rule_name == DROP_OFF_CARD_KEY:
             drop_cfg = self.get_drop_off_config()
-            state = self.tr("Enabled") if bool(drop_cfg.get("enabled", True)) else self.tr("Disabled")
+            state = (
+                self.tr("Enabled")
+                if bool(drop_cfg.get("enabled", True))
+                else self.tr("Disabled")
+            )
             strategy = str(drop_cfg.get("strategy_id", "FAST") or "FAST")
             weight = int(drop_cfg.get("weight", 10) or 0)
-            detail = f"{self.tr('Strategy')}: {strategy}  •  {self.tr('Weight')}: {weight}"
-            self._rule_detail_title.setText(f"{self.tr('Drop-Off Strategy')}  •  {state}  •  {detail}")
+            detail = (
+                f"{self.tr('Strategy')}: {strategy}  •  {self.tr('Weight')}: {weight}"
+            )
+            self._rule_detail_title.setText(
+                f"{self.tr('Drop-Off Strategy')}  •  {state}  •  {detail}"
+            )
             self._update_rule_detail_help(rule_name)
             return
         widget = self._rule_widgets.get(rule_name)
@@ -1947,7 +2236,9 @@ class RuleSetPanel(QGroupBox):
         display_name = _localized_rule_name(rule_name)
         detail = f"{self.tr('Mode')}: {self._localized_mode_text(mode)}"
         if str(mode).upper() == "SOFT":
-            detail = f"{detail}  •  {self.tr('Weight')}: {int(config.get('weight', 1) or 1)}"
+            detail = (
+                f"{detail}  •  {self.tr('Weight')}: {int(config.get('weight', 1) or 1)}"
+            )
         self._rule_detail_title.setText(f"{display_name}  •  {state}  •  {detail}")
         self._update_rule_detail_help(rule_name)
 
@@ -1960,13 +2251,20 @@ class RuleSetPanel(QGroupBox):
         if isinstance(value, dict):
             if not value:
                 return "{}"
-            return "{" + ", ".join(
-                f"{str(k)}={RuleSetPanel._format_help_value(v)}" for k, v in value.items()
-            ) + "}"
+            return (
+                "{"
+                + ", ".join(
+                    f"{str(k)}={RuleSetPanel._format_help_value(v)}"
+                    for k, v in value.items()
+                )
+                + "}"
+            )
         if isinstance(value, (list, tuple)):
             if not value:
                 return "[]"
-            return "[" + ", ".join(RuleSetPanel._format_help_value(v) for v in value) + "]"
+            return (
+                "[" + ", ".join(RuleSetPanel._format_help_value(v) for v in value) + "]"
+            )
         return str(value)
 
     def _localized_mode_text(self, mode: Any) -> str:
@@ -1977,7 +2275,9 @@ class RuleSetPanel(QGroupBox):
     def _localized_yes_no(self, value: Any) -> str:
         return self.tr("Yes") if bool(value) else self.tr("No")
 
-    def _format_current_param_value(self, rule_name: str, param: Dict[str, Any], value: Any) -> str:
+    def _format_current_param_value(
+        self, rule_name: str, param: Dict[str, Any], value: Any
+    ) -> str:
         param_name = str(param.get("name", ""))
         param_type = str(param.get("type", ""))
         if param_type == "bool":
@@ -2004,15 +2304,27 @@ class RuleSetPanel(QGroupBox):
         if supports_hard and supports_soft:
             return [
                 self.tr("Hard: the solver rejects any solution that breaks this rule."),
-                self.tr("Soft: the solver may keep a violation, but it adds penalty using the selected weight."),
+                self.tr(
+                    "Soft: the solver may keep a violation, but it adds penalty using the selected weight."
+                ),
             ]
         if supports_hard:
-            return [self.tr("This rule is available only in Hard mode; any violation makes the solution infeasible.")]
+            return [
+                self.tr(
+                    "This rule is available only in Hard mode; any violation makes the solution infeasible."
+                )
+            ]
         if supports_soft:
-            return [self.tr("This rule is available only in Soft mode; increasing weight makes the preference stronger.")]
+            return [
+                self.tr(
+                    "This rule is available only in Soft mode; increasing weight makes the preference stronger."
+                )
+            ]
         return []
 
-    def _build_parameter_help_lines(self, rule_name: str, rule_def: Dict[str, Any]) -> List[str]:
+    def _build_parameter_help_lines(
+        self, rule_name: str, rule_def: Dict[str, Any]
+    ) -> List[str]:
         params = rule_def.get("params")
         if not isinstance(params, list) or not params:
             return [self.tr("This rule has no user parameters.")]
@@ -2041,7 +2353,9 @@ class RuleSetPanel(QGroupBox):
                 )
             else:
                 lines.append(
-                    self.tr("{label} ({key}): This parameter changes how aggressively the rule is applied.").format(
+                    self.tr(
+                        "{label} ({key}): This parameter changes how aggressively the rule is applied."
+                    ).format(
                         label=label,
                         key=param_name,
                     )
@@ -2065,7 +2379,9 @@ class RuleSetPanel(QGroupBox):
                     )
         return lines
 
-    def _build_current_setting_lines(self, rule_name: str, rule_def: Dict[str, Any], current_cfg: Dict[str, Any]) -> List[str]:
+    def _build_current_setting_lines(
+        self, rule_name: str, rule_def: Dict[str, Any], current_cfg: Dict[str, Any]
+    ) -> List[str]:
         lines = [
             self.tr("Enabled: {value}").format(
                 value=self._localized_yes_no(current_cfg.get("enabled", False))
@@ -2077,7 +2393,10 @@ class RuleSetPanel(QGroupBox):
         if bool(rule_def.get("supports_soft")):
             lines.append(
                 self.tr("Weight: {value}").format(
-                    value=int(current_cfg.get("weight", rule_def.get("default_weight", 1)) or 0)
+                    value=int(
+                        current_cfg.get("weight", rule_def.get("default_weight", 1))
+                        or 0
+                    )
                 )
             )
 
@@ -2099,7 +2418,9 @@ class RuleSetPanel(QGroupBox):
                 lines.append(
                     self.tr("{label}: {value}").format(
                         label=(meta["label"] or param_name),
-                        value=self._format_current_param_value(rule_name, param, params_cfg.get(param_name)),
+                        value=self._format_current_param_value(
+                            rule_name, param, params_cfg.get(param_name)
+                        ),
                     )
                 )
         return lines
@@ -2190,12 +2511,13 @@ class RuleSetPanel(QGroupBox):
             return None
 
         display_name = _localized_rule_name(name)
-        description = _localized_rule_description(name) or str(rule_def.get("description", "")).strip()
+        description = (
+            _localized_rule_description(name)
+            or str(rule_def.get("description", "")).strip()
+        )
         short_hint = self.tr(
             "{desc} Click for a plain-language explanation, parameter meanings, and the active setting."
-        ).format(
-            desc=(description or self.tr("Open the full rule explanation."))
-        )
+        ).format(desc=(description or self.tr("Open the full rule explanation.")))
         title = self.tr("{name} - Rule Details").format(name=display_name)
         intro = self.tr(
             "This help explains the intent of the selected rule, how Hard and Soft modes behave, what each parameter changes, and which values are active right now."
@@ -2222,7 +2544,9 @@ class RuleSetPanel(QGroupBox):
             current_cfg = widget.get_config()
         if current_cfg:
             detail_lines.append(self.tr("Current selection:"))
-            detail_lines.extend(self._build_current_setting_lines(name, rule_def, current_cfg))
+            detail_lines.extend(
+                self._build_current_setting_lines(name, rule_def, current_cfg)
+            )
 
         detail_lines.append(self.tr("Technical keys:"))
         detail_lines.append(self.tr("Rule ID: {rule_id}").format(rule_id=name))
@@ -2238,7 +2562,9 @@ class RuleSetPanel(QGroupBox):
 
         visual_lines = (
             description or display_name,
-            self.tr("Turn the rule on or off, choose Hard or Soft behavior, then tune its parameters if needed."),
+            self.tr(
+                "Turn the rule on or off, choose Hard or Soft behavior, then tune its parameters if needed."
+            ),
         )
         note = self.tr(
             "Hover shows a short summary. Click opens the full explanation together with the technical keys used by the configuration."
@@ -2279,7 +2605,13 @@ class RuleSetPanel(QGroupBox):
             )
         )
         strategy_labels = self._drop_strategy_labels()
-        for strategy_id in ("FAST", "SAWTOOTH", "SAWTOOTH_ANGLE", "PLY_DROP_ALTERNATION", "SAME_ANGLE_ORDER_BREAK"):
+        for strategy_id in (
+            "FAST",
+            "SAWTOOTH",
+            "SAWTOOTH_ANGLE",
+            "PLY_DROP_ALTERNATION",
+            "SAME_ANGLE_ORDER_BREAK",
+        ):
             label_text, tooltip_text = strategy_labels.get(strategy_id, ("", ""))
             detail_lines.append(
                 self.tr("{strategy}: {label}").format(
@@ -2300,7 +2632,9 @@ class RuleSetPanel(QGroupBox):
         detail_lines.append(self.tr("Current selection:"))
         detail_lines.extend(
             [
-                self.tr("Enabled: {value}").format(value=self._localized_yes_no(cfg.get("enabled"))),
+                self.tr("Enabled: {value}").format(
+                    value=self._localized_yes_no(cfg.get("enabled"))
+                ),
                 self.tr("Strategy: {value}").format(
                     value=(
                         self._drop_strategy_combo.currentText()
@@ -2324,15 +2658,17 @@ class RuleSetPanel(QGroupBox):
                     value=self._format_help_value(cfg.get("strategy_id"))
                 ),
                 self._rule_props_line(DROP_OFF_CARD_DEFINITION),
-                self.tr(
-                    "Raw strategy params={params}"
-                ).format(params=self._format_help_value(cfg.get("params", {}))),
+                self.tr("Raw strategy params={params}").format(
+                    params=self._format_help_value(cfg.get("params", {}))
+                ),
             ]
         )
 
         visual_lines = (
             description,
-            self.tr("Choose the strategy that best matches the drop-front pattern you want to avoid, then tune the overall weight and sub-weights."),
+            self.tr(
+                "Choose the strategy that best matches the drop-front pattern you want to avoid, then tune the overall weight and sub-weights."
+            ),
         )
         note = self.tr(
             "Hover shows a short summary. Click opens the full strategy explanation with the technical keys used by the configuration."
@@ -2358,7 +2694,9 @@ class RuleSetPanel(QGroupBox):
             self._rule_detail_help_button.setVisible(False)
             return
         self._rule_detail_help_button.set_content_factory(
-            lambda current=str(rule_name): self._build_rule_help_content(current) or content
+            lambda current=str(rule_name): (
+                self._build_rule_help_content(current) or content
+            )
         )
         self._rule_detail_help_button.set_content(content)
         self._rule_detail_help_button.setVisible(True)
@@ -2395,7 +2733,10 @@ class RuleSetPanel(QGroupBox):
                 self._drop_enabled_checkbox.blockSignals(True)
                 self._drop_enabled_checkbox.setChecked(drop_enabled)
                 self._drop_enabled_checkbox.blockSignals(False)
-            if self._drop_weight_slider is not None and self._drop_weight_spin is not None:
+            if (
+                self._drop_weight_slider is not None
+                and self._drop_weight_spin is not None
+            ):
                 self._drop_weight_slider.blockSignals(True)
                 self._drop_weight_spin.blockSignals(True)
                 self._drop_weight_slider.setValue(drop_weight)
@@ -2574,10 +2915,14 @@ class RuleSetPanel(QGroupBox):
             if strategy_norm == "SAWTOOTH_ANGLE":
                 angle_valley_count_weight = 1
                 if self._drop_angle_valley_count_spin is not None:
-                    angle_valley_count_weight = self._drop_angle_valley_count_spin.value()
+                    angle_valley_count_weight = (
+                        self._drop_angle_valley_count_spin.value()
+                    )
                 angle_valley_depth_weight = 1
                 if self._drop_angle_valley_depth_spin is not None:
-                    angle_valley_depth_weight = self._drop_angle_valley_depth_spin.value()
+                    angle_valley_depth_weight = (
+                        self._drop_angle_valley_depth_spin.value()
+                    )
                 params.update(
                     {
                         "angle_valley_count_weight": int(angle_valley_count_weight),
@@ -2592,7 +2937,9 @@ class RuleSetPanel(QGroupBox):
         if strategy_norm == "SAME_ANGLE_ORDER_BREAK":
             same_angle_order_window = 3
             if getattr(self, "_drop_same_angle_order_window_spin", None) is not None:
-                same_angle_order_window = self._drop_same_angle_order_window_spin.value()
+                same_angle_order_window = (
+                    self._drop_same_angle_order_window_spin.value()
+                )
             params["same_angle_order_window"] = int(same_angle_order_window)
         return {
             "enabled": enabled,
@@ -2631,7 +2978,9 @@ class RuleSetPanel(QGroupBox):
 
             if isinstance(drop_off, dict):
                 if self._drop_enabled_checkbox is not None:
-                    self._drop_enabled_checkbox.setChecked(bool(drop_off.get("enabled", True)))
+                    self._drop_enabled_checkbox.setChecked(
+                        bool(drop_off.get("enabled", True))
+                    )
 
                 strategy_id = str(drop_off.get("strategy_id", "FAST"))
                 if self._drop_strategy_combo is not None:
@@ -2663,33 +3012,55 @@ class RuleSetPanel(QGroupBox):
                     except Exception:
                         valley_depth = 1
                     try:
-                        angle_valley_count = int(params.get("angle_valley_count_weight", 1) or 0)
+                        angle_valley_count = int(
+                            params.get("angle_valley_count_weight", 1) or 0
+                        )
                     except Exception:
                         angle_valley_count = 1
                     try:
-                        angle_valley_depth = int(params.get("angle_valley_depth_weight", 1) or 0)
+                        angle_valley_depth = int(
+                            params.get("angle_valley_depth_weight", 1) or 0
+                        )
                     except Exception:
                         angle_valley_depth = 1
                     if self._drop_valley_count_spin is not None:
                         self._drop_valley_count_spin.setValue(
-                            max(int(self._drop_valley_count_spin.minimum()), min(int(self._drop_valley_count_spin.maximum()), valley_count))
+                            max(
+                                int(self._drop_valley_count_spin.minimum()),
+                                min(
+                                    int(self._drop_valley_count_spin.maximum()),
+                                    valley_count,
+                                ),
+                            )
                         )
                     if self._drop_valley_depth_spin is not None:
                         self._drop_valley_depth_spin.setValue(
-                            max(int(self._drop_valley_depth_spin.minimum()), min(int(self._drop_valley_depth_spin.maximum()), valley_depth))
+                            max(
+                                int(self._drop_valley_depth_spin.minimum()),
+                                min(
+                                    int(self._drop_valley_depth_spin.maximum()),
+                                    valley_depth,
+                                ),
+                            )
                         )
                     if self._drop_angle_valley_count_spin is not None:
                         self._drop_angle_valley_count_spin.setValue(
                             max(
                                 int(self._drop_angle_valley_count_spin.minimum()),
-                                min(int(self._drop_angle_valley_count_spin.maximum()), angle_valley_count),
+                                min(
+                                    int(self._drop_angle_valley_count_spin.maximum()),
+                                    angle_valley_count,
+                                ),
                             )
                         )
                     if self._drop_angle_valley_depth_spin is not None:
                         self._drop_angle_valley_depth_spin.setValue(
                             max(
                                 int(self._drop_angle_valley_depth_spin.minimum()),
-                                min(int(self._drop_angle_valley_depth_spin.maximum()), angle_valley_depth),
+                                min(
+                                    int(self._drop_angle_valley_depth_spin.maximum()),
+                                    angle_valley_depth,
+                                ),
                             )
                         )
                     try:
@@ -2700,19 +3071,29 @@ class RuleSetPanel(QGroupBox):
                         self._drop_cross_boundary_spin.setValue(
                             max(
                                 int(self._drop_cross_boundary_spin.minimum()),
-                                min(int(self._drop_cross_boundary_spin.maximum()), cross_bw),
+                                min(
+                                    int(self._drop_cross_boundary_spin.maximum()),
+                                    cross_bw,
+                                ),
                             )
                         )
                     try:
-                        order_window = int(params.get("same_angle_order_window", 3) or 0)
+                        order_window = int(
+                            params.get("same_angle_order_window", 3) or 0
+                        )
                     except Exception:
                         order_window = 3
-                    if getattr(self, "_drop_same_angle_order_window_spin", None) is not None:
+                    if (
+                        getattr(self, "_drop_same_angle_order_window_spin", None)
+                        is not None
+                    ):
                         self._drop_same_angle_order_window_spin.setValue(
                             max(
                                 int(self._drop_same_angle_order_window_spin.minimum()),
                                 min(
-                                    int(self._drop_same_angle_order_window_spin.maximum()),
+                                    int(
+                                        self._drop_same_angle_order_window_spin.maximum()
+                                    ),
                                     order_window,
                                 ),
                             )
@@ -2769,7 +3150,9 @@ class RuleSetPanel(QGroupBox):
             and self._drop_angle_valley_count_label is not None
         ):
             try:
-                self._drop_layout.setRowVisible(self._drop_angle_valley_count_label, show_angle)
+                self._drop_layout.setRowVisible(
+                    self._drop_angle_valley_count_label, show_angle
+                )
             except Exception:
                 if self._drop_angle_valley_count_label is not None:
                     self._drop_angle_valley_count_label.setVisible(show_angle)
@@ -2781,7 +3164,9 @@ class RuleSetPanel(QGroupBox):
             and self._drop_angle_valley_depth_label is not None
         ):
             try:
-                self._drop_layout.setRowVisible(self._drop_angle_valley_depth_label, show_angle)
+                self._drop_layout.setRowVisible(
+                    self._drop_angle_valley_depth_label, show_angle
+                )
             except Exception:
                 if self._drop_angle_valley_depth_label is not None:
                     self._drop_angle_valley_depth_label.setVisible(show_angle)
@@ -2793,7 +3178,9 @@ class RuleSetPanel(QGroupBox):
             and getattr(self, "_drop_cross_boundary_label", None) is not None
         ):
             try:
-                self._drop_layout.setRowVisible(self._drop_cross_boundary_label, show_cross)
+                self._drop_layout.setRowVisible(
+                    self._drop_cross_boundary_label, show_cross
+                )
             except Exception:
                 if self._drop_cross_boundary_label is not None:
                     self._drop_cross_boundary_label.setVisible(show_cross)
@@ -2810,9 +3197,13 @@ class RuleSetPanel(QGroupBox):
                 )
             except Exception:
                 if self._drop_same_angle_order_window_label is not None:
-                    self._drop_same_angle_order_window_label.setVisible(show_order_window)
+                    self._drop_same_angle_order_window_label.setVisible(
+                        show_order_window
+                    )
                 if self._drop_same_angle_order_window_spin is not None:
-                    self._drop_same_angle_order_window_spin.setVisible(show_order_window)
+                    self._drop_same_angle_order_window_spin.setVisible(
+                        show_order_window
+                    )
 
     def _update_drop_enabled_state(self) -> None:
         enabled = True
@@ -2842,7 +3233,9 @@ class RuleSetPanel(QGroupBox):
         if getattr(self, "_drop_cross_boundary_spin", None) is not None:
             self._drop_cross_boundary_spin.setEnabled(enabled and show_cross)
         if getattr(self, "_drop_same_angle_order_window_spin", None) is not None:
-            self._drop_same_angle_order_window_spin.setEnabled(enabled and show_order_window)
+            self._drop_same_angle_order_window_spin.setEnabled(
+                enabled and show_order_window
+            )
         self._update_drop_strategy_visibility()
 
     def set_compact_mode(self, compact: bool) -> None:
@@ -2872,23 +3265,33 @@ class RuleSetPanel(QGroupBox):
         return {
             "FAST": (
                 self.tr("FAST: Basic anti-packaging guard"),
-                self.tr("Lightweight option that mainly discourages adjacent drops, with optional surface protection."),
+                self.tr(
+                    "Lightweight option that mainly discourages adjacent drops, with optional surface protection."
+                ),
             ),
             "SAWTOOTH": (
                 self.tr("SAWTOOTH: Anti-staircase distribution"),
-                self.tr("Discourages staircase-shaped drop fronts across boundaries while also checking packaging and surface protection."),
+                self.tr(
+                    "Discourages staircase-shaped drop fronts across boundaries while also checking packaging and surface protection."
+                ),
             ),
             "SAWTOOTH_ANGLE": (
                 self.tr("SAWTOOTH_ANGLE: Per-angle anti-staircase (recommended)"),
-                self.tr("Builds on SAWTOOTH and also prefers jagged valleys inside each angle family (0/90/+45/-45)."),
+                self.tr(
+                    "Builds on SAWTOOTH and also prefers jagged valleys inside each angle family (0/90/+45/-45)."
+                ),
             ),
             "PLY_DROP_ALTERNATION": (
                 self.tr("PLY_DROP_ALTERNATION: Alternate same-angle drops"),
-                self.tr("Prioritizes alternating drop positions for the same angle across neighboring boundaries."),
+                self.tr(
+                    "Prioritizes alternating drop positions for the same angle across neighboring boundaries."
+                ),
             ),
             "SAME_ANGLE_ORDER_BREAK": (
                 self.tr("SAME_ANGLE_ORDER_BREAK: Break monotonic same-angle order"),
-                self.tr("Breaks repeated row ordering for the same angle inside a configurable window, then applies same-angle alternation and surface protection."),
+                self.tr(
+                    "Breaks repeated row ordering for the same angle inside a configurable window, then applies same-angle alternation and surface protection."
+                ),
             ),
         }
 
@@ -2909,8 +3312,13 @@ class RuleSetPanel(QGroupBox):
             label = self._drop_layout.labelForField(self._drop_strategy_combo)
             if isinstance(label, QLabel):
                 label.setText(self.tr("Drop-Off Strategy:"))
-            if self._drop_weight_spin is not None and self._drop_weight_spin.parentWidget() is not None:
-                label = self._drop_layout.labelForField(self._drop_weight_spin.parentWidget())
+            if (
+                self._drop_weight_spin is not None
+                and self._drop_weight_spin.parentWidget() is not None
+            ):
+                label = self._drop_layout.labelForField(
+                    self._drop_weight_spin.parentWidget()
+                )
                 if isinstance(label, QLabel):
                     label.setText(self.tr("Weight:"))
 
@@ -2921,20 +3329,28 @@ class RuleSetPanel(QGroupBox):
                 if value in options:
                     label_text, tooltip_text = options[value]
                     self._drop_strategy_combo.setItemText(idx, label_text)
-                    self._drop_strategy_combo.setItemData(idx, tooltip_text, Qt.ItemDataRole.ToolTipRole)
+                    self._drop_strategy_combo.setItemData(
+                        idx, tooltip_text, Qt.ItemDataRole.ToolTipRole
+                    )
 
         if self._drop_valley_count_label is not None:
             self._drop_valley_count_label.setText(self.tr("Valley Count Weight:"))
         if self._drop_valley_depth_label is not None:
             self._drop_valley_depth_label.setText(self.tr("Valley Depth Weight:"))
         if self._drop_angle_valley_count_label is not None:
-            self._drop_angle_valley_count_label.setText(self.tr("Angle Valley Count Weight:"))
+            self._drop_angle_valley_count_label.setText(
+                self.tr("Angle Valley Count Weight:")
+            )
         if self._drop_angle_valley_depth_label is not None:
-            self._drop_angle_valley_depth_label.setText(self.tr("Angle Valley Depth Weight:"))
+            self._drop_angle_valley_depth_label.setText(
+                self.tr("Angle Valley Depth Weight:")
+            )
         if self._drop_cross_boundary_label is not None:
             self._drop_cross_boundary_label.setText(self.tr("Cross Boundary Weight:"))
         if self._drop_same_angle_order_window_label is not None:
-            self._drop_same_angle_order_window_label.setText(self.tr("Order Window Size:"))
+            self._drop_same_angle_order_window_label.setText(
+                self.tr("Order Window Size:")
+            )
 
         for card in self._rule_cards.values():
             card.retranslate_ui()

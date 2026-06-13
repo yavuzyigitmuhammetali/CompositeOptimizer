@@ -1,6 +1,7 @@
 """
 Basic Mode panel for panel configuration.
 """
+
 from __future__ import annotations
 
 from decimal import Decimal, ROUND_HALF_UP
@@ -30,7 +31,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sst.abd import clone_materials_config, default_materials_config, validate_materials_config
+from sst.abd import (
+    clone_materials_config,
+    default_materials_config,
+    validate_materials_config,
+)
 from sst.model.types import CountsSemantics
 from sst.solve.validation import InputValidator
 from sst.ui.adaptive import ViewportClass
@@ -93,7 +98,8 @@ def _panel_ratio_pcts(panel: Dict[str, Any]) -> dict[str, Optional[Decimal]]:
         "0": Decimal(int(panel.get("count0", 0) or 0)) / total_decimal,
         "+/-45": Decimal(
             int(panel.get("count45", 0) or 0) + int(panel.get("countm45", 0) or 0)
-        ) / total_decimal,
+        )
+        / total_decimal,
         "90": Decimal(int(panel.get("count90", 0) or 0)) / total_decimal,
     }
 
@@ -110,7 +116,9 @@ def _format_ratio_pct(pct: Optional[Decimal], *, digits: int = 0) -> str:
 
 def _format_panel_ratio(panel: Dict[str, Any], *, digits: int = 0) -> str:
     pcts = _panel_ratio_pcts(panel)
-    return "/".join(_format_ratio_pct(pcts[key], digits=digits) for key in _ORIENTATION_GROUP_ORDER)
+    return "/".join(
+        _format_ratio_pct(pcts[key], digits=digits) for key in _ORIENTATION_GROUP_ORDER
+    )
 
 
 def _orientation_group_label(key: str) -> str:
@@ -120,7 +128,9 @@ def _orientation_group_label(key: str) -> str:
 class ConfigurePanelsDialog(QDialog):
     """Dialog for configuring panel specifications."""
 
-    def __init__(self, panels: List[Dict[str, Any]], parent: Optional[QWidget] = None) -> None:
+    def __init__(
+        self, panels: List[Dict[str, Any]], parent: Optional[QWidget] = None
+    ) -> None:
         super().__init__(parent)
         polish_window_surface(self)
         self._panels = [dict(p) for p in panels]  # Deep copy
@@ -138,10 +148,12 @@ class ConfigurePanelsDialog(QDialog):
         layout = QVBoxLayout(self)
 
         # Instructions
-        self._instructions_label = QLabel(self.tr(
-            "Configure the ply counts for each panel. The sum of all counts determines "
-            "the panel thickness. Panels must be ordered from thickest to thinnest."
-        ))
+        self._instructions_label = QLabel(
+            self.tr(
+                "Configure the ply counts for each panel. The sum of all counts determines "
+                "the panel thickness. Panels must be ordered from thickest to thinnest."
+            )
+        )
         self._instructions_label.setWordWrap(True)
         self._instructions_label.setProperty("variant", "muted")
         layout.addWidget(self._instructions_label)
@@ -149,21 +161,31 @@ class ConfigurePanelsDialog(QDialog):
         # Table
         self._table = QTableWidget()
         self._table.setColumnCount(7)
-        self._table.setHorizontalHeaderLabels([
-            self.tr("Panel"),
-            self.tr("0\u00b0"),
-            self.tr("+45\u00b0"),
-            self.tr("-45\u00b0"),
-            self.tr("90\u00b0"),
-            self.tr("Total"),
-            self.tr("Ratio % (0/\u00b145/90)"),
-        ])
-        self._table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self._table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        self._table.setHorizontalHeaderLabels(
+            [
+                self.tr("Panel"),
+                self.tr("0\u00b0"),
+                self.tr("+45\u00b0"),
+                self.tr("-45\u00b0"),
+                self.tr("90\u00b0"),
+                self.tr("Total"),
+                self.tr("Ratio % (0/\u00b145/90)"),
+            ]
+        )
+        self._table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Stretch
+        )
+        self._table.horizontalHeader().setSectionResizeMode(
+            0, QHeaderView.ResizeMode.Fixed
+        )
         self._table.setColumnWidth(0, 60)
-        self._table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
+        self._table.horizontalHeader().setSectionResizeMode(
+            5, QHeaderView.ResizeMode.Fixed
+        )
         self._table.setColumnWidth(5, 60)
-        self._table.horizontalHeader().setSectionResizeMode(6, QHeaderView.ResizeMode.Fixed)
+        self._table.horizontalHeader().setSectionResizeMode(
+            6, QHeaderView.ResizeMode.Fixed
+        )
         self._table.setColumnWidth(6, 140)
         self._table.setAlternatingRowColors(True)
         self._table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectItems)
@@ -193,7 +215,9 @@ class ConfigurePanelsDialog(QDialog):
         self._warnings_toggle.setCheckable(True)
         self._warnings_toggle.setChecked(False)
         self._warnings_toggle.setArrowType(Qt.ArrowType.RightArrow)
-        self._warnings_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self._warnings_toggle.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        )
         self._warnings_toggle.setAutoRaise(True)
         self._warnings_toggle.toggled.connect(self._on_warnings_toggled)
         warnings_layout.addWidget(self._warnings_toggle)
@@ -210,8 +234,12 @@ class ConfigurePanelsDialog(QDialog):
 
         self._warnings_scroll = QScrollArea()
         self._warnings_scroll.setWidgetResizable(True)
-        self._warnings_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._warnings_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self._warnings_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self._warnings_scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
         self._warnings_scroll.setMinimumHeight(72)
         self._warnings_scroll.setMaximumHeight(150)
         self._warnings_scroll.setWidget(warnings_body)
@@ -306,7 +334,9 @@ class ConfigurePanelsDialog(QDialog):
         for i, panel in enumerate(self._panels):
             total = self._calculate_total(panel)
             if total == 0:
-                errors.append(self.tr("Panel {idx} has zero thickness").format(idx=i + 1))
+                errors.append(
+                    self.tr("Panel {idx} has zero thickness").format(idx=i + 1)
+                )
                 row_highlights.setdefault(i, "error")
                 for col in (0, 5, 6):
                     cell_highlights.setdefault((i, col), "error")
@@ -329,7 +359,9 @@ class ConfigurePanelsDialog(QDialog):
             t_right = self._calculate_total(self._panels[i + 1])
             if t_left < t_right:
                 errors.append(
-                    self.tr("Panel {left} ({t_left}) is thinner than panel {right} ({t_right})").format(
+                    self.tr(
+                        "Panel {left} ({t_left}) is thinner than panel {right} ({t_right})"
+                    ).format(
                         left=i + 1,
                         t_left=t_left,
                         right=i + 2,
@@ -399,7 +431,9 @@ class ConfigurePanelsDialog(QDialog):
                 pct_display = _format_ratio_pct(pct, digits=1)
                 if status in {"LOW", "HIGH"}:
                     if not bounds_summary_added:
-                        warnings.append(self._format_orientation_bounds_message(result, bounds))
+                        warnings.append(
+                            self._format_orientation_bounds_message(result, bounds)
+                        )
                         bounds_summary_added = True
                     row_highlights.setdefault(result.panel_index, key)
                     for col in [0, *group_columns[key], 6]:
@@ -483,9 +517,9 @@ class ConfigurePanelsDialog(QDialog):
             lines = [self.tr("\u2717 Errors:")] + [f"- {msg}" for msg in errors]
             if warnings:
                 lines.append(
-                    self.tr("\u26a0 {count} warning(s) available (expand below).").format(
-                        count=len(warnings)
-                    )
+                    self.tr(
+                        "\u26a0 {count} warning(s) available (expand below)."
+                    ).format(count=len(warnings))
                 )
             self._validation_label.setText("\n".join(lines))
             self._validation_label.setProperty("validationState", "error")
@@ -497,13 +531,19 @@ class ConfigurePanelsDialog(QDialog):
             )
             self._validation_label.setProperty("validationState", "warning")
         else:
-            self._validation_label.setText(self.tr("\u2713 Panel configuration is valid"))
+            self._validation_label.setText(
+                self.tr("\u2713 Panel configuration is valid")
+            )
             self._validation_label.setProperty("validationState", "ok")
 
         return {"errors": errors, "warnings": warnings}
 
     def _update_warnings_disclosure(self) -> None:
-        message_count = len(self._warning_html_lines) if self._warning_html_lines else len(self._warning_messages)
+        message_count = (
+            len(self._warning_html_lines)
+            if self._warning_html_lines
+            else len(self._warning_messages)
+        )
         has_warnings = bool(message_count)
         self._warnings_container.setVisible(has_warnings)
         if not has_warnings:
@@ -522,10 +562,14 @@ class ConfigurePanelsDialog(QDialog):
             self._warnings_label.setText("<br/>".join(self._warning_html_lines))
         else:
             escaped = [html.escape(msg) for msg in self._warning_messages]
-            self._warnings_label.setText("<br/>".join(f"&bull; {msg}" for msg in escaped))
+            self._warnings_label.setText(
+                "<br/>".join(f"&bull; {msg}" for msg in escaped)
+            )
         self._warnings_scroll.setVisible(self._warnings_toggle.isChecked())
         self._warnings_toggle.setArrowType(
-            Qt.ArrowType.DownArrow if self._warnings_toggle.isChecked() else Qt.ArrowType.RightArrow
+            Qt.ArrowType.DownArrow
+            if self._warnings_toggle.isChecked()
+            else Qt.ArrowType.RightArrow
         )
 
     def _on_warnings_toggled(self, expanded: bool) -> None:
@@ -570,8 +614,12 @@ class ConfigurePanelsDialog(QDialog):
         return (lighter + 0.05) / (darker + 0.05)
 
     @classmethod
-    def _best_contrast_color(cls, background: QColor, candidates: List[QColor]) -> QColor:
-        return max(candidates, key=lambda candidate: cls._contrast_ratio(background, candidate))
+    def _best_contrast_color(
+        cls, background: QColor, candidates: List[QColor]
+    ) -> QColor:
+        return max(
+            candidates, key=lambda candidate: cls._contrast_ratio(background, candidate)
+        )
 
     @classmethod
     def _prefer_color_with_minimum_contrast(
@@ -612,8 +660,12 @@ class ConfigurePanelsDialog(QDialog):
             seed,
             0.64 if is_dark_theme else 0.56,
         )
-        semantic_cell_text = self._mix_colors(seed, ink_light if is_dark_theme else ink_dark, 0.74)
-        semantic_body_text = self._mix_colors(seed, ink_light if is_dark_theme else ink_dark, 0.60)
+        semantic_cell_text = self._mix_colors(
+            seed, ink_light if is_dark_theme else ink_dark, 0.74
+        )
+        semantic_body_text = self._mix_colors(
+            seed, ink_light if is_dark_theme else ink_dark, 0.60
+        )
         cell_fg = self._prefer_color_with_minimum_contrast(
             bg,
             semantic_cell_text,
@@ -637,14 +689,14 @@ class ConfigurePanelsDialog(QDialog):
         palette = self._issue_palette(key)
         badge = (
             f'<span style="display:inline-block; min-width:56px; text-align:center; '
-            f'padding:1px 6px; margin-right:8px; border-radius:5px; '
-            f'background:{palette["bg"]}; color:{palette["fg"]}; '
+            f"padding:1px 6px; margin-right:8px; border-radius:5px; "
+            f"background:{palette['bg']}; color:{palette['fg']}; "
             f'border:1px solid {palette["border"]}; font-weight:600;">'
-            f'{html.escape(str(badge_text))}</span>'
+            f"{html.escape(str(badge_text))}</span>"
         )
         body = (
             f'<span style="color:{palette["body_fg"]};">'
-            f'{html.escape(str(message))}'
+            f"{html.escape(str(message))}"
             f"</span>"
         )
         return f"{badge}{body}"
@@ -738,9 +790,13 @@ class ConfigurePanelsDialog(QDialog):
             pct_display = _format_ratio_pct(pct, digits=1)
             status = result.group_status.get(key, "OK")
             if status == "LOW":
-                status_text = self.tr("below minimum {value}%").format(value=min_display)
+                status_text = self.tr("below minimum {value}%").format(
+                    value=min_display
+                )
             elif status == "HIGH":
-                status_text = self.tr("above maximum {value}%").format(value=max_display)
+                status_text = self.tr("above maximum {value}%").format(
+                    value=max_display
+                )
             else:
                 status_text = self.tr("OK")
             lines.append(
@@ -792,8 +848,9 @@ class ConfigurePanelsDialog(QDialog):
             result = QMessageBox.warning(
                 self,
                 self.tr("Validation Warning"),
-                self.tr("The panel configuration has issues:\n\n") + "\n".join(results["errors"]) +
-                self.tr("\n\nDo you want to save anyway?"),
+                self.tr("The panel configuration has issues:\n\n")
+                + "\n".join(results["errors"])
+                + self.tr("\n\nDo you want to save anyway?"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             )
             if result != QMessageBox.StandardButton.Yes:
@@ -808,7 +865,9 @@ class ConfigurePanelsDialog(QDialog):
     def set_compact_mode(self, compact: bool) -> None:
         self._compact_mode = bool(compact)
         self.setProperty("compactMode", self._compact_mode)
-        self._table.verticalHeader().setDefaultSectionSize(22 if self._compact_mode else 28)
+        self._table.verticalHeader().setDefaultSectionSize(
+            22 if self._compact_mode else 28
+        )
         if hasattr(self, "_warnings_scroll"):
             self._warnings_scroll.setMaximumHeight(120 if self._compact_mode else 150)
 
@@ -927,14 +986,19 @@ class BasicModePanel(QGroupBox):
         self._validation_layout.addRow(self.tr("Panel Order:"), self._order_indicator)
 
         self._symmetry_indicator = QLabel()
-        self._validation_layout.addRow(self.tr("Symmetry Parity:"), self._symmetry_indicator)
+        self._validation_layout.addRow(
+            self.tr("Symmetry Parity:"), self._symmetry_indicator
+        )
 
         self._balance_indicator = QLabel()
         self._validation_layout.addRow(self.tr("Balance:"), self._balance_indicator)
 
         self._orientation_indicator = QLabel()
         self._orientation_indicator.setWordWrap(True)
-        self._validation_layout.addRow(self.tr("0\u00b0 / \u00b145\u00b0 / 90\u00b0 Ratio:"), self._orientation_indicator)
+        self._validation_layout.addRow(
+            self.tr("0\u00b0 / \u00b145\u00b0 / 90\u00b0 Ratio:"),
+            self._orientation_indicator,
+        )
 
         self._paint_indicator = QLabel()
         self._paint_indicator.setWordWrap(True)
@@ -967,17 +1031,21 @@ class BasicModePanel(QGroupBox):
         else:
             self._panels = [dict(panel) for panel in default_panels]
             for i in range(len(default_panels), count):
-                prev_thickness = sum([
-                    self._panels[i - 1].get("count0", 0),
-                    self._panels[i - 1].get("count90", 0),
-                    self._panels[i - 1].get("count45", 0),
-                    self._panels[i - 1].get("countm45", 0),
-                ])
+                prev_thickness = sum(
+                    [
+                        self._panels[i - 1].get("count0", 0),
+                        self._panels[i - 1].get("count90", 0),
+                        self._panels[i - 1].get("count45", 0),
+                        self._panels[i - 1].get("countm45", 0),
+                    ]
+                )
                 thickness = max(4, prev_thickness - 8)
-                self._panels.append({
-                    "name": f"P{i + 1}",
-                    **_default_counts_for_thickness(thickness),
-                })
+                self._panels.append(
+                    {
+                        "name": f"P{i + 1}",
+                        **_default_counts_for_thickness(thickness),
+                    }
+                )
 
         self._sync_paint_geometry(show_message=False)
         self._update_summary()
@@ -994,27 +1062,37 @@ class BasicModePanel(QGroupBox):
             for i in range(current_count, count):
                 # Get thickness from previous panel if available
                 if i > 0:
-                    prev_thickness = sum([
-                        self._panels[i - 1].get("count0", 0),
-                        self._panels[i - 1].get("count90", 0),
-                        self._panels[i - 1].get("count45", 0),
-                        self._panels[i - 1].get("countm45", 0),
-                    ])
+                    prev_thickness = sum(
+                        [
+                            self._panels[i - 1].get("count0", 0),
+                            self._panels[i - 1].get("count90", 0),
+                            self._panels[i - 1].get("count45", 0),
+                            self._panels[i - 1].get("countm45", 0),
+                        ]
+                    )
                     # Slightly thinner than previous
                     new_thickness = max(4, prev_thickness - 8)
                 else:
                     new_thickness = 40
 
-                self._panels.append({
-                    "name": f"P{i + 1}",
-                    **_default_counts_for_thickness(new_thickness),
-                })
+                self._panels.append(
+                    {
+                        "name": f"P{i + 1}",
+                        **_default_counts_for_thickness(new_thickness),
+                    }
+                )
         elif count < current_count:
             # Remove panels
             self._panels = self._panels[:count]
 
         self._sync_paint_geometry(
-            show_message=(self._paint_explicit_cells and (old_rows != self._panel_dimensions()[0] or old_panels != self._panel_dimensions()[1]))
+            show_message=(
+                self._paint_explicit_cells
+                and (
+                    old_rows != self._panel_dimensions()[0]
+                    or old_panels != self._panel_dimensions()[1]
+                )
+            )
         )
         self._update_summary()
         self._update_validation()
@@ -1033,7 +1111,10 @@ class BasicModePanel(QGroupBox):
             self._sync_paint_geometry(
                 show_message=(
                     self._paint_explicit_cells
-                    and (old_rows != self._panel_dimensions()[0] or old_panels != self._panel_dimensions()[1])
+                    and (
+                        old_rows != self._panel_dimensions()[0]
+                        or old_panels != self._panel_dimensions()[1]
+                    )
                 )
             )
             self._update_summary()
@@ -1110,7 +1191,9 @@ class BasicModePanel(QGroupBox):
         self._update_material_summary()
 
     def _panel_dimensions(self) -> tuple[int, int]:
-        row_count = max((self._panel_thickness(panel) for panel in self._panels), default=0)
+        row_count = max(
+            (self._panel_thickness(panel) for panel in self._panels), default=0
+        )
         panel_count = len(self._panels)
         return row_count, panel_count
 
@@ -1131,7 +1214,9 @@ class BasicModePanel(QGroupBox):
 
     def _sync_paint_geometry(self, *, show_message: bool) -> None:
         rows, panel_count = self._panel_dimensions()
-        geometry_changed = rows != self._paint_rows or panel_count != self._paint_panel_count
+        geometry_changed = (
+            rows != self._paint_rows or panel_count != self._paint_panel_count
+        )
         self._paint_rows = rows
         self._paint_panel_count = panel_count
         if geometry_changed and self._paint_explicit_cells:
@@ -1192,7 +1277,9 @@ class BasicModePanel(QGroupBox):
             self._rules_config,
             parse_errors,
             parse_warnings,
-            r_full=max((self._panel_thickness(panel) for panel in self._panels), default=0),
+            r_full=max(
+                (self._panel_thickness(panel) for panel in self._panels), default=0
+            ),
         )
         if parse_errors:
             return [str(getattr(issue, "message", issue)) for issue in parse_errors]
@@ -1215,7 +1302,9 @@ class BasicModePanel(QGroupBox):
         explicit_count = len(self._paint_state.explicit_cells)
         if self._paint_state.errors:
             self._paint_summary_label.setText(
-                self.tr("Paint locks: {lock_count} (explicit {explicit_count}) - Invalid: {message}").format(
+                self.tr(
+                    "Paint locks: {lock_count} (explicit {explicit_count}) - Invalid: {message}"
+                ).format(
                     lock_count=lock_count,
                     explicit_count=explicit_count,
                     message=self._paint_state.errors[0],
@@ -1235,7 +1324,9 @@ class BasicModePanel(QGroupBox):
         if not hasattr(self, "_materials_summary_label"):
             return
         materials = self.get_materials()
-        cards = materials.get("cards") if isinstance(materials.get("cards"), list) else []
+        cards = (
+            materials.get("cards") if isinstance(materials.get("cards"), list) else []
+        )
         panel_overrides = (
             materials.get("panel_overrides")
             if isinstance(materials.get("panel_overrides"), list)
@@ -1264,18 +1355,22 @@ class BasicModePanel(QGroupBox):
         # Panel order check
         order_ok = True
         for i in range(len(self._panels) - 1):
-            t_left = sum([
-                self._panels[i].get("count0", 0),
-                self._panels[i].get("count90", 0),
-                self._panels[i].get("count45", 0),
-                self._panels[i].get("countm45", 0),
-            ])
-            t_right = sum([
-                self._panels[i + 1].get("count0", 0),
-                self._panels[i + 1].get("count90", 0),
-                self._panels[i + 1].get("count45", 0),
-                self._panels[i + 1].get("countm45", 0),
-            ])
+            t_left = sum(
+                [
+                    self._panels[i].get("count0", 0),
+                    self._panels[i].get("count90", 0),
+                    self._panels[i].get("count45", 0),
+                    self._panels[i].get("countm45", 0),
+                ]
+            )
+            t_right = sum(
+                [
+                    self._panels[i + 1].get("count0", 0),
+                    self._panels[i + 1].get("count90", 0),
+                    self._panels[i + 1].get("count45", 0),
+                    self._panels[i + 1].get("countm45", 0),
+                ]
+            )
             if t_left < t_right:
                 order_ok = False
                 break
@@ -1286,29 +1381,42 @@ class BasicModePanel(QGroupBox):
         symmetry_ok = True
         if self._panels:
             max_thickness = max(
-                sum([p.get("count0", 0), p.get("count90", 0), p.get("count45", 0), p.get("countm45", 0)])
+                sum(
+                    [
+                        p.get("count0", 0),
+                        p.get("count90", 0),
+                        p.get("count45", 0),
+                        p.get("countm45", 0),
+                    ]
+                )
                 for p in self._panels
             )
             for panel in self._panels:
-                t = sum([
-                    panel.get("count0", 0),
-                    panel.get("count90", 0),
-                    panel.get("count45", 0),
-                    panel.get("countm45", 0),
-                ])
+                t = sum(
+                    [
+                        panel.get("count0", 0),
+                        panel.get("count90", 0),
+                        panel.get("count45", 0),
+                        panel.get("countm45", 0),
+                    ]
+                )
                 if max_thickness % 2 == 0:
                     # Even max: all must be even
                     if t % 2 != 0:
                         symmetry_ok = False
                         break
-                    if (panel.get("count45", 0) % 2 != 0 or
-                            panel.get("countm45", 0) % 2 != 0):
+                    if (
+                        panel.get("count45", 0) % 2 != 0
+                        or panel.get("countm45", 0) % 2 != 0
+                    ):
                         symmetry_ok = False
                         break
                 else:
                     # Odd max: +45/-45 must be even
-                    if (panel.get("count45", 0) % 2 != 0 or
-                            panel.get("countm45", 0) % 2 != 0):
+                    if (
+                        panel.get("count45", 0) % 2 != 0
+                        or panel.get("countm45", 0) % 2 != 0
+                    ):
                         symmetry_ok = False
                         break
 
@@ -1316,7 +1424,8 @@ class BasicModePanel(QGroupBox):
 
         # Balance check
         balance_ok = all(
-            panel.get("count45", 0) == panel.get("countm45", 0) for panel in self._panels
+            panel.get("count45", 0) == panel.get("countm45", 0)
+            for panel in self._panels
         )
         if balance_ok:
             self._set_indicator_status(self._balance_indicator, "OK")
@@ -1358,7 +1467,9 @@ class BasicModePanel(QGroupBox):
             label.setText(self.tr("\u2717 Error"))
             label.setProperty("validationState", "error")
 
-    def _set_indicator_status(self, label: QLabel, status: str, message: Optional[str] = None) -> None:
+    def _set_indicator_status(
+        self, label: QLabel, status: str, message: Optional[str] = None
+    ) -> None:
         """Set an indicator label with status."""
         if status == "OK":
             label.setText(self.tr("\u2713 OK"))
@@ -1428,9 +1539,13 @@ class BasicModePanel(QGroupBox):
             pct_display = _format_ratio_pct(pct, digits=1)
             status = result.group_status.get(key, "OK")
             if status == "LOW":
-                status_text = self.tr("below minimum {value}%").format(value=min_display)
+                status_text = self.tr("below minimum {value}%").format(
+                    value=min_display
+                )
             elif status == "HIGH":
-                status_text = self.tr("above maximum {value}%").format(value=max_display)
+                status_text = self.tr("above maximum {value}%").format(
+                    value=max_display
+                )
             else:
                 status_text = self.tr("OK")
             lines.append(
@@ -1509,7 +1624,9 @@ class BasicModePanel(QGroupBox):
         """Get the panel configurations."""
         return [dict(panel) for panel in self._panels]
 
-    def set_panels(self, panels: List[Dict[str, Any]], *, emit_changed: bool = True) -> bool:
+    def set_panels(
+        self, panels: List[Dict[str, Any]], *, emit_changed: bool = True
+    ) -> bool:
         """Set panel configurations from an external profile payload."""
         if not isinstance(panels, list):
             return False
@@ -1529,7 +1646,10 @@ class BasicModePanel(QGroupBox):
                     value = 0
                 entry[field] = max(0, value)
             entry["thickness"] = (
-                entry["count0"] + entry["count90"] + entry["count45"] + entry["countm45"]
+                entry["count0"]
+                + entry["count90"]
+                + entry["count45"]
+                + entry["countm45"]
             )
             sanitized.append(entry)
 
@@ -1630,12 +1750,14 @@ class BasicModePanel(QGroupBox):
 
         # Check for zero thickness
         for i, panel in enumerate(self._panels):
-            total = sum([
-                panel.get("count0", 0),
-                panel.get("count90", 0),
-                panel.get("count45", 0),
-                panel.get("countm45", 0),
-            ])
+            total = sum(
+                [
+                    panel.get("count0", 0),
+                    panel.get("count90", 0),
+                    panel.get("count45", 0),
+                    panel.get("countm45", 0),
+                ]
+            )
             if total == 0:
                 errors.append(
                     self.tr("Panel {index} has zero thickness").format(index=i + 1)
@@ -1643,18 +1765,22 @@ class BasicModePanel(QGroupBox):
 
         # Check panel order
         for i in range(len(self._panels) - 1):
-            t_left = sum([
-                self._panels[i].get("count0", 0),
-                self._panels[i].get("count90", 0),
-                self._panels[i].get("count45", 0),
-                self._panels[i].get("countm45", 0),
-            ])
-            t_right = sum([
-                self._panels[i + 1].get("count0", 0),
-                self._panels[i + 1].get("count90", 0),
-                self._panels[i + 1].get("count45", 0),
-                self._panels[i + 1].get("countm45", 0),
-            ])
+            t_left = sum(
+                [
+                    self._panels[i].get("count0", 0),
+                    self._panels[i].get("count90", 0),
+                    self._panels[i].get("count45", 0),
+                    self._panels[i].get("countm45", 0),
+                ]
+            )
+            t_right = sum(
+                [
+                    self._panels[i + 1].get("count0", 0),
+                    self._panels[i + 1].get("count90", 0),
+                    self._panels[i + 1].get("count45", 0),
+                    self._panels[i + 1].get("countm45", 0),
+                ]
+            )
             if t_left < t_right:
                 errors.append(
                     self.tr(
@@ -1697,15 +1823,21 @@ class BasicModePanel(QGroupBox):
         if isinstance(balance_label, QLabel):
             balance_label.setText(self.tr("Balance:"))
 
-        orientation_label = self._validation_layout.labelForField(self._orientation_indicator)
+        orientation_label = self._validation_layout.labelForField(
+            self._orientation_indicator
+        )
         if isinstance(orientation_label, QLabel):
-            orientation_label.setText(self.tr("0\u00b0 / \u00b145\u00b0 / 90\u00b0 Ratio:"))
+            orientation_label.setText(
+                self.tr("0\u00b0 / \u00b145\u00b0 / 90\u00b0 Ratio:")
+            )
 
         paint_label = self._validation_layout.labelForField(self._paint_indicator)
         if isinstance(paint_label, QLabel):
             paint_label.setText(self.tr("Paint Locks:"))
 
-        materials_label = self._validation_layout.labelForField(self._materials_indicator)
+        materials_label = self._validation_layout.labelForField(
+            self._materials_indicator
+        )
         if isinstance(materials_label, QLabel):
             materials_label.setText(self.tr("Materials:"))
 

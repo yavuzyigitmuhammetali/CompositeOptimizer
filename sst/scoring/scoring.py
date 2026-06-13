@@ -235,13 +235,9 @@ def score_sst(
             if angle not in ("+45", "-45"):
                 continue
             opposite = "-45" if angle == "+45" else "+45"
-            prev_angle = (
-                grid[active_rows[idx - 1]][p] if idx > 0 else None
-            )
+            prev_angle = grid[active_rows[idx - 1]][p] if idx > 0 else None
             next_angle = (
-                grid[active_rows[idx + 1]][p]
-                if idx + 1 < len(active_rows)
-                else None
+                grid[active_rows[idx + 1]][p] if idx + 1 < len(active_rows) else None
             )
             paired = (prev_angle == opposite) or (next_angle == opposite)
             if paired:
@@ -256,18 +252,14 @@ def score_sst(
                 continue
             if not _in_band(r, band_k, R):
                 continue
-            prev_inband = (
-                idx > 0 and _in_band(active_rows[idx - 1], band_k, R)
-            )
-            next_inband = (
-                idx + 1 < len(active_rows)
-                and _in_band(active_rows[idx + 1], band_k, R)
+            prev_inband = idx > 0 and _in_band(active_rows[idx - 1], band_k, R)
+            next_inband = idx + 1 < len(active_rows) and _in_band(
+                active_rows[idx + 1], band_k, R
             )
             if not (prev_inband or next_inband):
                 continue
-            paired_inband = (
-                (prev_inband and prev_angle == opposite)
-                or (next_inband and next_angle == opposite)
+            paired_inband = (prev_inband and prev_angle == opposite) or (
+                next_inband and next_angle == opposite
             )
             if paired_inband:
                 coupling_good_inband += 1

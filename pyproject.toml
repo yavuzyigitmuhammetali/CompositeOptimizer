@@ -1,0 +1,35 @@
+[project]
+name = "composite-optimizer"
+version = "1.0.0"
+description = "SST composite laminate optimizer."
+requires-python = ">=3.14,<3.15"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "unit: fast unit tests",
+    "integration: end-to-end solver tests",
+    "robustness: determinism and infeasibility checks",
+    "smoke: fast smoke-regression tests",
+    "slow: heavier tests (opt-in)",
+    "gap: known missing capability tests",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py314"
+extend-exclude = [
+    ".codex-venv",
+    ".venv",
+    "artifacts",
+    "build",
+    "build-arm64",
+    "dist",
+    "dist-arm64",
+    "output",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"

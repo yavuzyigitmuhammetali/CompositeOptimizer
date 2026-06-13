@@ -47,7 +47,10 @@ def test_drop_quality_metrics_same_angle_order_conflicts_distinguish_monotone_fr
     m_monotone = drop_quality_metrics(monotone, surface_guard_rows=0)["totals"]
     m_broken = drop_quality_metrics(broken, surface_guard_rows=0)["totals"]
 
-    assert m_monotone["same_angle_order_conflicts"] > m_broken["same_angle_order_conflicts"]
+    assert (
+        m_monotone["same_angle_order_conflicts"]
+        > m_broken["same_angle_order_conflicts"]
+    )
     assert m_monotone["alternation_conflicts"] == m_broken["alternation_conflicts"]
 
 

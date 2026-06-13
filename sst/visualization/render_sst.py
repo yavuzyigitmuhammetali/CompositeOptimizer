@@ -38,7 +38,9 @@ def _validate_grid(grid: List[List[str]], panels: List[str]) -> None:
         )
     for r, row in enumerate(grid):
         if len(row) != row_len:
-            raise ValueError(f"Row {r} length {len(row)} does not match grid width {row_len}.")
+            raise ValueError(
+                f"Row {r} length {len(row)} does not match grid width {row_len}."
+            )
 
 
 def _symmetry_line_y(row_count: int, header_h: float) -> float:
@@ -86,7 +88,9 @@ def _fit_text_font_size(
         while size > float(min_size):
             probe.set_fontsize(size)
             bounds = probe.get_window_extent(renderer=renderer)
-            if bounds.width <= float(max_width_px) and bounds.height <= float(max_height_px):
+            if bounds.width <= float(max_width_px) and bounds.height <= float(
+                max_height_px
+            ):
                 return size
             size -= 0.5
         return float(min_size)

@@ -44,4 +44,3 @@ def test_lateral_bending_ui_angle_set_round_trip(qapp):
     )
     cfg2 = widget.get_config()
     assert sorted(cfg2["params"]["surface_angles"]) == ["0", "90"]
-

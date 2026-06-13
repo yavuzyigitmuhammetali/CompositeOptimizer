@@ -63,7 +63,9 @@ def _to_decimal_pct(value: Optional[float]) -> Optional[Decimal]:
     return Decimal(str(value))
 
 
-def normalize_orientation_pct_params(params: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def normalize_orientation_pct_params(
+    params: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
     params = dict(params or {})
     allow_special = bool(
         params.get("allow_special_max80")
@@ -83,14 +85,18 @@ def normalize_orientation_pct_params(params: Optional[Dict[str, Any]]) -> Dict[s
     return params
 
 
-def get_orientation_pct_bounds(params: Optional[Dict[str, Any]]) -> OrientationPctBounds:
+def get_orientation_pct_bounds(
+    params: Optional[Dict[str, Any]],
+) -> OrientationPctBounds:
     normalized = normalize_orientation_pct_params(params)
     min_pct = _to_decimal_pct(normalized.get("min_pct"))
     max_pct = _to_decimal_pct(normalized.get("max_pct"))
     max80_enabled = bool(normalized.get("allow_special_max80", False)) and (
         max_pct is not None and max_pct >= SPECIAL_MAX_PCT
     )
-    return OrientationPctBounds(min_pct=min_pct, max_pct=max_pct, max80_enabled=max80_enabled)
+    return OrientationPctBounds(
+        min_pct=min_pct, max_pct=max_pct, max80_enabled=max80_enabled
+    )
 
 
 def _scaled_bound(pct: Optional[Decimal], *, rounding) -> Optional[int]:

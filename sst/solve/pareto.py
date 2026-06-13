@@ -142,7 +142,9 @@ def run_scenario_a_pareto(
             ib_star=ib_star,
             total_bound=total_bound,
         )
-        fallback_grid = sol_total.grid if sol_total and sol_total.grid else sol_band.grid
+        fallback_grid = (
+            sol_total.grid if sol_total and sol_total.grid else sol_band.grid
+        )
         grid_for_score = sol.grid if sol and sol.grid else fallback_grid
         if sol and sol.grid:
             metrics = score_sst(

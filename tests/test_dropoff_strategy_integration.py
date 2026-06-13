@@ -27,7 +27,11 @@ def _solve_case(T, *, rules, targets, fixed_grid=None, time_limit_s=0.4):
 
 def test_dropoff_strategy_fast_prefers_non_packaged():
     rule = DropOffStrategyRule(
-        RuleConfig(mode="SOFT", weight=1, params={"strategy_id": "FAST", "surface_guard_rows": 0})
+        RuleConfig(
+            mode="SOFT",
+            weight=1,
+            params={"strategy_id": "FAST", "surface_guard_rows": 0},
+        )
     )
     targets = [
         {"0": 6, "90": 0, "+45": 0, "-45": 0},
@@ -60,7 +64,11 @@ def test_dropoff_strategy_sawtooth_improves_jaggedness_over_fast():
         {"0": 2, "90": 0, "+45": 0, "-45": 0},
     ]
     fast_rule = DropOffStrategyRule(
-        RuleConfig(mode="SOFT", weight=10, params={"strategy_id": "FAST", "surface_guard_rows": 0})
+        RuleConfig(
+            mode="SOFT",
+            weight=10,
+            params={"strategy_id": "FAST", "surface_guard_rows": 0},
+        )
     )
     saw_rule = DropOffStrategyRule(
         RuleConfig(
@@ -187,8 +195,12 @@ def test_same_angle_order_break_prefers_broken_order_over_monotone_order():
         ["+45", "+45", "+45"],
     ]
 
-    sol_monotone = _solve_case([5, 4, 3], rules=[rule], targets=targets, fixed_grid=monotone)
-    sol_broken = _solve_case([5, 4, 3], rules=[rule], targets=targets, fixed_grid=broken)
+    sol_monotone = _solve_case(
+        [5, 4, 3], rules=[rule], targets=targets, fixed_grid=monotone
+    )
+    sol_broken = _solve_case(
+        [5, 4, 3], rules=[rule], targets=targets, fixed_grid=broken
+    )
     assert sol_monotone.status in ("OPTIMAL", "FEASIBLE")
     assert sol_broken.status in ("OPTIMAL", "FEASIBLE")
     assert (
@@ -262,8 +274,15 @@ def test_same_angle_order_break_respects_custom_window_size():
         )
     )
 
-    sol_3 = _solve_case([5, 4, 3, 2, 1], rules=[rule_3], targets=targets, fixed_grid=monotone)
-    sol_5 = _solve_case([5, 4, 3, 2, 1], rules=[rule_5], targets=targets, fixed_grid=monotone)
+    sol_3 = _solve_case(
+        [5, 4, 3, 2, 1], rules=[rule_3], targets=targets, fixed_grid=monotone
+    )
+    sol_5 = _solve_case(
+        [5, 4, 3, 2, 1], rules=[rule_5], targets=targets, fixed_grid=monotone
+    )
     assert sol_3.status in ("OPTIMAL", "FEASIBLE")
     assert sol_5.status in ("OPTIMAL", "FEASIBLE")
-    assert sol_3.rule_report["DropOffStrategy"]["penalty"] > sol_5.rule_report["DropOffStrategy"]["penalty"]
+    assert (
+        sol_3.rule_report["DropOffStrategy"]["penalty"]
+        > sol_5.rule_report["DropOffStrategy"]["penalty"]
+    )

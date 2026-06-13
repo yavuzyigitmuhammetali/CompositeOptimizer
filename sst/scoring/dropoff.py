@@ -98,9 +98,7 @@ def drop_quality_metrics(
         avg_depth = (sum_idx / td) if td > 0 else 0.0
         avg_depth_by_b[b] = float(avg_depth)
 
-        surface_count = (
-            sum(drops[r] for r in surface_indices) if surface_indices else 0
-        )
+        surface_count = sum(drops[r] for r in surface_indices) if surface_indices else 0
 
         per_boundary.append(
             {
@@ -209,11 +207,15 @@ def drop_quality_metrics(
     same_angle_order_window = max(3, int(same_angle_order_window))
     same_angle_order_conflicts = 0
     for r in range(R - same_angle_order_window + 1):
-        angle_window = [grid[r + offset][0] for offset in range(same_angle_order_window)]
+        angle_window = [
+            grid[r + offset][0] for offset in range(same_angle_order_window)
+        ]
         angle0 = angle_window[0]
         if angle0 == DROP_VALUE or any(angle != angle0 for angle in angle_window[1:]):
             continue
-        pos_window = [drop_pos_by_row[r + offset] for offset in range(same_angle_order_window)]
+        pos_window = [
+            drop_pos_by_row[r + offset] for offset in range(same_angle_order_window)
+        ]
         monotone_desc = all(
             pos_window[idx] > pos_window[idx + 1]
             for idx in range(same_angle_order_window - 1)

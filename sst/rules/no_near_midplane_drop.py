@@ -75,4 +75,3 @@ class NoNearMidplaneDropRule(Rule):
 
 
 __all__ = ["NoNearMidplaneDropRule", "protected_full_rows"]
-

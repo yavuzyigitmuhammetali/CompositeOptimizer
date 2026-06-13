@@ -28,7 +28,9 @@ def test_test_pipeline_first_solution_timing_uses_found_elapsed_ms():
     timings = []
     results = []
 
-    controller.first_solution_time_changed.connect(lambda value: timings.append(float(value)))
+    controller.first_solution_time_changed.connect(
+        lambda value: timings.append(float(value))
+    )
     controller.step_result.connect(lambda result: results.append(result))
 
     controller._current_job_id = "job-1"
@@ -55,7 +57,8 @@ def test_test_pipeline_first_solution_timing_uses_found_elapsed_ms():
     probe_success = [
         result
         for result in results
-        if result.step_id == TestStepId.FEASIBILITY_PROBE and result.status == StepStatus.SUCCESS
+        if result.step_id == TestStepId.FEASIBILITY_PROBE
+        and result.status == StepStatus.SUCCESS
     ]
     assert probe_success
     assert "2.840s" in probe_success[0].summary

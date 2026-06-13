@@ -33,9 +33,7 @@ def _counts_from_grid(grid, panel):
 
 
 def test_no_surface_drop_hard_blocks_surface_drop():
-    rule = NoSurfaceDropRule(
-        RuleConfig(mode="HARD", params={"n_surface": 2})
-    )
+    rule = NoSurfaceDropRule(RuleConfig(mode="HARD", params={"n_surface": 2}))
     grid_drop_top = [
         ["+45", "DROP"],
         ["+45", "+45"],
@@ -108,9 +106,10 @@ def test_no_surface_drop_soft_profiles():
     sol_second = _solve_case(
         [3, 2], rules=[linear], targets=targets_second, fixed_grid=grid_drop_second
     )
-    assert sol_top.rule_report["NoSurfaceDrop"]["penalty"] > sol_second.rule_report[
-        "NoSurfaceDrop"
-    ]["penalty"]
+    assert (
+        sol_top.rule_report["NoSurfaceDrop"]["penalty"]
+        > sol_second.rule_report["NoSurfaceDrop"]["penalty"]
+    )
 
     sol_flat_top = _solve_case(
         [3, 2], rules=[flat], targets=targets_top, fixed_grid=grid_drop_top
@@ -134,7 +133,9 @@ def test_no_surface_drop_soft_linear_penalty_values():
     ]
     targets_top = [_counts_from_grid(grid_drop_top, 0)]
     targets_top.append(_counts_from_grid(grid_drop_top, 1))
-    sol_top = _solve_case([2, 1], rules=[rule], targets=targets_top, fixed_grid=grid_drop_top)
+    sol_top = _solve_case(
+        [2, 1], rules=[rule], targets=targets_top, fixed_grid=grid_drop_top
+    )
     assert sol_top.rule_report["NoSurfaceDrop"]["penalty"] == 10
 
     grid_drop_second = [

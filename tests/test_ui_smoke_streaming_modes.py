@@ -307,7 +307,9 @@ def test_ui_smoke_live_autonext_set_updates_controller(qapp, monkeypatch):
     def _spy(*, auto_next_time_sec: int, auto_next_penalty_threshold: int) -> None:
         calls.append((int(auto_next_time_sec), int(auto_next_penalty_threshold)))
 
-    monkeypatch.setattr(window._run_controller, "update_live_autonext", _spy, raising=True)
+    monkeypatch.setattr(
+        window._run_controller, "update_live_autonext", _spy, raising=True
+    )
 
     window._solve_mode_panel._live_auto_next_time.setValue(12)
     window._solve_mode_panel._live_auto_next_penalty.setValue(34)
@@ -351,7 +353,9 @@ def test_ui_smoke_live_smart_autonext_set_updates_controller(qapp, monkeypatch):
     def _spy(*, auto_next_time_sec: int, auto_next_time_max_sec: int) -> None:
         calls.append((int(auto_next_time_sec), int(auto_next_time_max_sec)))
 
-    monkeypatch.setattr(window._run_controller, "update_live_smart_autonext", _spy, raising=True)
+    monkeypatch.setattr(
+        window._run_controller, "update_live_smart_autonext", _spy, raising=True
+    )
 
     window._solve_mode_panel._smart_auto_next_time.setValue(15)
     window._solve_mode_panel._smart_autonext_set_button.click()

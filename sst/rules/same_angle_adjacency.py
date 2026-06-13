@@ -27,7 +27,7 @@ class SameAngleAdjacencyRule(Rule):
         max_len_track = params.get("max_len_track", default)
         try:
             max_len_track = int(max_len_track)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             raise ValueError("max_len_track must be an integer")
         if max_len_track < 2:
             max_len_track = 2
@@ -37,7 +37,7 @@ class SameAngleAdjacencyRule(Rule):
         weight = self.config.weight
         try:
             weight = int(weight)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             weight = 1
         weight = max(1, abs(weight))
         max_coeff = _MAX_INT64 // weight
@@ -160,9 +160,9 @@ class SameAngleAdjacencyRule(Rule):
                     delta3 = w3 - 3
                     delta4 = w4 - 5
                     if delta2 == 0 and delta3 == 0 and delta4 == 0:
-                        model.Add(
-                            penalty == (2 * run_len[i + 1] - 3)
-                        ).OnlyEnforceIf(apply_penalty)
+                        model.Add(penalty == (2 * run_len[i + 1] - 3)).OnlyEnforceIf(
+                            apply_penalty
+                        )
                     else:
                         is_len2 = _bool_eq(
                             model, run_len[i + 1], 2, f"same_run_is2_{p}_{i}"
@@ -227,12 +227,18 @@ class SameAngleAdjacencyRule(Rule):
                 run_penalties[run_len] = value
                 value *= base
             max_penalty = run_penalties[-1]
-            penalty_table = [(run_len, run_penalties[run_len]) for run_len in range(cap + 1)]
-            advance_table = [(run_len, min(run_len + 1, cap)) for run_len in range(cap + 1)]
+            penalty_table = [
+                (run_len, run_penalties[run_len]) for run_len in range(cap + 1)
+            ]
+            advance_table = [
+                (run_len, min(run_len + 1, cap)) for run_len in range(cap + 1)
+            ]
 
             for p in range(P):
                 prev_angle = [
-                    model.NewIntVar(0, none_symbol, f"same_prev_angle_{p}_{seg_idx}_{i}")
+                    model.NewIntVar(
+                        0, none_symbol, f"same_prev_angle_{p}_{seg_idx}_{i}"
+                    )
                     for i in range(seg_len + 1)
                 ]
                 run_len = [
@@ -247,13 +253,18 @@ class SameAngleAdjacencyRule(Rule):
                     angle_i = angle[r_idx]
 
                     same = _bool_eq(
-                        model, prev_angle[offset], angle_i, f"same_eq_{p}_{seg_idx}_{offset}"
+                        model,
+                        prev_angle[offset],
+                        angle_i,
+                        f"same_eq_{p}_{seg_idx}_{offset}",
                     )
 
                     model.AddAllowedAssignments(
                         [run_len[offset], run_len[offset + 1]], advance_table
                     ).OnlyEnforceIf([kept, same])
-                    model.Add(run_len[offset + 1] == 1).OnlyEnforceIf([kept, same.Not()])
+                    model.Add(run_len[offset + 1] == 1).OnlyEnforceIf(
+                        [kept, same.Not()]
+                    )
                     model.Add(run_len[offset + 1] == run_len[offset]).OnlyEnforceIf(
                         kept.Not()
                     )
@@ -269,9 +280,9 @@ class SameAngleAdjacencyRule(Rule):
                     penalties.append(penalty)
 
                     model.Add(prev_angle[offset + 1] == angle_i).OnlyEnforceIf(kept)
-                    model.Add(prev_angle[offset + 1] == prev_angle[offset]).OnlyEnforceIf(
-                        kept.Not()
-                    )
+                    model.Add(
+                        prev_angle[offset + 1] == prev_angle[offset]
+                    ).OnlyEnforceIf(kept.Not())
         return penalties
 
     def add_soft(self, model, vars, data):

@@ -48,9 +48,7 @@ def _build_angles(r_full: int, rng: random.Random) -> List[str]:
     return seq
 
 
-def _build_active_rows(
-    T: Sequence[int], r_full: int, rng: random.Random
-) -> List[set]:
+def _build_active_rows(T: Sequence[int], r_full: int, rng: random.Random) -> List[set]:
     P = len(T)
     active_rows: List[set] = [set() for _ in range(P)]
     if P == 0 or r_full == 0:
@@ -80,7 +78,9 @@ def _targets_from_grid(grid: List[List[str]]) -> List[Dict[str, int]]:
     return counts
 
 
-def _build_grid(T: Sequence[int], seed: int) -> Tuple[List[List[str]], List[Dict[str, int]]]:
+def _build_grid(
+    T: Sequence[int], seed: int
+) -> Tuple[List[List[str]], List[Dict[str, int]]]:
     r_full = max(T) if T else 0
     rng = random.Random(seed)
     angles = _build_angles(r_full, rng)

@@ -33,7 +33,9 @@ def test_worker_streaming_builder_strips_validation_rules_in_normal_modes():
     problem = _build_problem_for_streaming(_request("test"))
 
     assert not any(isinstance(rule, BalanceRule) for rule in problem.rules)
-    assert not any(isinstance(rule, OrientationPercentageRule) for rule in problem.rules)
+    assert not any(
+        isinstance(rule, OrientationPercentageRule) for rule in problem.rules
+    )
 
 
 def test_worker_streaming_builder_keeps_validation_rules_in_layout_advisor_mode():

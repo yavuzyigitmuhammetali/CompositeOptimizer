@@ -10,7 +10,9 @@ pytestmark = pytest.mark.slow
 
 
 def _load_table1():
-    with open("artifacts/basic_mode_images/table1.json", "r", encoding="utf-8") as handle:
+    with open(
+        "artifacts/basic_mode_images/table1.json", "r", encoding="utf-8"
+    ) as handle:
         return json.load(handle)
 
 
@@ -22,7 +24,7 @@ def test_basic_mode_regression_table1_invariants():
     for idx, counts in enumerate(target_subset):
         panels.append(
             {
-                "name": f"P{idx+1}",
+                "name": f"P{idx + 1}",
                 "count0": counts.get("0", 0),
                 "count90": counts.get("90", 0),
                 "count45": counts.get("+45", 0),

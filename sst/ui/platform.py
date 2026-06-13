@@ -1,4 +1,5 @@
 """Cross-platform desktop helpers."""
+
 from __future__ import annotations
 
 import os

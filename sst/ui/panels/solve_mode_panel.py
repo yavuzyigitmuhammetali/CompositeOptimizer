@@ -1,6 +1,7 @@
 """
 Solve Mode configuration panel.
 """
+
 from __future__ import annotations
 
 import os
@@ -97,12 +98,16 @@ class SolveModePanel(QGroupBox):
         mode_layout.addWidget(self._n_best_radio)
 
         self._test_radio = QRadioButton(self.tr("TEST (Stream Feasible)"))
-        self._test_radio.setToolTip(self.tr("Objective OFF; stream every feasible solution until Stop"))
+        self._test_radio.setToolTip(
+            self.tr("Objective OFF; stream every feasible solution until Stop")
+        )
         self._mode_group.addButton(self._test_radio, 3)
         mode_layout.addWidget(self._test_radio)
 
         self._live_radio = QRadioButton(self.tr("LIVE (Improve + Next)"))
-        self._live_radio.setToolTip(self.tr("Objective ON; improve until Next triggers a new run"))
+        self._live_radio.setToolTip(
+            self.tr("Objective ON; improve until Next triggers a new run")
+        )
         self._mode_group.addButton(self._live_radio, 4)
         mode_layout.addWidget(self._live_radio)
 
@@ -115,7 +120,9 @@ class SolveModePanel(QGroupBox):
 
         self._live_smart_radio = QRadioButton(self.tr("LIVE (Smart)"))
         self._live_smart_radio.setToolTip(
-            self.tr("Diversified LIVE with auto-next after X seconds without score improvement")
+            self.tr(
+                "Diversified LIVE with auto-next after X seconds without score improvement"
+            )
         )
         self._mode_group.addButton(self._live_smart_radio, 6)
         smart_row = QWidget()
@@ -126,7 +133,9 @@ class SolveModePanel(QGroupBox):
         self._live_smart_help_button = ContextHelpButton(
             content_factory=self._build_live_smart_help_content
         )
-        smart_row_layout.addWidget(self._live_smart_help_button, 0, Qt.AlignmentFlag.AlignRight)
+        smart_row_layout.addWidget(
+            self._live_smart_help_button, 0, Qt.AlignmentFlag.AlignRight
+        )
         mode_layout.addWidget(smart_row)
 
         self._mode_group.idClicked.connect(self._on_mode_changed)
@@ -184,7 +193,9 @@ class SolveModePanel(QGroupBox):
         self._timed_per_attempt.setValue(0)
         self._timed_per_attempt.setSpecialValueText(self.tr("Auto"))
         self._timed_per_attempt.setSuffix(" s")
-        self._timed_form_layout.addRow(self.tr("Per-Attempt Cut:"), self._timed_per_attempt)
+        self._timed_form_layout.addRow(
+            self.tr("Per-Attempt Cut:"), self._timed_per_attempt
+        )
 
         self._params_stack.addWidget(timed_widget)
 
@@ -211,7 +222,9 @@ class SolveModePanel(QGroupBox):
         self._nbest_per_attempt.setDecimals(1)
         self._nbest_per_attempt.setValue(5)
         self._nbest_per_attempt.setSuffix(" s")
-        self._nbest_form_layout.addRow(self.tr("Per-Attempt Cut:"), self._nbest_per_attempt)
+        self._nbest_form_layout.addRow(
+            self.tr("Per-Attempt Cut:"), self._nbest_per_attempt
+        )
 
         self._nbest_slice = QDoubleSpinBox()
         self._nbest_slice.setRange(0.1, 60)
@@ -244,12 +257,16 @@ class SolveModePanel(QGroupBox):
         self._live_auto_next_time.setRange(0, 3600)
         self._live_auto_next_time.setValue(0)
         self._live_auto_next_time.setSuffix(" s")
-        self._live_form_layout.addRow(self.tr("AutoNext Time:"), self._live_auto_next_time)
+        self._live_form_layout.addRow(
+            self.tr("AutoNext Time:"), self._live_auto_next_time
+        )
 
         self._live_auto_next_penalty = QSpinBox()
         self._live_auto_next_penalty.setRange(0, 1_000_000)
         self._live_auto_next_penalty.setValue(0)
-        self._live_form_layout.addRow(self.tr("AutoNext Penalty ≤"), self._live_auto_next_penalty)
+        self._live_form_layout.addRow(
+            self.tr("AutoNext Penalty ≤"), self._live_auto_next_penalty
+        )
 
         set_widget = QWidget()
         set_layout = QHBoxLayout(set_widget)
@@ -272,34 +289,46 @@ class SolveModePanel(QGroupBox):
         self._div_auto_next_time_base.setRange(0, 3600)
         self._div_auto_next_time_base.setValue(0)
         self._div_auto_next_time_base.setSuffix(" s")
-        self._div_form_layout.addRow(self.tr("AutoNext Time Base:"), self._div_auto_next_time_base)
+        self._div_form_layout.addRow(
+            self.tr("AutoNext Time Base:"), self._div_auto_next_time_base
+        )
 
         self._div_auto_next_penalty_base = QSpinBox()
         self._div_auto_next_penalty_base.setRange(0, 1_000_000)
         self._div_auto_next_penalty_base.setValue(0)
-        self._div_form_layout.addRow(self.tr("AutoNext Penalty Base ≤"), self._div_auto_next_penalty_base)
+        self._div_form_layout.addRow(
+            self.tr("AutoNext Penalty Base ≤"), self._div_auto_next_penalty_base
+        )
 
         self._div_auto_next_time_step = QSpinBox()
         self._div_auto_next_time_step.setRange(0, 3600)
         self._div_auto_next_time_step.setValue(0)
         self._div_auto_next_time_step.setSuffix(" s")
-        self._div_form_layout.addRow(self.tr("AutoNext Time Step:"), self._div_auto_next_time_step)
+        self._div_form_layout.addRow(
+            self.tr("AutoNext Time Step:"), self._div_auto_next_time_step
+        )
 
         self._div_auto_next_time_max = QSpinBox()
         self._div_auto_next_time_max.setRange(0, 3600)
         self._div_auto_next_time_max.setValue(0)
         self._div_auto_next_time_max.setSuffix(" s")
-        self._div_form_layout.addRow(self.tr("AutoNext Time Max:"), self._div_auto_next_time_max)
+        self._div_form_layout.addRow(
+            self.tr("AutoNext Time Max:"), self._div_auto_next_time_max
+        )
 
         self._div_auto_next_penalty_step = QSpinBox()
         self._div_auto_next_penalty_step.setRange(0, 1_000_000)
         self._div_auto_next_penalty_step.setValue(0)
-        self._div_form_layout.addRow(self.tr("AutoNext Penalty Step:"), self._div_auto_next_penalty_step)
+        self._div_form_layout.addRow(
+            self.tr("AutoNext Penalty Step:"), self._div_auto_next_penalty_step
+        )
 
         self._div_auto_next_penalty_max = QSpinBox()
         self._div_auto_next_penalty_max.setRange(0, 1_000_000)
         self._div_auto_next_penalty_max.setValue(0)
-        self._div_form_layout.addRow(self.tr("AutoNext Penalty Max:"), self._div_auto_next_penalty_max)
+        self._div_form_layout.addRow(
+            self.tr("AutoNext Penalty Max:"), self._div_auto_next_penalty_max
+        )
 
         div_set_widget = QWidget()
         div_set_layout = QHBoxLayout(div_set_widget)
@@ -322,13 +351,17 @@ class SolveModePanel(QGroupBox):
         self._smart_auto_next_time.setRange(0, 3600)
         self._smart_auto_next_time.setValue(20)
         self._smart_auto_next_time.setSuffix(" s")
-        self._smart_form_layout.addRow(self.tr("No-Improve Time:"), self._smart_auto_next_time)
+        self._smart_form_layout.addRow(
+            self.tr("No-Improve Time:"), self._smart_auto_next_time
+        )
 
         self._smart_auto_next_time_max = QSpinBox()
         self._smart_auto_next_time_max.setRange(0, 3600)
         self._smart_auto_next_time_max.setValue(100)
         self._smart_auto_next_time_max.setSuffix(" s")
-        self._smart_form_layout.addRow(self.tr("Max Improve Time:"), self._smart_auto_next_time_max)
+        self._smart_form_layout.addRow(
+            self.tr("Max Improve Time:"), self._smart_auto_next_time_max
+        )
 
         smart_set_widget = QWidget()
         smart_set_layout = QHBoxLayout(smart_set_widget)
@@ -366,7 +399,9 @@ class SolveModePanel(QGroupBox):
         self._deterministic_check.setChecked(False)
         self._deterministic_check.stateChanged.connect(self._on_deterministic_changed)
         self._deterministic_label = QLabel(self.tr("Deterministic:"))
-        self._engine_form_layout.addRow(self._deterministic_label, self._deterministic_check)
+        self._engine_form_layout.addRow(
+            self._deterministic_label, self._deterministic_check
+        )
 
         layout.addWidget(self._engine_group)
 
@@ -488,7 +523,9 @@ class SolveModePanel(QGroupBox):
 
     def _build_live_smart_help_content(self) -> ContextHelpContent:
         return ContextHelpContent(
-            short_hint=self.tr("Automatically triggers Next if no improvement arrives after the first solution."),
+            short_hint=self.tr(
+                "Automatically triggers Next if no improvement arrives after the first solution."
+            ),
             title=self.tr("How Does LIVE (Smart) Work?"),
             intro_text=self.tr(
                 "This mode first finds a solution. Then it keeps searching for a better score for a while and moves to automatic Next when needed."
@@ -496,9 +533,13 @@ class SolveModePanel(QGroupBox):
             detail_lines=(
                 self.tr("1) It searches normally until the first solution is found."),
                 self.tr("2) Every score improvement resets the waiting timer."),
-                self.tr("3) If no improvement arrives during No-Improve Time, automatic Next runs."),
+                self.tr(
+                    "3) If no improvement arrives during No-Improve Time, automatic Next runs."
+                ),
                 self.tr("4) If Max Improve Time expires, Next also runs."),
-                self.tr("5) The next run applies diversity so it does not retry the exact same best result."),
+                self.tr(
+                    "5) The next run applies diversity so it does not retry the exact same best result."
+                ),
             ),
             visual_title=self.tr("Quick Flow"),
             visual_lines=(
@@ -583,7 +624,9 @@ class SolveModePanel(QGroupBox):
             params["auto_next_penalty_max"] = self._div_auto_next_penalty_max.value()
             # Backwards-compatible base keys (treated as base).
             params["auto_next_time_sec"] = self._div_auto_next_time_base.value()
-            params["auto_next_penalty_threshold"] = self._div_auto_next_penalty_base.value()
+            params["auto_next_penalty_threshold"] = (
+                self._div_auto_next_penalty_base.value()
+            )
         elif mode_id == 6:  # LIVE (Smart)
             mode = "live_smart"
             params["top_n"] = int(self._global_top_n)
@@ -629,7 +672,9 @@ class SolveModePanel(QGroupBox):
         candidate = SolveModePanel._safe_float(value, spin.value())
         spin.setValue(max(float(spin.minimum()), min(float(spin.maximum()), candidate)))
 
-    def set_solve_config(self, config: Dict[str, Any], *, emit_changed: bool = True) -> bool:
+    def set_solve_config(
+        self, config: Dict[str, Any], *, emit_changed: bool = True
+    ) -> bool:
         """Apply solve configuration from an external profile payload."""
         if not isinstance(config, dict):
             return False
@@ -657,31 +702,57 @@ class SolveModePanel(QGroupBox):
             self._apply_mode_visibility(mode_id)
             self._update_button_texts()
 
-            self._set_spin_clamped(self._seed_spin, config.get("random_seed", self._seed_spin.value()))
             self._set_spin_clamped(
-                self._workers_spin, config.get("num_search_workers", self._workers_spin.value())
+                self._seed_spin, config.get("random_seed", self._seed_spin.value())
             )
-            self._deterministic_check.setChecked(bool(config.get("deterministic", self._deterministic_check.isChecked())))
+            self._set_spin_clamped(
+                self._workers_spin,
+                config.get("num_search_workers", self._workers_spin.value()),
+            )
+            self._deterministic_check.setChecked(
+                bool(config.get("deterministic", self._deterministic_check.isChecked()))
+            )
             self._on_deterministic_changed(self._deterministic_check.checkState().value)
 
-            self._set_double_spin_clamped(self._single_time_limit, config.get("time_limit_s", self._single_time_limit.value()))
-            self._set_double_spin_clamped(self._single_slice, config.get("slice_time_s", self._single_slice.value()))
+            self._set_double_spin_clamped(
+                self._single_time_limit,
+                config.get("time_limit_s", self._single_time_limit.value()),
+            )
+            self._set_double_spin_clamped(
+                self._single_slice,
+                config.get("slice_time_s", self._single_slice.value()),
+            )
 
-            self._set_double_spin_clamped(self._timed_budget, config.get("total_time_budget_s", self._timed_budget.value()))
-            self._set_double_spin_clamped(self._timed_slice, config.get("slice_time_s", self._timed_slice.value()))
+            self._set_double_spin_clamped(
+                self._timed_budget,
+                config.get("total_time_budget_s", self._timed_budget.value()),
+            )
+            self._set_double_spin_clamped(
+                self._timed_slice, config.get("slice_time_s", self._timed_slice.value())
+            )
             self._set_double_spin_clamped(
                 self._timed_per_attempt,
                 config.get("per_attempt_cut_time_s", self._timed_per_attempt.value()),
             )
 
-            self._set_spin_clamped(self._nbest_n, config.get("n_best", self._nbest_n.value()))
-            self._set_double_spin_clamped(self._nbest_budget, config.get("total_time_budget_s", self._nbest_budget.value()))
+            self._set_spin_clamped(
+                self._nbest_n, config.get("n_best", self._nbest_n.value())
+            )
+            self._set_double_spin_clamped(
+                self._nbest_budget,
+                config.get("total_time_budget_s", self._nbest_budget.value()),
+            )
             self._set_double_spin_clamped(
                 self._nbest_per_attempt,
                 config.get("per_attempt_cut_time_s", self._nbest_per_attempt.value()),
             )
-            self._set_double_spin_clamped(self._nbest_slice, config.get("slice_time_s", self._nbest_slice.value()))
-            self._set_spin_clamped(self._nbest_patience, config.get("stall_patience", self._nbest_patience.value()))
+            self._set_double_spin_clamped(
+                self._nbest_slice, config.get("slice_time_s", self._nbest_slice.value())
+            )
+            self._set_spin_clamped(
+                self._nbest_patience,
+                config.get("stall_patience", self._nbest_patience.value()),
+            )
 
             self._set_spin_clamped(
                 self._live_auto_next_time,
@@ -689,35 +760,53 @@ class SolveModePanel(QGroupBox):
             )
             self._set_spin_clamped(
                 self._live_auto_next_penalty,
-                config.get("auto_next_penalty_threshold", self._live_auto_next_penalty.value()),
+                config.get(
+                    "auto_next_penalty_threshold", self._live_auto_next_penalty.value()
+                ),
             )
 
             self._set_spin_clamped(
                 self._div_auto_next_time_base,
-                config.get("auto_next_time_base_sec", config.get("auto_next_time_sec", self._div_auto_next_time_base.value())),
+                config.get(
+                    "auto_next_time_base_sec",
+                    config.get(
+                        "auto_next_time_sec", self._div_auto_next_time_base.value()
+                    ),
+                ),
             )
             self._set_spin_clamped(
                 self._div_auto_next_time_step,
-                config.get("auto_next_time_step_sec", self._div_auto_next_time_step.value()),
+                config.get(
+                    "auto_next_time_step_sec", self._div_auto_next_time_step.value()
+                ),
             )
             self._set_spin_clamped(
                 self._div_auto_next_time_max,
-                config.get("auto_next_time_max_sec", self._div_auto_next_time_max.value()),
+                config.get(
+                    "auto_next_time_max_sec", self._div_auto_next_time_max.value()
+                ),
             )
             self._set_spin_clamped(
                 self._div_auto_next_penalty_base,
                 config.get(
                     "auto_next_penalty_base",
-                    config.get("auto_next_penalty_threshold", self._div_auto_next_penalty_base.value()),
+                    config.get(
+                        "auto_next_penalty_threshold",
+                        self._div_auto_next_penalty_base.value(),
+                    ),
                 ),
             )
             self._set_spin_clamped(
                 self._div_auto_next_penalty_step,
-                config.get("auto_next_penalty_step", self._div_auto_next_penalty_step.value()),
+                config.get(
+                    "auto_next_penalty_step", self._div_auto_next_penalty_step.value()
+                ),
             )
             self._set_spin_clamped(
                 self._div_auto_next_penalty_max,
-                config.get("auto_next_penalty_max", self._div_auto_next_penalty_max.value()),
+                config.get(
+                    "auto_next_penalty_max", self._div_auto_next_penalty_max.value()
+                ),
             )
 
             self._set_spin_clamped(
@@ -726,11 +815,15 @@ class SolveModePanel(QGroupBox):
             )
             self._set_spin_clamped(
                 self._smart_auto_next_time_max,
-                config.get("auto_next_time_max_sec", self._smart_auto_next_time_max.value()),
+                config.get(
+                    "auto_next_time_max_sec", self._smart_auto_next_time_max.value()
+                ),
             )
 
             if "engine_settings_expanded" in config:
-                self._engine_group.setChecked(bool(config.get("engine_settings_expanded")))
+                self._engine_group.setChecked(
+                    bool(config.get("engine_settings_expanded"))
+                )
         finally:
             mode_button.blockSignals(False)
             self.blockSignals(False)
@@ -818,16 +911,22 @@ class SolveModePanel(QGroupBox):
         self._n_best_radio.setText(self.tr("N-Best (Deprecated)"))
         self._n_best_radio.setToolTip(self.tr("Deprecated. Use LIVE or TEST."))
         self._test_radio.setText(self.tr("TEST (Stream Feasible)"))
-        self._test_radio.setToolTip(self.tr("Objective OFF; stream every feasible solution until Stop"))
+        self._test_radio.setToolTip(
+            self.tr("Objective OFF; stream every feasible solution until Stop")
+        )
         self._live_radio.setText(self.tr("LIVE (Improve + Next)"))
-        self._live_radio.setToolTip(self.tr("Objective ON; improve until Next triggers a new run"))
+        self._live_radio.setToolTip(
+            self.tr("Objective ON; improve until Next triggers a new run")
+        )
         self._live_diversified_radio.setText(self.tr("LIVE (Diversified)"))
         self._live_diversified_radio.setToolTip(
             self.tr("Same as LIVE, but bans exact repeats of prior run best solutions")
         )
         self._live_smart_radio.setText(self.tr("LIVE (Smart)"))
         self._live_smart_radio.setToolTip(
-            self.tr("Diversified LIVE with auto-next after X seconds without score improvement")
+            self.tr(
+                "Diversified LIVE with auto-next after X seconds without score improvement"
+            )
         )
         self._live_smart_help_button.set_content(self._build_live_smart_help_content())
 
@@ -836,41 +935,87 @@ class SolveModePanel(QGroupBox):
         self._nbest_budget.setSpecialValueText(self.tr("No limit"))
         self._nbest_patience.setSpecialValueText(self.tr("Disabled"))
 
-        self._set_form_row_label(self._single_form_layout, self._single_time_limit, self.tr("Time Limit:"))
-        self._set_form_row_label(self._single_form_layout, self._single_slice, self.tr("Slice Time:"))
-        self._set_form_row_label(self._timed_form_layout, self._timed_budget, self.tr("Total Budget:"))
-        self._set_form_row_label(self._timed_form_layout, self._timed_slice, self.tr("Slice Time:"))
-        self._set_form_row_label(self._timed_form_layout, self._timed_per_attempt, self.tr("Per-Attempt Cut:"))
-        self._set_form_row_label(self._nbest_form_layout, self._nbest_n, self.tr("N Target:"))
-        self._set_form_row_label(self._nbest_form_layout, self._nbest_budget, self.tr("Time Budget:"))
-        self._set_form_row_label(self._nbest_form_layout, self._nbest_per_attempt, self.tr("Per-Attempt Cut:"))
-        self._set_form_row_label(self._nbest_form_layout, self._nbest_slice, self.tr("Slice Time:"))
-        self._set_form_row_label(self._nbest_form_layout, self._nbest_patience, self.tr("Stall Patience:"))
-        self._set_form_row_label(self._live_form_layout, self._live_auto_next_time, self.tr("AutoNext Time:"))
-        self._set_form_row_label(self._live_form_layout, self._live_auto_next_penalty, self.tr("AutoNext Penalty ≤"))
         self._set_form_row_label(
-            self._div_form_layout, self._div_auto_next_time_base, self.tr("AutoNext Time Base:")
+            self._single_form_layout, self._single_time_limit, self.tr("Time Limit:")
         )
         self._set_form_row_label(
-            self._div_form_layout, self._div_auto_next_penalty_base, self.tr("AutoNext Penalty Base ≤")
+            self._single_form_layout, self._single_slice, self.tr("Slice Time:")
         )
         self._set_form_row_label(
-            self._div_form_layout, self._div_auto_next_time_step, self.tr("AutoNext Time Step:")
+            self._timed_form_layout, self._timed_budget, self.tr("Total Budget:")
         )
         self._set_form_row_label(
-            self._div_form_layout, self._div_auto_next_time_max, self.tr("AutoNext Time Max:")
+            self._timed_form_layout, self._timed_slice, self.tr("Slice Time:")
         )
         self._set_form_row_label(
-            self._div_form_layout, self._div_auto_next_penalty_step, self.tr("AutoNext Penalty Step:")
+            self._timed_form_layout,
+            self._timed_per_attempt,
+            self.tr("Per-Attempt Cut:"),
         )
         self._set_form_row_label(
-            self._div_form_layout, self._div_auto_next_penalty_max, self.tr("AutoNext Penalty Max:")
+            self._nbest_form_layout, self._nbest_n, self.tr("N Target:")
         )
         self._set_form_row_label(
-            self._smart_form_layout, self._smart_auto_next_time, self.tr("No-Improve Time:")
+            self._nbest_form_layout, self._nbest_budget, self.tr("Time Budget:")
         )
         self._set_form_row_label(
-            self._smart_form_layout, self._smart_auto_next_time_max, self.tr("Max Improve Time:")
+            self._nbest_form_layout,
+            self._nbest_per_attempt,
+            self.tr("Per-Attempt Cut:"),
+        )
+        self._set_form_row_label(
+            self._nbest_form_layout, self._nbest_slice, self.tr("Slice Time:")
+        )
+        self._set_form_row_label(
+            self._nbest_form_layout, self._nbest_patience, self.tr("Stall Patience:")
+        )
+        self._set_form_row_label(
+            self._live_form_layout, self._live_auto_next_time, self.tr("AutoNext Time:")
+        )
+        self._set_form_row_label(
+            self._live_form_layout,
+            self._live_auto_next_penalty,
+            self.tr("AutoNext Penalty ≤"),
+        )
+        self._set_form_row_label(
+            self._div_form_layout,
+            self._div_auto_next_time_base,
+            self.tr("AutoNext Time Base:"),
+        )
+        self._set_form_row_label(
+            self._div_form_layout,
+            self._div_auto_next_penalty_base,
+            self.tr("AutoNext Penalty Base ≤"),
+        )
+        self._set_form_row_label(
+            self._div_form_layout,
+            self._div_auto_next_time_step,
+            self.tr("AutoNext Time Step:"),
+        )
+        self._set_form_row_label(
+            self._div_form_layout,
+            self._div_auto_next_time_max,
+            self.tr("AutoNext Time Max:"),
+        )
+        self._set_form_row_label(
+            self._div_form_layout,
+            self._div_auto_next_penalty_step,
+            self.tr("AutoNext Penalty Step:"),
+        )
+        self._set_form_row_label(
+            self._div_form_layout,
+            self._div_auto_next_penalty_max,
+            self.tr("AutoNext Penalty Max:"),
+        )
+        self._set_form_row_label(
+            self._smart_form_layout,
+            self._smart_auto_next_time,
+            self.tr("No-Improve Time:"),
+        )
+        self._set_form_row_label(
+            self._smart_form_layout,
+            self._smart_auto_next_time_max,
+            self.tr("Max Improve Time:"),
         )
 
         self._live_autonext_set_button.setText(self.tr("SET"))

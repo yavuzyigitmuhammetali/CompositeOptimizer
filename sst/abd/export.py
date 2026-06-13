@@ -31,7 +31,9 @@ def _flatten_6x6(prefix: str, matrix: Iterable[Iterable[Any]]) -> Dict[str, Any]
     for row_idx, row_label in enumerate(_SIX_LABELS):
         row = rows[row_idx] if row_idx < len(rows) else []
         for col_idx, col_label in enumerate(_SIX_LABELS):
-            out[f"{prefix}_{row_label}{col_label}"] = row[col_idx] if col_idx < len(row) else None
+            out[f"{prefix}_{row_label}{col_label}"] = (
+                row[col_idx] if col_idx < len(row) else None
+            )
     return out
 
 
@@ -102,4 +104,3 @@ def _write_csv(path: Path, rows: List[Dict[str, Any]]) -> None:
         writer.writeheader()
         for row in rows:
             writer.writerow(row)
-

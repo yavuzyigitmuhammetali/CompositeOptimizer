@@ -11,7 +11,10 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set,
 
 from PySide6.QtCore import QObject, QProcess, Signal
 
-from sst.ui.rule_weight_limits import ABSOLUTE_RULE_WEIGHT_MAX, normalize_rule_weight_max
+from sst.ui.rule_weight_limits import (
+    ABSOLUTE_RULE_WEIGHT_MAX,
+    normalize_rule_weight_max,
+)
 from sst.ui.test_pipeline.types import (
     StepResult,
     StepStatus,
@@ -121,7 +124,10 @@ def _active_soft_rules(request: Dict[str, Any]) -> List[Dict[str, Any]]:
             drop_weight = int(drop_off.get("weight", 0) or 0)
         except Exception:
             drop_weight = 0
-        drop_entry: Dict[str, Any] = {"name": "DropOffStrategy", "weight": max(0, drop_weight)}
+        drop_entry: Dict[str, Any] = {
+            "name": "DropOffStrategy",
+            "weight": max(0, drop_weight),
+        }
         strategy_id = str(drop_off.get("strategy_id", "")).strip()
         if strategy_id:
             drop_entry["strategy_id"] = strategy_id
@@ -131,7 +137,9 @@ def _active_soft_rules(request: Dict[str, Any]) -> List[Dict[str, Any]]:
     return rules
 
 
-def _with_uniform_soft_weights(request: Dict[str, Any], *, uniform_weight: int) -> Dict[str, Any]:
+def _with_uniform_soft_weights(
+    request: Dict[str, Any], *, uniform_weight: int
+) -> Dict[str, Any]:
     normalized_weight = max(1, int(uniform_weight))
     cloned = _clone_request(request)
 
@@ -165,7 +173,9 @@ def _normalize_rule_key(value: Any) -> str:
     return "".join(char for char in text if char.isalnum())
 
 
-def _rule_report_lookup(rule_report: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Tuple[str, Any]]]:
+def _rule_report_lookup(
+    rule_report: Dict[str, Any],
+) -> Tuple[Dict[str, Any], Dict[str, Tuple[str, Any]]]:
     exact: Dict[str, Any] = {}
     normalized: Dict[str, Tuple[str, Any]] = {}
     if not isinstance(rule_report, dict):
@@ -200,8 +210,12 @@ def _resolve_rule_report_entry(
     return None, None
 
 
-def _with_disabled_rules(request: Dict[str, Any], disabled_rule_names: Iterable[str]) -> Dict[str, Any]:
-    disabled_set = {str(item).strip() for item in disabled_rule_names if str(item).strip()}
+def _with_disabled_rules(
+    request: Dict[str, Any], disabled_rule_names: Iterable[str]
+) -> Dict[str, Any]:
+    disabled_set = {
+        str(item).strip() for item in disabled_rule_names if str(item).strip()
+    }
     cloned = _clone_request(request)
     rules = cloned.get("rules")
     if not isinstance(rules, list):
@@ -402,7 +416,9 @@ def _layout_deviation_stats(
     return int(total_deviation), int(changed_panels)
 
 
-def _layout_validation_messages(panel_counts: Sequence[Dict[str, Any]]) -> Tuple[bool, bool, List[str]]:
+def _layout_validation_messages(
+    panel_counts: Sequence[Dict[str, Any]],
+) -> Tuple[bool, bool, List[str]]:
     messages: List[str] = []
     balance_ok = True
     for idx, panel in enumerate(panel_counts):
@@ -416,7 +432,9 @@ def _layout_validation_messages(panel_counts: Sequence[Dict[str, Any]]) -> Tuple
             f"+45 and -45 counts are not balanced (+45={plus}, -45={minus})."
         )
 
-    bounds, orientation_results = evaluate_orientation_percentage_panels(panel_counts, None)
+    bounds, orientation_results = evaluate_orientation_percentage_panels(
+        panel_counts, None
+    )
     orientation_ok = True
     for result in orientation_results:
         if result.ok:
@@ -480,7 +498,9 @@ def _build_layout_suggestion(
         panel_counts,
         reference_panels=reference_panels,
     )
-    balance_ok, orientation_ok, validation_messages = _layout_validation_messages(panel_counts)
+    balance_ok, orientation_ok, validation_messages = _layout_validation_messages(
+        panel_counts
+    )
     validation_tier = _layout_validation_tier(
         balance_ok=balance_ok,
         orientation_ok=orientation_ok,
@@ -726,7 +746,9 @@ def run_infeasibility_analysis(
         messages.append("DEEP mode: every hard-rule combination depth was scanned.")
 
     if not hard_rules:
-        messages.append("No active HARD rules were found, so no combination analysis could be run.")
+        messages.append(
+            "No active HARD rules were found, so no combination analysis could be run."
+        )
         _progress_event("analysis_done", status="NO_HARD_RULE")
         return StepResult(
             step_id=TestStepId.INFEASIBILITY_ANALYSIS,
@@ -773,7 +795,9 @@ def run_infeasibility_analysis(
     )
 
     if baseline_status == "FEASIBLE":
-        messages.append("At least one feasible solution exists with all HARD rules enabled.")
+        messages.append(
+            "At least one feasible solution exists with all HARD rules enabled."
+        )
         _progress_event("analysis_done", status="FEASIBLE")
         return StepResult(
             step_id=TestStepId.INFEASIBILITY_ANALYSIS,
@@ -801,7 +825,9 @@ def run_infeasibility_analysis(
     elif baseline_status == "INFEASIBLE":
         messages.append("The hard-only model is INFEASIBLE.")
     elif baseline_status == "MODEL_INVALID":
-        messages.append("The hard-only model returned MODEL_INVALID; combination scanning will still continue.")
+        messages.append(
+            "The hard-only model returned MODEL_INVALID; combination scanning will still continue."
+        )
 
     feasible_hits: List[Tuple[str, ...]] = []
     feasible_hit_sets: List[Set[str]] = []
@@ -815,7 +841,9 @@ def run_infeasibility_analysis(
         _progress_event("stage_start", stage=group_size, total=combo_total)
         stage_tested = 0
         stage_skipped = 0
-        for combo_index, combo in enumerate(itertools.combinations(hard_rules, group_size), start=1):
+        for combo_index, combo in enumerate(
+            itertools.combinations(hard_rules, group_size), start=1
+        ):
             if stop_flag.is_set():
                 data = {
                     "mode": depth,
@@ -826,8 +854,12 @@ def run_infeasibility_analysis(
                     "feasible_combinations": [list(item) for item in feasible_hits],
                     "unknown_combinations": [list(item) for item in unknown_hits],
                     "hard_rules": list(hard_rules),
-                    "single_hits": [item[0] for item in feasible_hits if len(item) == 1],
-                    "pair_hits": [list(item) for item in feasible_hits if len(item) == 2],
+                    "single_hits": [
+                        item[0] for item in feasible_hits if len(item) == 1
+                    ],
+                    "pair_hits": [
+                        list(item) for item in feasible_hits if len(item) == 2
+                    ],
                 }
                 _progress_event(
                     "analysis_stopped",
@@ -885,8 +917,12 @@ def run_infeasibility_analysis(
                     "feasible_combinations": [list(item) for item in feasible_hits],
                     "unknown_combinations": [list(item) for item in unknown_hits],
                     "hard_rules": list(hard_rules),
-                    "single_hits": [item[0] for item in feasible_hits if len(item) == 1],
-                    "pair_hits": [list(item) for item in feasible_hits if len(item) == 2],
+                    "single_hits": [
+                        item[0] for item in feasible_hits if len(item) == 1
+                    ],
+                    "pair_hits": [
+                        list(item) for item in feasible_hits if len(item) == 2
+                    ],
                 }
                 _progress_event(
                     "analysis_stopped",
@@ -908,7 +944,9 @@ def run_infeasibility_analysis(
             if candidate_status == "FEASIBLE":
                 feasible_hits.append(tuple(combo))
                 feasible_hit_sets.append(set(combo))
-                _progress(f"Feasible result found: the model becomes feasible when {combo_label} is disabled.")
+                _progress(
+                    f"Feasible result found: the model becomes feasible when {combo_label} is disabled."
+                )
                 _progress_event(
                     "combo_result",
                     stage=group_size,
@@ -952,16 +990,22 @@ def run_infeasibility_analysis(
             if len(combo) == 1:
                 messages.append(f"Disabling {combo_label} resolves the infeasibility.")
             else:
-                messages.append(f"Disabling {combo_label} together resolves the infeasibility.")
+                messages.append(
+                    f"Disabling {combo_label} together resolves the infeasibility."
+                )
     else:
-        messages.append("No HARD-rule combination resolved the infeasibility during the scan.")
+        messages.append(
+            "No HARD-rule combination resolved the infeasibility during the scan."
+        )
 
     if unknown_hits:
         for combo in unknown_hits:
             combo_label = " + ".join(combo)
             messages.append(f"{combo_label} did not resolve within 60s (UNKNOWN).")
     if skipped_count > 0:
-        messages.append(f"Supersets of already-feasible combinations were skipped ({skipped_count}).")
+        messages.append(
+            f"Supersets of already-feasible combinations were skipped ({skipped_count})."
+        )
 
     summary = (
         "Infeasibility analysis complete: "
@@ -1063,7 +1107,9 @@ def compute_weight_recommendations(
         lcm_exceeded_limit = False
         for penalty_value in positive_penalties:
             penalty_int = int(max(1, int(penalty_value)))
-            lcm_value = (lcm_value // max(1, math.gcd(lcm_value, penalty_int))) * penalty_int
+            lcm_value = (
+                lcm_value // max(1, math.gcd(lcm_value, penalty_int))
+            ) * penalty_int
             if lcm_value > lcm_limit:
                 lcm_exceeded_limit = True
                 break
@@ -1078,7 +1124,9 @@ def compute_weight_recommendations(
                     raw_weights[name] = float(effective_max_weight)
                 else:
                     raw_weights[name] = (
-                        float(effective_max_weight) * float(min_positive) / float(max(1, penalty_value))
+                        float(effective_max_weight)
+                        * float(min_positive)
+                        / float(max(1, penalty_value))
                     )
         else:
             highest_positive_raw = max(1, int(lcm_value // max(1, min_positive)))
@@ -1130,9 +1178,7 @@ def compute_weight_recommendations(
         suggested_weight = int(suggested_by_name.get(name, 1))
         penalty_value = int(soft_penalties.get(name, 0))
         share = (
-            (float(penalty_value) / float(total_penalty))
-            if total_penalty > 0
-            else 0.0
+            (float(penalty_value) / float(total_penalty)) if total_penalty > 0 else 0.0
         )
         if positive_penalties:
             if penalty_value <= 0:
@@ -1156,7 +1202,9 @@ def compute_weight_recommendations(
                 "All soft penalties were zero in the uniform-weight test; "
                 "every soft weight is recommended as 1."
             )
-        relative_delta = abs(float(suggested_weight - current_weight) / float(max(1, current_weight)))
+        relative_delta = abs(
+            float(suggested_weight - current_weight) / float(max(1, current_weight))
+        )
         impact = "High" if relative_delta >= 0.50 else "Medium"
         recommendations.append(
             TestRecommendation(
@@ -1184,7 +1232,9 @@ def run_weight_advisor(
             step_id=TestStepId.WEIGHT_ADVISOR,
             status=StepStatus.WARNING,
             summary="No active SOFT rules were found.",
-            messages=["At least one active SOFT rule is required to generate weight recommendations."],
+            messages=[
+                "At least one active SOFT rule is required to generate weight recommendations."
+            ],
             is_final=True,
         )
 
@@ -1194,7 +1244,11 @@ def run_weight_advisor(
     report_source = "uniform_equal_weight_test"
     try:
         problem = _build_problem_for_streaming(uniform_request)
-        solve_cfg = uniform_request.get("solve") if isinstance(uniform_request.get("solve"), dict) else {}
+        solve_cfg = (
+            uniform_request.get("solve")
+            if isinstance(uniform_request.get("solve"), dict)
+            else {}
+        )
         requested_limit = 0.0
         if isinstance(solve_cfg, dict):
             try:
@@ -1308,7 +1362,7 @@ def run_weight_advisor(
             f"Analyzed soft rules: {analysis_line}"
             if analysis_line
             else "No active soft rules were analyzed."
-        )
+        ),
     ]
     messages.extend(
         [
@@ -1410,7 +1464,11 @@ class TestPipelineController(QObject):
         with self._lock:
             samples = int(self._penalty_history_samples)
             sums = dict(self._penalty_history_sum)
-            latest = dict(self._latest_rule_report) if isinstance(self._latest_rule_report, dict) else None
+            latest = (
+                dict(self._latest_rule_report)
+                if isinstance(self._latest_rule_report, dict)
+                else None
+            )
         if samples > 0 and sums:
             aggregated: Dict[str, Any] = {}
             for rule_name, penalty_sum in sums.items():
@@ -1729,10 +1787,15 @@ class TestPipelineController(QObject):
         return str(sys.executable), ["-m", "sst.worker_main"]
 
     def _ensure_worker_running(self) -> bool:
-        if self._worker_process is not None and self._worker_process.state() == QProcess.ProcessState.Running:
+        if (
+            self._worker_process is not None
+            and self._worker_process.state() == QProcess.ProcessState.Running
+        ):
             return True
         self._worker_process = QProcess(self)
-        self._worker_process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
+        self._worker_process.setProcessChannelMode(
+            QProcess.ProcessChannelMode.SeparateChannels
+        )
         self._worker_process.readyReadStandardOutput.connect(self._on_worker_stdout)
         self._worker_process.readyReadStandardError.connect(self._on_worker_stderr)
         self._worker_process.finished.connect(self._on_worker_finished)
@@ -1749,7 +1812,9 @@ class TestPipelineController(QObject):
                 step_id=TestStepId.FEASIBILITY_PROBE,
                 status=StepStatus.ERROR,
                 summary="Test worker could not be started.",
-                messages=["A dedicated worker process could not be started for Feasibility Probe."],
+                messages=[
+                    "A dedicated worker process could not be started for Feasibility Probe."
+                ],
                 is_final=True,
             )
             self.step_result.emit(result)
@@ -1810,7 +1875,9 @@ class TestPipelineController(QObject):
                 step_id=TestStepId.LAYOUT_ADVISOR,
                 status=StepStatus.ERROR,
                 summary="Test worker could not be started.",
-                messages=["A dedicated worker process could not be started for Layout Advisor."],
+                messages=[
+                    "A dedicated worker process could not be started for Layout Advisor."
+                ],
                 is_final=True,
             )
             self.step_result.emit(result)
@@ -1819,9 +1886,16 @@ class TestPipelineController(QObject):
 
         job_request = _with_layout_advisor_mode(request)
         job_id = str(uuid.uuid4())[:8]
-        solve_cfg = job_request.get("solve") if isinstance(job_request.get("solve"), dict) else {}
+        solve_cfg = (
+            job_request.get("solve")
+            if isinstance(job_request.get("solve"), dict)
+            else {}
+        )
         try:
-            workers = int(solve_cfg.get("num_search_workers", _max_cpu_workers()) or _max_cpu_workers())
+            workers = int(
+                solve_cfg.get("num_search_workers", _max_cpu_workers())
+                or _max_cpu_workers()
+            )
         except Exception:
             workers = _max_cpu_workers()
 
@@ -1840,9 +1914,7 @@ class TestPipelineController(QObject):
         self.recommendations_changed.emit([])
         message = {"type": "JOB", "job_id": job_id, "payload": job_request}
         self._worker_process.write((json.dumps(message) + "\n").encode("utf-8"))
-        self.log_message.emit(
-            f"Layout Advisor started (streaming, workers={workers})."
-        )
+        self.log_message.emit(f"Layout Advisor started (streaming, workers={workers}).")
         self.step_result.emit(
             StepResult(
                 step_id=TestStepId.LAYOUT_ADVISOR,
@@ -1862,7 +1934,9 @@ class TestPipelineController(QObject):
         chunk = self._worker_process.readAllStandardOutput().data().decode("utf-8")
         self._pending_worker_output += chunk
         while "\n" in self._pending_worker_output:
-            line, self._pending_worker_output = self._pending_worker_output.split("\n", 1)
+            line, self._pending_worker_output = self._pending_worker_output.split(
+                "\n", 1
+            )
             line = line.strip()
             if not line:
                 continue
@@ -1876,11 +1950,15 @@ class TestPipelineController(QObject):
     def _on_worker_stderr(self) -> None:
         if self._worker_process is None:
             return
-        data = self._worker_process.readAllStandardError().data().decode("utf-8").strip()
+        data = (
+            self._worker_process.readAllStandardError().data().decode("utf-8").strip()
+        )
         if data:
             self.log_message.emit(f"Worker: {data}")
 
-    def _on_worker_finished(self, _exit_code: int, _exit_status: QProcess.ExitStatus) -> None:
+    def _on_worker_finished(
+        self, _exit_code: int, _exit_status: QProcess.ExitStatus
+    ) -> None:
         with self._lock:
             had_active_job = bool(self._current_job_id)
             active_step = self._current_stream_step
@@ -1892,13 +1970,19 @@ class TestPipelineController(QObject):
             waiting_step = self._run_all_waiting_step
         if had_active_job:
             step_id = active_step or TestStepId.FEASIBILITY_PROBE
-            step_label = "Layout Advisor" if step_id == TestStepId.LAYOUT_ADVISOR else "Feasibility Probe"
+            step_label = (
+                "Layout Advisor"
+                if step_id == TestStepId.LAYOUT_ADVISOR
+                else "Feasibility Probe"
+            )
             self.step_result.emit(
                 StepResult(
                     step_id=step_id,
                     status=StepStatus.ERROR,
                     summary="The test worker terminated unexpectedly.",
-                    messages=[f"The worker process exited before {step_label} finished."],
+                    messages=[
+                        f"The worker process exited before {step_label} finished."
+                    ],
                     is_final=True,
                 )
             )
@@ -1959,7 +2043,9 @@ class TestPipelineController(QObject):
                             step_id=TestStepId.LAYOUT_ADVISOR,
                             status=StepStatus.WARNING,
                             summary="No solution was found; no count suggestion was generated.",
-                            messages=["The solver went IDLE before it could produce a count suggestion."],
+                            messages=[
+                                "The solver went IDLE before it could produce a count suggestion."
+                            ],
                             is_final=False,
                         )
                     )
@@ -1984,9 +2070,13 @@ class TestPipelineController(QObject):
                 if user_stop_requested:
                     messages: List[str] = []
                     if suggestions:
-                        messages.append(f"Partial results were preserved: you can choose from {len(suggestions)} suggestions.")
+                        messages.append(
+                            f"Partial results were preserved: you can choose from {len(suggestions)} suggestions."
+                        )
                     else:
-                        messages.append("The run was stopped before any count suggestion was generated.")
+                        messages.append(
+                            "The run was stopped before any count suggestion was generated."
+                        )
                     self.step_result.emit(
                         StepResult(
                             step_id=TestStepId.LAYOUT_ADVISOR,
@@ -2026,7 +2116,9 @@ class TestPipelineController(QObject):
                             step_id=TestStepId.LAYOUT_ADVISOR,
                             status=StepStatus.WARNING,
                             summary="Layout Advisor finished without a count suggestion.",
-                            messages=["No nearby feasible count set was found for the active hard-rule set."],
+                            messages=[
+                                "No nearby feasible count set was found for the active hard-rule set."
+                            ],
                             is_final=True,
                             data={"recommendations": []},
                         )
@@ -2045,7 +2137,9 @@ class TestPipelineController(QObject):
                         step_id=TestStepId.LAYOUT_ADVISOR,
                         status=StepStatus.ERROR,
                         summary="Layout Advisor error.",
-                        messages=[str(message.get("message") or "Unknown worker error.")],
+                        messages=[
+                            str(message.get("message") or "Unknown worker error.")
+                        ],
                         is_final=True,
                     )
                 )
@@ -2084,9 +2178,9 @@ class TestPipelineController(QObject):
                             except Exception:
                                 penalty_value = 0
                         key = str(rule_name)
-                        self._penalty_history_sum[key] = (
-                            int(self._penalty_history_sum.get(key, 0)) + max(0, int(penalty_value))
-                        )
+                        self._penalty_history_sum[key] = int(
+                            self._penalty_history_sum.get(key, 0)
+                        ) + max(0, int(penalty_value))
             self._latest_solution_payload = dict(payload)
             found_elapsed_ms = payload.get("found_elapsed_ms")
             first_solution = None
@@ -2106,9 +2200,7 @@ class TestPipelineController(QObject):
                         step_id=TestStepId.FEASIBILITY_PROBE,
                         status=StepStatus.SUCCESS,
                         summary=f"First solution found in {self._first_solution_seconds:.3f}s.",
-                        messages=[
-                            "Search continues until it is stopped."
-                        ],
+                        messages=["Search continues until it is stopped."],
                         is_final=False,
                     )
                 )

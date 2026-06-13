@@ -59,7 +59,9 @@ def _build_problem(*, include_same_angle: bool) -> SSTProblem:
     )
 
 
-def _run_case(label: str, *, include_same_angle: bool, time_limit_s: float) -> Dict[str, object]:
+def _run_case(
+    label: str, *, include_same_angle: bool, time_limit_s: float
+) -> Dict[str, object]:
     problem = _build_problem(include_same_angle=include_same_angle)
     start = time.perf_counter()
     timer = FirstSolutionTimer(start)
@@ -123,9 +125,7 @@ def main() -> None:
         delta = after - before
         ratio = after / before if before > 0 else None
         ratio_text = "n/a" if ratio is None else f"{ratio:.2f}x"
-        print(
-            f"delta={_format_seconds(delta)} ratio={ratio_text}"
-        )
+        print(f"delta={_format_seconds(delta)} ratio={ratio_text}")
 
 
 if __name__ == "__main__":

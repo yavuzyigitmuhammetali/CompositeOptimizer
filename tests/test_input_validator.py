@@ -77,9 +77,7 @@ def test_validate_feasibility_balance_conflict():
 @pytest.mark.unit
 def test_validate_feasibility_orientation_min_pct_impossible():
     rules = [
-        OrientationPercentageRule(
-            RuleConfig(mode="HARD", params={"min_pct": 0.4})
-        )
+        OrientationPercentageRule(RuleConfig(mode="HARD", params={"min_pct": 0.4}))
     ]
     errors = InputValidator.validate_feasibility(
         T=[10],
@@ -206,7 +204,9 @@ def test_validate_feasibility_drop_pairing_symmetry_conflict():
         ],
         rules=rules,
     )
-    assert any("drop-off balance" in err.lower() or "drop-off" in err.lower() for err in errors)
+    assert any(
+        "drop-off balance" in err.lower() or "drop-off" in err.lower() for err in errors
+    )
 
 
 @pytest.mark.unit
@@ -273,8 +273,7 @@ def test_validate_feasibility_external_plies_requires_two_plies():
         rules=rules,
     )
     assert any(
-        "ExternalPlies requires at least 2 plies per panel. Panel 0 has T=1."
-        in err
+        "ExternalPlies requires at least 2 plies per panel. Panel 0 has T=1." in err
         for err in errors
     )
 
@@ -298,4 +297,6 @@ def test_validate_feasibility_external_plies_requires_order():
         targets=[{"+45": 1, "-45": 1}],
         rules=rules,
     )
-    assert any("ExternalPlies requires at least one allowed order" in err for err in errors)
+    assert any(
+        "ExternalPlies requires at least one allowed order" in err for err in errors
+    )
