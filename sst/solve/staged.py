@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-from typing import Dict, List, Optional, Sequence, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from sst.model.types import SSTSolution
 from sst.rules.interlaminar import InterlaminarShearRule
@@ -401,7 +401,6 @@ def compute_interlaminar_optima(
     best_total = fallback_total.rule_report.get("InterlaminarShearTotal", {}).get(
         "count", 0
     )
-    best_grid = sol_band.grid
 
     sol_total = solve_with_retry(
         require_optimal=True,
@@ -423,7 +422,6 @@ def compute_interlaminar_optima(
         )
         if it_star < best_total:
             best_total = it_star
-            best_grid = sol_total.grid
         return sol_band, ib_star, sol_total, best_total
     return sol_band, ib_star, fallback_total, best_total
 

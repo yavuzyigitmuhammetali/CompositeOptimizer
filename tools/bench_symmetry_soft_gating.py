@@ -15,7 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from sst_cp_sat import (
+from sst_cp_sat import (  # noqa: E402
     BalanceRule,
     CouplingRule,
     InterlaminarShearRule,
@@ -24,8 +24,8 @@ from sst_cp_sat import (
     SSTProblem,
     SymmetryRule,
 )
-from sst.model.types import ANGLE_STRINGS
-from sst.solve.engine import solve_timed
+from sst.model.types import ANGLE_STRINGS  # noqa: E402
+from sst.solve.engine import solve_timed  # noqa: E402
 
 
 def _complete_targets(

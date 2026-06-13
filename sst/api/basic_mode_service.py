@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import json
-import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -41,7 +39,13 @@ from sst.validation.orientation_percentage import (
     format_orientation_percentage_message,
     normalize_orientation_pct_params,
 )
-from sst.scoring.dropoff import drop_quality_metrics
+from sst.api.basic_mode_artifacts import _render_artifacts
+from sst.api.basic_mode_metrics import _counts_per_panel as _counts_per_panel  # noqa: F401
+from sst.api.basic_mode_metrics import _drop_monotonic as _drop_monotonic  # noqa: F401
+from sst.api.basic_mode_metrics import _extract_metrics
+from sst.api.basic_mode_metrics import _is_balanced as _is_balanced  # noqa: F401
+from sst.api.basic_mode_metrics import _is_symmetric as _is_symmetric  # noqa: F401
+from sst.api.basic_mode_metrics import _max_contiguity as _max_contiguity  # noqa: F401
 
 
 _ANGLE_KEYS = ("0", "90", "+45", "-45")
@@ -521,38 +525,38 @@ def _parse_panels(panels: Any, errors: List[ValidationIssue]) -> List[Dict[str, 
             continue
         name = panel.get("name") or f"P{idx + 1}"
         counts: Dict[str, int] = {}
-        for field in _COUNT_FIELDS:
-            if field not in panel:
+        for count_field in _COUNT_FIELDS:
+            if count_field not in panel:
                 errors.append(
                     ValidationIssue(
                         code="PANEL_COUNT_MISSING",
-                        message=f"{field} is required for Basic Mode.",
-                        field_path=f"panels[{idx}].{field}",
+                        message=f"{count_field} is required for Basic Mode.",
+                        field_path=f"panels[{idx}].{count_field}",
                     )
                 )
-                counts[field] = 0
+                counts[count_field] = 0
                 continue
             try:
-                value = _coerce_int(panel.get(field))
+                value = _coerce_int(panel.get(count_field))
             except TypeError, ValueError:
                 errors.append(
                     ValidationIssue(
                         code="PANEL_COUNT_INVALID",
-                        message=f"{field} must be an integer.",
-                        field_path=f"panels[{idx}].{field}",
+                        message=f"{count_field} must be an integer.",
+                        field_path=f"panels[{idx}].{count_field}",
                     )
                 )
-                counts[field] = 0
+                counts[count_field] = 0
                 continue
             if value < 0:
                 errors.append(
                     ValidationIssue(
                         code="PANEL_COUNT_NEGATIVE",
-                        message=f"{field} must be >= 0.",
-                        field_path=f"panels[{idx}].{field}",
+                        message=f"{count_field} must be >= 0.",
+                        field_path=f"panels[{idx}].{count_field}",
                     )
                 )
-            counts[field] = value
+            counts[count_field] = value
         thickness = sum(counts.values())
         parsed.append(
             {
@@ -1399,202 +1403,6 @@ def _validate_orientation_percentages(
                 rule_name="OrientationPercentage",
             )
         )
-
-
-def _counts_per_panel(grid: List[List[str]]) -> List[Dict[str, int]]:
-    if not grid:
-        return []
-    P = len(grid[0])
-    counts = [{angle: 0 for angle in _ANGLE_KEYS} for _ in range(P)]
-    for row in grid:
-        for p, val in enumerate(row):
-            if val in counts[p]:
-                counts[p][val] += 1
-    return counts
-
-
-def _drop_monotonic(grid: List[List[str]]) -> bool:
-    if not grid:
-        return True
-    R = len(grid)
-    P = len(grid[0])
-    for r in range(R):
-        dropped = False
-        for p in range(P):
-            if grid[r][p] == "DROP":
-                dropped = True
-            elif dropped:
-                return False
-    return True
-
-
-def _is_symmetric(grid: List[List[str]]) -> bool:
-    if not grid:
-        return True
-    R = len(grid)
-    P = len(grid[0])
-    for r in range(R):
-        mirror = R - 1 - r
-        for p in range(P):
-            if grid[r][p] != grid[mirror][p]:
-                return False
-    return True
-
-
-def _is_balanced(grid: List[List[str]]) -> bool:
-    for counts in _counts_per_panel(grid):
-        if counts["+45"] != counts["-45"]:
-            return False
-    return True
-
-
-def _max_contiguity(grid: List[List[str]]) -> int:
-    if not grid:
-        return 0
-    R = len(grid)
-    P = len(grid[0])
-    max_run = 0
-    for p in range(P):
-        run = 0
-        prev = None
-        for r in range(R):
-            val = grid[r][p]
-            if val == "DROP":
-                run = 0
-                prev = None
-                continue
-            if val == prev:
-                run += 1
-            else:
-                run = 1
-                prev = val
-            if run > max_run:
-                max_run = run
-    return max_run
-
-
-def _extract_metrics(
-    grid: List[List[str]], drop_off_cfg: Optional[Dict[str, Any]] = None
-) -> Dict[str, Any]:
-    metrics = {
-        "panel_counts": _counts_per_panel(grid),
-        "drop_monotonic": _drop_monotonic(grid),
-        "symmetric": _is_symmetric(grid),
-        "balanced": _is_balanced(grid),
-        "max_contiguity": _max_contiguity(grid),
-    }
-    params = dict((drop_off_cfg or {}).get("params", {}))
-    surface_guard_rows = params.get(
-        "surface_guard_rows", _DROP_OFF_DEFAULT_PARAMS["surface_guard_rows"]
-    )
-    drop_quality = drop_quality_metrics(
-        grid,
-        surface_guard_rows=int(surface_guard_rows),
-        same_angle_order_window=int(
-            params.get(
-                "same_angle_order_window",
-                _DROP_OFF_DEFAULT_PARAMS["same_angle_order_window"],
-            )
-        ),
-    )
-    drop_quality["enabled"] = (drop_off_cfg or {}).get("enabled", True)
-    drop_quality["strategy_id"] = (drop_off_cfg or {}).get(
-        "strategy_id", DEFAULT_STRATEGY_ID.value
-    )
-    drop_quality["strategy_id_raw"] = (drop_off_cfg or {}).get("strategy_id_raw")
-    drop_quality["params"] = {
-        "surface_guard_rows": int(surface_guard_rows),
-        "valley_count_weight": int(
-            params.get(
-                "valley_count_weight", _DROP_OFF_DEFAULT_PARAMS["valley_count_weight"]
-            )
-        ),
-        "valley_depth_weight": int(
-            params.get(
-                "valley_depth_weight", _DROP_OFF_DEFAULT_PARAMS["valley_depth_weight"]
-            )
-        ),
-        "angle_valley_count_weight": int(
-            params.get(
-                "angle_valley_count_weight",
-                _DROP_OFF_DEFAULT_PARAMS["angle_valley_count_weight"],
-            )
-        ),
-        "angle_valley_depth_weight": int(
-            params.get(
-                "angle_valley_depth_weight",
-                _DROP_OFF_DEFAULT_PARAMS["angle_valley_depth_weight"],
-            )
-        ),
-        "cross_boundary_weight": int(
-            params.get(
-                "cross_boundary_weight",
-                _DROP_OFF_DEFAULT_PARAMS["cross_boundary_weight"],
-            )
-        ),
-        "same_angle_order_window": int(
-            params.get(
-                "same_angle_order_window",
-                _DROP_OFF_DEFAULT_PARAMS["same_angle_order_window"],
-            )
-        ),
-    }
-    metrics["drop_quality"] = drop_quality
-    totals = drop_quality.get("totals", {})
-    metrics["drop_adjacent_pairs"] = totals.get("adjacent_drop_pairs", 0)
-    metrics["drop_max_consecutive"] = totals.get("max_consecutive", 0)
-    metrics["drop_surface_count"] = totals.get("surface_drop_count", 0)
-    metrics["drop_valley_count"] = totals.get("valley_count", 0)
-    metrics["drop_valley_depth_total"] = totals.get("valley_depth_total", 0)
-    angle_valleys = (totals.get("angle_valleys") or {}).get("totals", {})
-    metrics["drop_angle_valley_count"] = angle_valleys.get("valley_count", 0)
-    metrics["drop_angle_valley_depth_total"] = angle_valleys.get(
-        "valley_depth_total", 0
-    )
-    return metrics
-
-
-def _render_artifacts(
-    artifacts_cfg: Dict[str, Any],
-    response: BasicModeResponse,
-    panel_names: Sequence[str],
-    symmetry_line_default: bool,
-) -> Dict[str, Any]:
-    if not artifacts_cfg:
-        return {}
-    if not artifacts_cfg.get("render", False):
-        return {}
-    output_dir = artifacts_cfg.get("output_dir", "artifacts/basic_mode_images")
-    base_name = artifacts_cfg.get("base_name", "basic_mode")
-    include_all = bool(artifacts_cfg.get("include_all_solutions", False))
-    include_json = bool(artifacts_cfg.get("include_json", False))
-    symmetry_line = bool(artifacts_cfg.get("symmetry_line", symmetry_line_default))
-    os.makedirs(output_dir, exist_ok=True)
-
-    from sst.visualization import render_sst
-
-    images: List[str] = []
-    solutions = response.solutions if include_all else response.solutions[:1]
-    for idx, sol in enumerate(solutions):
-        suffix = f"_{idx + 1}" if include_all else ""
-        filename = f"{base_name}{suffix}.png"
-        path = os.path.join(output_dir, filename)
-        render_sst(
-            panels=panel_names,
-            grid=sol["grid"],
-            output_path=path,
-            symmetry_line=symmetry_line,
-            title=artifacts_cfg.get("title"),
-        )
-        images.append(path)
-
-    artifacts = {"rendered_images": images}
-    if include_json:
-        summary_path = os.path.join(output_dir, f"{base_name}.json")
-        with open(summary_path, "w", encoding="utf-8") as handle:
-            json.dump(response.to_dict(), handle, indent=2)
-        artifacts["summary_json"] = summary_path
-    return artifacts
 
 
 def solve_basic_mode(request: Dict[str, Any]) -> BasicModeResponse:

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 import re
-from typing import Dict, Iterable, Tuple
+from typing import Iterable, Tuple
 
 from sst.locale_utils import build_locale_resolution
 

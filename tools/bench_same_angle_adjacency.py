@@ -12,8 +12,8 @@ ROOT = os.path.dirname(os.path.dirname(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from sst_cp_sat import RuleConfig, SSTProblem
-from sst.rules.same_angle_adjacency import SameAngleAdjacencyRule
+from sst_cp_sat import RuleConfig, SSTProblem  # noqa: E402
+from sst.rules.same_angle_adjacency import SameAngleAdjacencyRule  # noqa: E402
 
 
 ANGLES = ["0", "90", "+45", "-45"]

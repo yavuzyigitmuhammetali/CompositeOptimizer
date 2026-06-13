@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import List, Tuple
+from typing import Tuple
 
 from sst.model.types import ANGLE_INDEX
 from sst.rules.base import (

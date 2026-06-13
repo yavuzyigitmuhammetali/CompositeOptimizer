@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
     QBoxLayout,
     QDialog,
     QFrame,
-    QGridLayout,
     QGroupBox,
     QHeaderView,
     QHBoxLayout,

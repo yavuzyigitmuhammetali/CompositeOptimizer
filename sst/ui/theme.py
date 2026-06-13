@@ -6,12 +6,16 @@ import sys
 from pathlib import Path
 from dataclasses import dataclass, field, replace
 
-THEME_LIGHT = "light"
-THEME_GRAPHITE = "graphite"
-THEME_NIGHT = "night"
-THEME_OBSIDIAN = "obsidian"
-THEME_EMBER = "ember"
-DEFAULT_THEME = THEME_LIGHT
+from sst.ui.theme_ids import DEFAULT_THEME as DEFAULT_THEME  # noqa: F401
+from sst.ui.theme_ids import THEME_EMBER as THEME_EMBER
+from sst.ui.theme_ids import THEME_GRAPHITE as THEME_GRAPHITE
+from sst.ui.theme_ids import THEME_LIGHT as THEME_LIGHT  # noqa: F401
+from sst.ui.theme_ids import THEME_NIGHT as THEME_NIGHT
+from sst.ui.theme_ids import THEME_OBSIDIAN as THEME_OBSIDIAN
+from sst.ui.theme_ids import available_theme_ids as available_theme_ids  # noqa: F401
+from sst.ui.theme_ids import is_dark_theme as is_dark_theme
+from sst.ui.theme_ids import normalize_theme_id as normalize_theme_id
+
 _WINDOW_SURFACE_POLISHER_ATTR = "_sst_window_surface_polisher"
 
 
@@ -75,28 +79,6 @@ class ThemeTokens:
     colors: ColorTokens = field(default_factory=ColorTokens)
     spacing: SpacingTokens = field(default_factory=SpacingTokens)
     typography: TypographyTokens = field(default_factory=TypographyTokens)
-
-
-def available_theme_ids() -> tuple[str, ...]:
-    return (
-        THEME_LIGHT,
-        THEME_GRAPHITE,
-        THEME_NIGHT,
-        THEME_OBSIDIAN,
-        THEME_EMBER,
-    )
-
-
-def normalize_theme_id(theme_id: str | None) -> str:
-    candidate = str(theme_id or "").strip().lower()
-    if candidate in available_theme_ids():
-        return candidate
-    return DEFAULT_THEME
-
-
-def is_dark_theme(theme_id: str | None) -> bool:
-    normalized = normalize_theme_id(theme_id)
-    return normalized in {THEME_NIGHT, THEME_OBSIDIAN, THEME_EMBER}
 
 
 def tokens_for_theme(theme_id: str | None) -> ThemeTokens:

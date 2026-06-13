@@ -15,7 +15,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(__file__))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-from sst_cp_sat import (
+from sst_cp_sat import (  # noqa: E402
     BalanceRule,
     BucklingPlacementRule,
     DropOffPackageRule,
@@ -33,11 +33,11 @@ from sst_cp_sat import (
     SymmetryRule,
     validate_solution,
 )
-from sst.solve.engine import solve_n_best, solve_single_best, solve_timed
-from sst_scoring import score_sst
-from sst.scoring.dropoff import drop_quality_metrics
-from sst.api.basic_mode_service import solve_basic_mode
-from sst.scoring.compliance import disorientation_ok, surface_plies_ok
+from sst.solve.engine import solve_n_best, solve_single_best, solve_timed  # noqa: E402
+from sst_scoring import score_sst  # noqa: E402
+from sst.scoring.dropoff import drop_quality_metrics  # noqa: E402
+from sst.api.basic_mode_service import solve_basic_mode  # noqa: E402
+from sst.scoring.compliance import disorientation_ok, surface_plies_ok  # noqa: E402
 
 
 def _profile_defaults(profile: str) -> Dict[str, object]:

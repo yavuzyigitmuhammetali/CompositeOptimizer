@@ -7,7 +7,6 @@ from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
-    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -22,7 +21,6 @@ from PySide6.QtWidgets import (
 
 from sst.ui.panels.paint_lock_logic import (
     DROP_TOKEN,
-    NULL_TOKEN,
     PAINT_TOOLS,
     PaintState,
     apply_edit_to_explicit,

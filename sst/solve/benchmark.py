@@ -1,16 +1,13 @@
 from __future__ import annotations
 
 import time
-from typing import Dict, List
+from typing import Dict, List, Optional
 
-from sst.model.types import ANGLE_STRINGS, RuleConfig, SSTSolution
+from sst.model.types import ANGLE_STRINGS, RuleConfig
 from sst.rules.balance import BalanceRule
 from sst.rules.coupling import CouplingRule
-from sst.rules.dropoff_uniform import DropOffUniformRule
-from sst.rules.external_plies import ExternalPliesRule
 from sst.rules.interlaminar import InterlaminarShearRule
 from sst.rules.max_grouping import MaxGroupingRule
-from sst.rules.orientation_percentage import OrientationPercentageRule
 from sst.rules.regular_distribution import RegularDistributionRule
 from sst.rules.symmetry import SymmetryRule
 from sst.solve.problem import SSTProblem

@@ -22,13 +22,13 @@ from sst.model.helpers import scale_lexicographic_tiers
 from sst.model.variables import build_variables
 from sst.rules.base import (
     Rule,
-    _bool_and,
-    _bool_eq,
-    _bool_neq,
-    _bool_or,
-    _enforce_if,
+    _bool_and,  # noqa: F401 - legacy facade re-export
+    _bool_eq,  # noqa: F401 - legacy facade re-export
+    _bool_neq,  # noqa: F401 - legacy facade re-export
+    _bool_or,  # noqa: F401 - legacy facade re-export
+    _enforce_if,  # noqa: F401 - legacy facade re-export
     _normalize_angle_value,
-    _pct_to_fraction,
+    _pct_to_fraction,  # noqa: F401 - legacy facade re-export
 )
 from sst.rules.balance import BalanceRule
 from sst.rules.buckling import BucklingPlacementRule

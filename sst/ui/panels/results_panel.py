@@ -49,6 +49,7 @@ from sst.ui.leaderboard_state import (
     leaderboard_entry_fingerprint,
     leaderboard_fingerprint,
 )
+from sst.ui.panels.results_export import entry_export_stem, write_json_file
 from sst.ui.platform import open_path_in_file_manager
 from sst.ui.theme import polish_window_surface
 from sst.ui.xlsx_export import WorkbookCell, WorksheetSpec, write_workbook
@@ -700,8 +701,6 @@ class ResultsPanel(QWidget):
         except Exception:
             return
         self._selected_run_id = run_id_i
-        snap = self._runs.get(run_id_i)
-        entries = list(snap.topn_entries) if snap is not None else []
         self._leaderboard_selected_signature = self._selected_signature_by_run.get(
             run_id_i
         )
@@ -1459,11 +1458,12 @@ class ResultsPanel(QWidget):
 
     def _entry_export_stem(self, entry: Dict[str, Any], *, prefix: str) -> str:
         payload = self._entry_payload(entry)
-        solution_id = entry.get("solution_id", payload.get("solution_id", ""))
-        if self._is_manual_variant_entry(entry):
-            return f"{prefix}_variant_{solution_id or 'manual'}"
-        run_id = payload.get("run_id", entry.get("run_id", ""))
-        return f"{prefix}_run{run_id}_id{solution_id}"
+        return entry_export_stem(
+            entry,
+            prefix=prefix,
+            payload=payload,
+            is_manual_variant=self._is_manual_variant_entry(entry),
+        )
 
     def _build_manual_variant_entry(
         self,
@@ -2960,9 +2960,6 @@ class ResultsPanel(QWidget):
     def _on_export_excel(self) -> None:
         if self._selected_leaderboard_entry is not None:
             entry = self._selected_leaderboard_entry
-            payload = (
-                entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
-            )
             file_path, _ = QFileDialog.getSaveFileName(
                 self,
                 self.tr("Export Solution Workbook"),
@@ -3107,7 +3104,6 @@ class ResultsPanel(QWidget):
             )
             return
 
-        payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
         default_name = f"{self._entry_export_stem(entry, prefix='detailed_report')}.pdf"
         file_path, _ = QFileDialog.getSaveFileName(
             self,
@@ -3266,10 +3262,7 @@ class ResultsPanel(QWidget):
 
     @staticmethod
     def _write_json_file(path: Path, payload: Dict[str, Any]) -> None:
-        path.write_text(
-            json.dumps(payload, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        write_json_file(path, payload)
 
     def _export_collection_entry(
         self,

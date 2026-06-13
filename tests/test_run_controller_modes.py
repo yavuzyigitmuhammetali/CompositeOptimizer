@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
-
-import pytest
+from typing import Any, Dict, List, Tuple
 
 from sst.run_controller import RunController
 from sst.run_modes import LiveNextReason, RunMode

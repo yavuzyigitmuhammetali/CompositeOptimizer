@@ -32,7 +32,7 @@ def main(
     )
     args, remaining = parser.parse_known_args(argv)
 
-    solver = _load_solver_module(solver_module)
+    _load_solver_module(solver_module)
 
     if args.benchmark:
         from sst.solve.benchmark import run_benchmarks

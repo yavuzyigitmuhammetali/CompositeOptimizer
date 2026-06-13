@@ -12,8 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QProcess, QSettings, QTimer, Signal, Slot, Qt
-from PySide6.QtCore import QStandardPaths
+from PySide6.QtCore import QProcess, QSettings, QStandardPaths, QTimer, Signal, Slot, Qt
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import (
     QApplication,
@@ -74,6 +73,7 @@ from sst.ui.profiles import (
     UiProfilesRepository,
     UiProfilesStore,
 )
+from sst.ui.runtime_paths import artifacts_base_dir, worker_launch_command
 from sst.ui.theme import (
     DEFAULT_THEME,
     THEME_EMBER,
@@ -2844,22 +2844,7 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _artifacts_base_dir() -> Path:
-        import sys
-
-        if bool(getattr(sys, "frozen", False)):
-            app_data = QStandardPaths.writableLocation(
-                QStandardPaths.StandardLocation.AppDataLocation
-            )
-            if app_data:
-                return Path(app_data) / "ui_runs"
-            return (
-                Path.home()
-                / "Library"
-                / "Application Support"
-                / "SST Composite Optimizer"
-                / "ui_runs"
-            )
-        return Path("artifacts") / "ui_runs"
+        return artifacts_base_dir(QStandardPaths)
 
     @Slot()
     def _on_start_solve(self) -> None:
@@ -3018,12 +3003,7 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _worker_launch_command() -> tuple[str, List[str]]:
-        import sys
-
-        # In a frozen app, re-launch the same executable in explicit worker mode.
-        if bool(getattr(sys, "frozen", False)):
-            return str(sys.executable), ["--sst-worker"]
-        return str(sys.executable), ["-m", "sst.worker_main"]
+        return worker_launch_command()
 
     def _ensure_worker_process_running(self) -> bool:
         if self._worker_process is not None:

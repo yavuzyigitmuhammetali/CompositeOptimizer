@@ -1,5 +1,3 @@
-import pytest
-
 from sst.leaderboard import Leaderboard, signature_from_payload
 
 

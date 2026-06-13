@@ -29,10 +29,11 @@ from PySide6.QtWidgets import (
 
 from sst.ui.adaptive import ViewportClass
 from sst.ui.rule_weight_limits import (
-    ABSOLUTE_RULE_WEIGHT_MAX,
+    ABSOLUTE_RULE_WEIGHT_MAX,  # noqa: F401 - re-exported for existing UI imports
     DEFAULT_RULE_WEIGHT_MAX,
     normalize_rule_weight_max,
 )
+from sst.ui.panels.rule_panel_metadata import DROP_STRATEGY_OPTIONS
 from sst.ui.widgets import ContextHelpButton, ContextHelpContent
 
 RULE_CARD_WIDTH = 260
@@ -1910,33 +1911,7 @@ class RuleSetPanel(QGroupBox):
         self._drop_layout.addRow(self.tr("Enable:"), self._drop_enabled_checkbox)
 
         self._drop_strategy_combo = QComboBox()
-        drop_options = [
-            (
-                "FAST",
-                "FAST: Prevent packaging (lightweight)",
-                "Discourage adjacent drops; optional surface guard.",
-            ),
-            (
-                "SAWTOOTH",
-                "SAWTOOTH: Jagged drop distribution (anti-staircase)",
-                "Discourage staircase patterns across boundaries; includes anti-packaging and surface guard.",
-            ),
-            (
-                "SAWTOOTH_ANGLE",
-                "SAWTOOTH_ANGLE: Jagged drops per angle (best)",
-                "SAWTOOTH + prefers jagged drop-front valleys within each angle (0/90/+45/-45).",
-            ),
-            (
-                "PLY_DROP_ALTERNATION",
-                "PLY_DROP_ALTERNATION: Alternating same-angle drops",
-                "Prioritizes alternating same-angle drops across consecutive boundaries; retains anti-packaging and surface guard.",
-            ),
-            (
-                "SAME_ANGLE_ORDER_BREAK",
-                "SAME_ANGLE_ORDER_BREAK: Break same-angle order",
-                "Prioritizes breaking monotonic row order within the same angle over a configurable row window, then applies same-angle alternation, anti-packaging, and surface guard.",
-            ),
-        ]
+        drop_options = DROP_STRATEGY_OPTIONS
         for value, label, tooltip in drop_options:
             idx = self._drop_strategy_combo.count()
             self._drop_strategy_combo.addItem(self.tr(label), value)

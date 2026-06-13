@@ -9,9 +9,9 @@ ROOT = os.path.dirname(os.path.dirname(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from ortools.sat.python import cp_model
+from ortools.sat.python import cp_model  # noqa: E402
 
-from sst_cp_sat import (
+from sst_cp_sat import (  # noqa: E402
     BalanceRule,
     MaxGroupingRule,
     RuleConfig,

@@ -10,7 +10,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from sst.reporting import build_detailed_pdf_report, evaluate_sst_detailed
+from sst.reporting import build_detailed_pdf_report, evaluate_sst_detailed  # noqa: E402
 
 
 def _extract_entry_payload(

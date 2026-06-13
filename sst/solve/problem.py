@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from ortools.sat.python import cp_model
@@ -24,12 +23,9 @@ from sst.model.normalization import normalize_targets
 from sst.model.variables import build_variables
 from sst.rules.base import Rule, _normalize_angle_value
 from sst.rules.coupling import CouplingRule
-from sst.rules.dropoff_uniform import DropOffUniformRule
-from sst.rules.external_plies import ExternalPliesRule
 from sst.rules.general_disorientation import GeneralDisorientationRule
 from sst.rules.interlaminar import InterlaminarShearRule
 from sst.rules.max_grouping import MaxGroupingRule
-from sst.rules.orientation_percentage import OrientationPercentageRule
 from sst.rules.regular_distribution import RegularDistributionRule
 from sst.rules.same_angle_adjacency import SameAngleAdjacencyRule
 from sst.rules.symmetry import SymmetryRule

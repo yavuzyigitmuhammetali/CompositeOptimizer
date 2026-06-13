@@ -46,7 +46,6 @@ def test_surface_plies_no_drop_both_surfaces_hard():
     )
     assert sol.status in ("OPTIMAL", "FEASIBLE")
     grid = sol.grid
-    R = len(grid)
     for p in range(2):
         assert grid[0][p] != "DROP"
         assert grid[1][p] != "DROP"
