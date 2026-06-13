@@ -63,6 +63,21 @@ def test_basic_mode_panel_summary_shows_ratio_in_requested_order(qapp):
 
 
 @pytest.mark.smoke
+def test_basic_mode_panel_growth_keeps_generated_angle_targets_paintable(qapp):
+    from sst.ui.panels.basic_mode_panel import BasicModePanel
+
+    panel = BasicModePanel()
+    panel._on_panel_count_changed(10)
+
+    generated = panel.get_panels()[-1]
+    assert generated["count0"] >= 1
+    assert generated["count90"] >= 1
+    assert generated["count45"] >= 1
+    assert generated["countm45"] >= 1
+    assert sum(generated[key] for key in ("count0", "count90", "count45", "countm45")) == 4
+
+
+@pytest.mark.smoke
 def test_basic_mode_panel_warns_when_any_ratio_group_drops_below_10_percent(qapp):
     from sst.ui.panels.basic_mode_panel import BasicModePanel
 

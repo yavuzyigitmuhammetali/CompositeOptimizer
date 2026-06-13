@@ -61,6 +61,29 @@ def _panel_total(panel: Dict[str, Any]) -> int:
     )
 
 
+def _default_counts_for_thickness(thickness: int) -> Dict[str, int]:
+    thickness = max(0, int(thickness))
+    count90 = thickness // 2
+    count0 = thickness // 6
+    remaining = thickness - count90 - count0
+    counts = {
+        "count0": count0,
+        "count90": count90,
+        "count45": remaining // 2,
+        "countm45": remaining - (remaining // 2),
+    }
+    if thickness >= len(_COUNT_FIELD_ORDER):
+        for field in _COUNT_FIELD_ORDER:
+            if counts[field] > 0:
+                continue
+            donor = max(_COUNT_FIELD_ORDER, key=lambda key: counts[key])
+            if counts[donor] <= 1:
+                break
+            counts[donor] -= 1
+            counts[field] = 1
+    return counts
+
+
 def _panel_ratio_pcts(panel: Dict[str, Any]) -> dict[str, Optional[Decimal]]:
     total = _panel_total(panel)
     if total <= 0:
@@ -951,17 +974,9 @@ class BasicModePanel(QGroupBox):
                     self._panels[i - 1].get("countm45", 0),
                 ])
                 thickness = max(4, prev_thickness - 8)
-                count90 = thickness // 2
-                count0 = thickness // 6
-                remaining = thickness - count90 - count0
-                count45 = remaining // 2
-                countm45 = remaining - count45
                 self._panels.append({
                     "name": f"P{i + 1}",
-                    "count0": count0,
-                    "count90": count90,
-                    "count45": count45,
-                    "countm45": countm45,
+                    **_default_counts_for_thickness(thickness),
                 })
 
         self._sync_paint_geometry(show_message=False)
@@ -990,18 +1005,9 @@ class BasicModePanel(QGroupBox):
                 else:
                     new_thickness = 40
 
-                count90 = new_thickness // 2
-                count0 = new_thickness // 6
-                remaining = new_thickness - count90 - count0
-                count45 = remaining // 2
-                countm45 = remaining - count45
-
                 self._panels.append({
                     "name": f"P{i + 1}",
-                    "count0": count0,
-                    "count90": count90,
-                    "count45": count45,
-                    "countm45": countm45,
+                    **_default_counts_for_thickness(new_thickness),
                 })
         elif count < current_count:
             # Remove panels

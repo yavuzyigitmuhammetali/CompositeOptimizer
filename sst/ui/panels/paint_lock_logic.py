@@ -59,6 +59,21 @@ def _coerce_non_negative_int(value: Any) -> Optional[int]:
     return parsed
 
 
+def _panel_thickness(panel: Mapping[str, Any]) -> int:
+    if "thickness" in panel:
+        try:
+            return max(0, int(panel.get("thickness", 0) or 0))
+        except Exception:
+            pass
+    total = 0
+    for field in ("count0", "count90", "count45", "countm45"):
+        try:
+            total += max(0, int(panel.get(field, 0) or 0))
+        except Exception:
+            continue
+    return total
+
+
 def _sorted_explicit(cells: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return sorted(
         (dict(cell) for cell in cells),
@@ -222,7 +237,7 @@ def _quick_validate(
                 "-45": int(panel.get("countm45", 0) or 0),
             }
         )
-        thicknesses.append(int(panel.get("thickness", 0) or 0))
+        thicknesses.append(_panel_thickness(panel))
 
     for p in range(panel_count):
         forced_active = 0

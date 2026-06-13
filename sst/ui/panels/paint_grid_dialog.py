@@ -133,6 +133,11 @@ class PaintGridDialog(QDialog):
         self._table = table
         layout.addWidget(table, 1)
 
+        self._status_label = QLabel("")
+        self._status_label.setWordWrap(True)
+        self._status_label.setProperty("variant", "muted")
+        layout.addWidget(self._status_label)
+
         self._details_toggle = QToolButton()
         self._details_toggle.setCheckable(True)
         self._details_toggle.setChecked(False)
@@ -152,11 +157,6 @@ class PaintGridDialog(QDialog):
         self._stats_label.setWordWrap(True)
         self._stats_label.setProperty("variant", "muted")
         details_body_layout.addWidget(self._stats_label)
-
-        self._status_label = QLabel("")
-        self._status_label.setWordWrap(True)
-        self._status_label.setProperty("variant", "muted")
-        details_body_layout.addWidget(self._status_label)
 
         self._details_scroll = QScrollArea()
         self._details_scroll.setWidgetResizable(True)

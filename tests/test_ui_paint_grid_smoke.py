@@ -56,6 +56,49 @@ def test_paint_grid_dialog_click_flow(qapp):
 
 
 @pytest.mark.smoke
+def test_paint_grid_rejected_click_feedback_stays_visible(qapp):
+    from sst.ui.panels.paint_grid_dialog import PaintGridDialog
+
+    panels = [
+        {"name": "P1", "count0": 4, "count90": 0, "count45": 0, "countm45": 0, "thickness": 4},
+    ]
+    dialog = PaintGridDialog(rows=4, panels=panels, rules_config=[], explicit_cells=[])
+    assert dialog._details_scroll is not None
+    assert dialog._details_scroll.isHidden()
+    assert dialog._status_label is not None
+    assert dialog.layout().indexOf(dialog._status_label) >= 0
+
+    dialog._on_tool_selected("90")
+    dialog._on_cell_clicked(0, 0)
+
+    assert dialog.explicit_cells() == []
+    assert "exceeds target" in dialog._status_label.text()
+
+
+@pytest.mark.smoke
+def test_paint_grid_can_paint_generated_panel_after_panel_count_growth(qapp):
+    from sst.ui.panels.basic_mode_panel import BasicModePanel
+    from sst.ui.panels.paint_grid_dialog import PaintGridDialog
+
+    panel = BasicModePanel()
+    panel._panel_count_spin.setValue(10)
+    rows, _panel_count = panel._panel_dimensions()
+
+    dialog = PaintGridDialog(
+        rows=rows,
+        panels=panel.get_panels(),
+        rules_config=[],
+        explicit_cells=[],
+    )
+    dialog._on_tool_selected("0")
+    dialog._on_cell_clicked(0, 9)
+
+    explicit = dialog.explicit_cells()
+    assert explicit == [{"row": 0, "panel": 9, "value": "0"}]
+    assert "Paint updated" in dialog._status_label.text()
+
+
+@pytest.mark.smoke
 def test_main_window_build_request_includes_locks(qapp):
     from sst.ui.main_window import MainWindow
 
