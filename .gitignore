@@ -93,3 +93,5 @@ artifacts/ui_runs/
 artifacts/ui_runs/**
 sst/artifacts/
 sst/artifacts/**
+/artifacts/
+/output/
