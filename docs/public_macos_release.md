@@ -13,6 +13,10 @@ publishes only built desktop downloads to a separate public repository.
    contents read/write permission.
 4. Enable GitHub Pages for the public repository from the `gh-pages` branch.
 
+Pull requests targeting `prod` run the macOS arm64 build and upload a private
+workflow artifact for validation. Tag pushes from `prod` publish to the public
+downloads repository.
+
 ## Release flow
 
 1. Merge the desired source commit into `prod`.
@@ -23,4 +27,6 @@ publishes only built desktop downloads to a separate public repository.
    publishes it as a public release asset, and updates the public Pages table.
 
 Manual workflow runs build and upload a private workflow artifact only. They do
-not publish to the public downloads repository.
+not publish to the public downloads repository. GitHub requires
+`workflow_dispatch` workflows to exist on the repository default branch before
+they can be triggered manually from the Actions UI or API.

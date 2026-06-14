@@ -1,6 +1,9 @@
 name: macOS release
 
 on:
+  pull_request:
+    branches:
+      - prod
   workflow_dispatch:
     inputs:
       version:
