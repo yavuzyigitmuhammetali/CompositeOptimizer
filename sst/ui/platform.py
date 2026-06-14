@@ -42,3 +42,31 @@ def open_path_in_file_manager(path: Path) -> bool:
         return True
     except Exception:
         return False
+
+
+def open_url(url: str) -> bool:
+    """Open an external URL in the user's default browser."""
+    target = str(url or "").strip()
+    if not target:
+        return False
+
+    if os.environ.get("QT_QPA_PLATFORM", "").lower() != "offscreen":
+        try:
+            if QDesktopServices.openUrl(QUrl(target)):
+                return True
+        except Exception:
+            pass
+
+    try:
+        if sys.platform == "darwin":
+            subprocess.run(["open", target], check=False)
+        elif sys.platform == "win32":
+            startfile = getattr(os, "startfile", None)
+            if startfile is None:
+                return False
+            startfile(target)
+        else:
+            subprocess.run(["xdg-open", target], check=False)
+        return True
+    except Exception:
+        return False

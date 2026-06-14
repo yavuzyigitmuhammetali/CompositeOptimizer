@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+import json
+import sys
+
+import pytest
+
+
+pytestmark = pytest.mark.unit
+
+
+def test_render_downloads_site_preserves_versions_and_latest(tmp_path, monkeypatch):
+    from tools import render_downloads_site
+
+    versions = {
+        "latest": "1.2.1",
+        "versions": [
+            {
+                "version": "1.2.1",
+                "notes": "Previous stable",
+                "release_url": "https://example.test/releases/v1.2.1",
+                "downloads": {
+                    "macos-arm64": {
+                        "url": "https://example.test/old.zip",
+                        "sha256": "oldhash",
+                    }
+                },
+            }
+        ],
+    }
+    (tmp_path / "versions.json").write_text(json.dumps(versions), encoding="utf-8")
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "render_downloads_site.py",
+            "--out-dir",
+            str(tmp_path),
+            "--version",
+            "1.2.6",
+            "--download-url",
+            "https://example.test/new.zip",
+            "--release-url",
+            "https://example.test/releases/v1.2.6",
+            "--sha256",
+            "newhash",
+            "--notes",
+            "Latest stable release",
+            "--pages-base-url",
+            "https://example.test/downloads",
+        ],
+    )
+
+    assert render_downloads_site.main() == 0
+
+    rendered_versions = json.loads((tmp_path / "versions.json").read_text())
+    latest_manifest = json.loads(
+        (tmp_path / "updates" / "macos-arm64.json").read_text()
+    )
+    html = (tmp_path / "index.html").read_text(encoding="utf-8")
+
+    assert rendered_versions["latest"] == "1.2.6"
+    assert [item["version"] for item in rendered_versions["versions"]] == [
+        "1.2.6",
+        "1.2.1",
+    ]
+    assert latest_manifest["download_url"] == "https://example.test/new.zip"
+    assert latest_manifest["all_versions_url"] == "https://example.test/downloads/"
+    assert "Windows x64" in html
+    assert "Linux x64" in html
+    assert "Previous stable" in html

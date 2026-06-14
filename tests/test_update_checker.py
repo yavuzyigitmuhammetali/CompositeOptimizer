@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+import json
+import tomllib
+
+import pytest
+
+
+pytestmark = pytest.mark.unit
+
+
+def test_app_version_matches_pyproject():
+    from sst.version import APP_VERSION
+
+    with open("pyproject.toml", "rb") as handle:
+        pyproject = tomllib.load(handle)
+
+    assert pyproject["project"]["version"] == APP_VERSION
+
+
+def test_update_checker_detects_newer_manifest(tmp_path):
+    from sst.ui.update_checker import check_for_update
+
+    manifest = tmp_path / "macos-arm64.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "version": "1.2.6",
+                "release_url": "https://example.test/releases/v1.2.6",
+                "download_url": "https://example.test/app.zip",
+                "sha256": "abc123",
+                "notes": "Latest stable release",
+                "all_versions_url": "https://example.test/",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = check_for_update(
+        current_version="1.2.1",
+        manifest_url=manifest.as_uri(),
+        platform_key="macos-arm64",
+    )
+
+    assert result.error == ""
+    assert result.update_available is True
+    assert result.info is not None
+    assert result.info.version == "1.2.6"
+    assert result.info.download_url == "https://example.test/app.zip"
+
+
+def test_update_checker_treats_equal_version_as_current(tmp_path):
+    from sst.ui.update_checker import check_for_update
+
+    manifest = tmp_path / "macos-arm64.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "version": "v1.2.6",
+                "release_url": "https://example.test/releases/v1.2.6",
+                "download_url": "https://example.test/app.zip",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = check_for_update(
+        current_version="1.2.6",
+        manifest_url=manifest.as_uri(),
+        platform_key="macos-arm64",
+    )
+
+    assert result.error == ""
+    assert result.update_available is False
+
+
+def test_update_checker_reports_invalid_manifest(tmp_path):
+    from sst.ui.update_checker import check_for_update
+
+    manifest = tmp_path / "macos-arm64.json"
+    manifest.write_text("{not json", encoding="utf-8")
+
+    result = check_for_update(
+        current_version="1.0.1",
+        manifest_url=manifest.as_uri(),
+        platform_key="macos-arm64",
+    )
+
+    assert result.update_available is False
+    assert "not valid JSON" in result.error

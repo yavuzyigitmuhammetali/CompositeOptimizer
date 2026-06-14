@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict
@@ -46,7 +47,7 @@ class TranslationManager(QObject):
     def __init__(self, app: QApplication, *, i18n_dir: Path | None = None) -> None:
         super().__init__(app)
         self._app = app
-        self._i18n_dir = i18n_dir or (Path(__file__).resolve().parents[2] / "i18n")
+        self._i18n_dir = i18n_dir or _default_i18n_dir()
         self._settings = QSettings()
         self._app_translator: QTranslator | None = None
         self._qt_translator: QTranslator | None = None
@@ -150,3 +151,18 @@ def get_translation_manager(app: QApplication) -> TranslationManager:
     if _TRANSLATION_MANAGER is None:
         _TRANSLATION_MANAGER = TranslationManager(app)
     return _TRANSLATION_MANAGER
+
+
+def _default_i18n_dir() -> Path:
+    candidates: list[Path] = []
+    if bool(getattr(sys, "frozen", False)):
+        bundle_root = Path(sys.executable).resolve().parents[1]
+        candidates.append(bundle_root / "Resources" / "i18n")
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            candidates.append(Path(str(meipass)) / "i18n")
+    candidates.append(Path(__file__).resolve().parents[2] / "i18n")
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return candidates[-1]

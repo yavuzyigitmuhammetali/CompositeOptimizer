@@ -77,6 +77,22 @@ def test_settings_menu_toggles_developer_mode_and_console(qapp):
 
 
 @pytest.mark.smoke
+def test_help_menu_exposes_update_check_action(qapp):
+    from PySide6.QtTest import QTest
+
+    from sst.ui.main_window import MainWindow
+
+    window = MainWindow(worker_client=_FakeWorkerClient())
+    window.show()
+    QTest.qWait(20)
+
+    help_actions = [action.text() for action in window._help_menu.actions()]
+    assert any("Check for Updates" in text for text in help_actions)
+
+    window.close()
+
+
+@pytest.mark.smoke
 def test_settings_menu_rule_weight_max_defaults_to_1000_and_is_adjustable(
     qapp, monkeypatch
 ):
