@@ -17,7 +17,11 @@ def test_render_downloads_site_preserves_versions_and_latest(tmp_path, monkeypat
         "versions": [
             {
                 "version": "1.2.1",
-                "notes": "Previous stable",
+                "notes": (
+                    "Previous stable\n\n"
+                    "- Keeps the original updater flow.\n"
+                    "- Preserves manual rollback support."
+                ),
                 "release_url": "https://example.test/releases/v1.2.1",
                 "downloads": {
                     "macos-arm64": {
@@ -70,4 +74,8 @@ def test_render_downloads_site_preserves_versions_and_latest(tmp_path, monkeypat
     assert "Windows x64" in html
     assert "Linux x64" in html
     assert "Previous stable" in html
+    assert "Read details" in html
+    assert 'tr data-version="1.2.6"' in html
+    assert "newer-than-current" in html
+    assert "URLSearchParams(window.location.search)" in html
     assert "Open Anyway / Yine de Aç" in html

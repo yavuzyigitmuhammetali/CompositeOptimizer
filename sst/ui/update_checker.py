@@ -5,11 +5,15 @@ from __future__ import annotations
 import json
 import platform
 import re
+import ssl
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any, Mapping
+
+import certifi
 
 from sst.version import (
     ALL_VERSIONS_URL,
@@ -85,6 +89,33 @@ def check_for_update(
     )
 
 
+def versions_page_url(
+    *,
+    current_version: str,
+    platform_key: str | None = None,
+    base_url: str = ALL_VERSIONS_URL,
+) -> str:
+    platform_id = platform_key or current_update_platform()
+    parts = urllib.parse.urlsplit(str(base_url or ALL_VERSIONS_URL))
+    query_items = [
+        (key, value)
+        for key, value in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+        if key not in {"current", "platform"}
+    ]
+    query_items.extend(
+        [
+            ("current", str(current_version or "").strip()),
+            ("platform", platform_id),
+        ]
+    )
+    path = parts.path
+    if path and not path.endswith("/") and "." not in path.rsplit("/", 1)[-1]:
+        path = f"{path}/"
+    return urllib.parse.urlunsplit(
+        parts._replace(path=path, query=urllib.parse.urlencode(query_items))
+    )
+
+
 def _fetch_json(url: str, *, timeout_sec: float) -> Mapping[str, Any]:
     request = urllib.request.Request(
         str(url),
@@ -94,7 +125,10 @@ def _fetch_json(url: str, *, timeout_sec: float) -> Mapping[str, Any]:
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout_sec) as response:
+        context = ssl.create_default_context(cafile=certifi.where())
+        with urllib.request.urlopen(
+            request, timeout=timeout_sec, context=context
+        ) as response:
             raw = response.read()
     except urllib.error.URLError as exc:
         raise RuntimeError(f"Unable to check for updates: {exc.reason}") from exc

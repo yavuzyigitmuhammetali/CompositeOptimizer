@@ -98,6 +98,7 @@ def test_header_info_button_exposes_app_info_and_update_check(qapp, monkeypatch)
     from PySide6.QtTest import QTest
 
     from sst.version import APP_VERSION, UPDATE_MANIFEST_URL
+    from sst.ui.update_checker import current_update_platform
     from sst.ui.main_window import MainWindow
 
     window = MainWindow(worker_client=_FakeWorkerClient())
@@ -123,21 +124,36 @@ def test_header_info_button_exposes_app_info_and_update_check(qapp, monkeypatch)
 
     monkeypatch.undo()
     update_checks: list[bool] = []
+    opened_urls: list[str] = []
     monkeypatch.setattr(
         window,
         "_start_update_check",
         lambda *, manual: update_checks.append(bool(manual)),
     )
+    monkeypatch.setattr(window, "_open_update_url", opened_urls.append)
 
     dialog = window._create_application_info_dialog()
     labels = [label.text() for label in dialog.findChildren(QLabel)]
     assert APP_VERSION in labels
     assert UPDATE_MANIFEST_URL in labels
+    assert any(f"current={APP_VERSION}" in label for label in labels)
     assert "Application developer" in labels
     assert "Muhammet Ali YAVUZYİĞİT" in labels
     assert "Testing and documentation" in labels
     assert "Elife Nur KARŞIN" in labels
 
+    all_versions_button = next(
+        button
+        for button in dialog.findChildren(QPushButton)
+        if button.text() == "All Versions"
+    )
+    all_versions_button.click()
+    assert opened_urls == [
+        f"https://yavuzyigitmuhammetali.github.io/CompositeOptimizer-downloads/?"
+        f"current={APP_VERSION}&platform={current_update_platform()}"
+    ]
+
+    dialog = window._create_application_info_dialog()
     update_button = next(
         button
         for button in dialog.findChildren(QPushButton)
@@ -176,6 +192,7 @@ def test_header_info_dialog_uses_active_language(qapp):
 
         buttons = [button.text() for button in dialog.findChildren(QPushButton)]
         assert "Güncellemeleri Kontrol Et..." in buttons
+        assert "Tüm Sürümler" in buttons
 
         dialog.close()
         window.close()
