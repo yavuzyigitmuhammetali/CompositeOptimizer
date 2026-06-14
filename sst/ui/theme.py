@@ -742,6 +742,12 @@ QLabel#appInfoTitle {{
     font-weight: 700;
 }}
 
+QLabel#appInfoSectionTitle {{
+    color: {c.text_primary};
+    font-size: {f.body_px + 1}px;
+    font-weight: 700;
+}}
+
 QLabel#appInfoSubtitle,
 QLabel#appInfoNote {{
     color: {c.text_secondary};
@@ -1048,6 +1054,32 @@ QPushButton[helpBubble="true"] {{
 QPushButton[helpBubble="true"]:hover {{
     background-color: {c.info};
     border-color: {c.info};
+    color: #ffffff;
+}}
+
+QPushButton#headerInfoButton {{
+    min-width: 30px;
+    max-width: 30px;
+    min-height: 30px;
+    max-height: 30px;
+    padding: 0px;
+    border-radius: 15px;
+    border: 1px solid {c.info};
+    background-color: {c.surface};
+    color: {c.info};
+    font-size: {f.title_px}px;
+    font-weight: 800;
+}}
+
+QPushButton#headerInfoButton:hover {{
+    background-color: {c.info};
+    border-color: {c.info_hover};
+    color: #ffffff;
+}}
+
+QPushButton#headerInfoButton:pressed {{
+    background-color: {c.info_hover};
+    border-color: {c.info_hover};
     color: #ffffff;
 }}
 

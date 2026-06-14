@@ -630,7 +630,7 @@ class MainWindow(QMainWindow):
         utility_layout.addWidget(self._header_settings_button)
 
         self._header_info_button = QPushButton("i")
-        self._header_info_button.setProperty("helpBubble", True)
+        self._header_info_button.setObjectName("headerInfoButton")
         self._header_info_button.setToolTip(self.tr("Application information"))
         self._header_info_button.setAccessibleName(self.tr("Application information"))
         self._header_info_button.clicked.connect(self._on_application_info_requested)
@@ -3660,6 +3660,27 @@ class MainWindow(QMainWindow):
             info_layout, self.tr("Update manifest"), UPDATE_MANIFEST_URL
         )
         root.addWidget(info_panel)
+
+        credits_panel = QFrame()
+        credits_panel.setObjectName("appInfoPanel")
+        credits_layout = QVBoxLayout(credits_panel)
+        credits_layout.setContentsMargins(14, 12, 14, 12)
+        credits_layout.setSpacing(8)
+
+        credits_title = QLabel(self.tr("Credits"))
+        credits_title.setObjectName("appInfoSectionTitle")
+        credits_layout.addWidget(credits_title)
+        self._add_app_info_row(
+            credits_layout,
+            self.tr("Uygulama geliştirici"),
+            "Muhammet Ali YAVUZYİĞİT",
+        )
+        self._add_app_info_row(
+            credits_layout,
+            self.tr("Test ve dökümantasyon"),
+            "Elife Nur KARŞIN",
+        )
+        root.addWidget(credits_panel)
 
         note = QLabel(
             self.tr(

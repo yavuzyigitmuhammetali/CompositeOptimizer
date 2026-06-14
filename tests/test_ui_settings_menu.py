@@ -106,6 +106,7 @@ def test_header_info_button_exposes_app_info_and_update_check(qapp, monkeypatch)
 
     assert window._header_info_button.isVisible()
     assert window._header_info_button.text() == "i"
+    assert window._header_info_button.objectName() == "headerInfoButton"
 
     class _FakeDialog:
         exec_called = False
@@ -132,6 +133,8 @@ def test_header_info_button_exposes_app_info_and_update_check(qapp, monkeypatch)
     labels = [label.text() for label in dialog.findChildren(QLabel)]
     assert APP_VERSION in labels
     assert UPDATE_MANIFEST_URL in labels
+    assert "Muhammet Ali YAVUZYİĞİT" in labels
+    assert "Elife Nur KARŞIN" in labels
 
     update_button = next(
         button
