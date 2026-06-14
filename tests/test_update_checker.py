@@ -88,3 +88,17 @@ def test_update_checker_reports_invalid_manifest(tmp_path):
 
     assert result.update_available is False
     assert "not valid JSON" in result.error
+
+
+def test_versions_page_url_includes_current_version_and_platform():
+    from sst.ui.update_checker import versions_page_url
+
+    url = versions_page_url(
+        current_version="1.0.2",
+        platform_key="macos-arm64",
+        base_url="https://example.test/downloads/?utm=release&current=old",
+    )
+
+    assert url == (
+        "https://example.test/downloads/?utm=release&current=1.0.2&platform=macos-arm64"
+    )
