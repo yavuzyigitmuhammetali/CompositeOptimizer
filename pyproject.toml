@@ -1,6 +1,6 @@
 [project]
 name = "composite-optimizer"
-version = "1.0.1"
+version = "1.0.2"
 description = "SST composite laminate optimizer."
 requires-python = ">=3.14,<3.15"
 
