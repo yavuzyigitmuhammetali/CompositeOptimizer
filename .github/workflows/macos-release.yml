@@ -156,6 +156,7 @@ jobs:
         run: |
           log_file="${RUNNER_TEMP}/sst-app-smoke.log"
           app_exec="dist/SST Composite Optimizer.app/Contents/MacOS/SST Composite Optimizer"
+          "${app_exec}" --sst-import-smoke
           "${app_exec}" >"${log_file}" 2>&1 &
           pid=$!
           sleep 8
@@ -252,9 +253,25 @@ jobs:
           $stdoutLog = Join-Path $env:RUNNER_TEMP "sst-app-smoke.out.log"
           $stderrLog = Join-Path $env:RUNNER_TEMP "sst-app-smoke.err.log"
           $exe = Resolve-Path "dist\SST Composite Optimizer\SST Composite Optimizer.exe"
+          $importOut = Join-Path $env:RUNNER_TEMP "sst-import-smoke.out.log"
+          $importErr = Join-Path $env:RUNNER_TEMP "sst-import-smoke.err.log"
+          $importProcess = Start-Process -FilePath $exe -ArgumentList "--sst-import-smoke" -Wait -PassThru -RedirectStandardOutput $importOut -RedirectStandardError $importErr
+          if (Test-Path $importOut) { Get-Content $importOut }
+          if (Test-Path $importErr) { Get-Content $importErr }
+          if ($importProcess.ExitCode -ne 0) {
+            throw "Packaged import smoke failed with status $($importProcess.ExitCode)."
+          }
           $process = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
           Start-Sleep -Seconds 8
+          $process.Refresh()
           if (!$process.HasExited) {
+            if ($process.MainWindowTitle -match "Unhandled exception") {
+              if (Test-Path $stdoutLog) { Get-Content $stdoutLog }
+              if (Test-Path $stderrLog) { Get-Content $stderrLog }
+              Stop-Process -Id $process.Id -Force
+              Wait-Process -Id $process.Id -ErrorAction SilentlyContinue
+              throw "App opened an unhandled exception dialog."
+            }
             Stop-Process -Id $process.Id -Force
             Wait-Process -Id $process.Id -ErrorAction SilentlyContinue
             Write-Output "APP_STARTED_OK"
