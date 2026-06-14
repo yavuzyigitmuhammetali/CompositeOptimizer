@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sst.version import APP_VERSION
+from sst.version import ALL_VERSIONS_URL, APP_NAME, APP_VERSION, UPDATE_MANIFEST_URL
 from sst.ui.panels.rule_panel import (
     ABSOLUTE_RULE_WEIGHT_MAX,
     DEFAULT_RULE_WEIGHT_MAX,
@@ -92,6 +92,7 @@ from sst.ui.update_checker import (
     UpdateCheckResult,
     UpdateInfo,
     check_for_update,
+    current_update_platform,
 )
 from sst.ui.widgets import MetricCard as _MetricCard
 from sst.ui.widgets import WorkflowStepper
@@ -615,12 +616,27 @@ class MainWindow(QMainWindow):
         top_row.setContentsMargins(0, 0, 0, 0)
         top_row.setSpacing(10)
 
+        utility_group = QFrame()
+        utility_group.setObjectName("headerUtilityGroup")
+        utility_layout = QHBoxLayout(utility_group)
+        utility_layout.setContentsMargins(0, 0, 0, 0)
+        utility_layout.setSpacing(6)
+
         self._header_settings_button = QPushButton(self.tr("Settings"))
         self._header_settings_button.setProperty("role", "info")
         self._header_settings_button.clicked.connect(
             self._on_open_settings_action_triggered
         )
-        top_row.addWidget(self._header_settings_button)
+        utility_layout.addWidget(self._header_settings_button)
+
+        self._header_info_button = QPushButton("i")
+        self._header_info_button.setProperty("helpBubble", True)
+        self._header_info_button.setToolTip(self.tr("Application information"))
+        self._header_info_button.setAccessibleName(self.tr("Application information"))
+        self._header_info_button.clicked.connect(self._on_application_info_requested)
+        utility_layout.addWidget(self._header_info_button)
+
+        top_row.addWidget(utility_group, 0, Qt.AlignmentFlag.AlignVCenter)
 
         title_block = QFrame()
         title_block.setObjectName("headerTitleBlock")
@@ -902,7 +918,8 @@ class MainWindow(QMainWindow):
 
     def _setup_tab_order(self) -> None:
         if self._is_staged_workflow() and self._workflow_stepper is not None:
-            self.setTabOrder(self._header_settings_button, self._workflow_stepper)
+            self.setTabOrder(self._header_settings_button, self._header_info_button)
+            self.setTabOrder(self._header_info_button, self._workflow_stepper)
             self.setTabOrder(self._workflow_stepper, self._basic_profiles_combo)
         self.setTabOrder(self._rule_profiles_combo, self._rule_profiles_new_button)
         self.setTabOrder(
@@ -2446,6 +2463,8 @@ class MainWindow(QMainWindow):
         self._exit_action.setText(self.tr("E&xit"))
         self._settings_menu.setTitle(self.tr("&Settings"))
         self._header_settings_button.setText(self.tr("Settings"))
+        self._header_info_button.setToolTip(self.tr("Application information"))
+        self._header_info_button.setAccessibleName(self.tr("Application information"))
         self._open_settings_action.setText(self.tr("Open Settings..."))
         self._developer_mode_action.setText(self.tr("Developer Mode"))
         self._console_visible_action.setText(self.tr("Show Console"))
@@ -3592,6 +3611,111 @@ class MainWindow(QMainWindow):
                     self.tr("Export Failed"),
                     self.tr("Unable to open artifacts folder."),
                 )
+
+    @Slot()
+    def _on_application_info_requested(self) -> None:
+        self._create_application_info_dialog().exec()
+
+    def _create_application_info_dialog(self) -> QDialog:
+        dialog = QDialog(self)
+        dialog.setObjectName("appInfoDialog")
+        dialog.setWindowTitle(self.tr("About SST Composite Optimizer"))
+        dialog.setModal(True)
+        dialog.setMinimumWidth(480)
+
+        root = QVBoxLayout(dialog)
+        root.setContentsMargins(18, 18, 18, 18)
+        root.setSpacing(14)
+
+        hero = QFrame()
+        hero.setObjectName("appInfoHero")
+        hero_layout = QVBoxLayout(hero)
+        hero_layout.setContentsMargins(16, 14, 16, 14)
+        hero_layout.setSpacing(4)
+
+        title = QLabel(APP_NAME)
+        title.setObjectName("appInfoTitle")
+        hero_layout.addWidget(title)
+
+        subtitle = QLabel(
+            self.tr("Desktop application for composite laminate optimization.")
+        )
+        subtitle.setObjectName("appInfoSubtitle")
+        subtitle.setWordWrap(True)
+        hero_layout.addWidget(subtitle)
+        root.addWidget(hero)
+
+        info_panel = QFrame()
+        info_panel.setObjectName("appInfoPanel")
+        info_layout = QVBoxLayout(info_panel)
+        info_layout.setContentsMargins(14, 12, 14, 12)
+        info_layout.setSpacing(8)
+
+        self._add_app_info_row(info_layout, self.tr("Version"), APP_VERSION)
+        self._add_app_info_row(
+            info_layout, self.tr("Update channel"), current_update_platform()
+        )
+        self._add_app_info_row(info_layout, self.tr("Downloads"), ALL_VERSIONS_URL)
+        self._add_app_info_row(
+            info_layout, self.tr("Update manifest"), UPDATE_MANIFEST_URL
+        )
+        root.addWidget(info_panel)
+
+        note = QLabel(
+            self.tr(
+                "Update checks read the public release manifest and open the "
+                "download page when a newer macOS build is available."
+            )
+        )
+        note.setObjectName("appInfoNote")
+        note.setWordWrap(True)
+        root.addWidget(note)
+
+        button_row = QHBoxLayout()
+        button_row.setContentsMargins(0, 0, 0, 0)
+        button_row.setSpacing(8)
+        button_row.addStretch()
+
+        close_button = QPushButton(self.tr("Close"))
+        close_button.setProperty("role", "secondary")
+        close_button.clicked.connect(dialog.reject)
+        button_row.addWidget(close_button)
+
+        update_button = QPushButton(self.tr("Check for Updates..."))
+        update_button.setProperty("role", "primary")
+        update_button.clicked.connect(
+            lambda: self._start_update_check_from_info_dialog(dialog)
+        )
+        button_row.addWidget(update_button)
+
+        root.addLayout(button_row)
+        return dialog
+
+    def _add_app_info_row(
+        self, layout: QVBoxLayout, label_text: str, value_text: str
+    ) -> None:
+        row = QFrame()
+        row.setObjectName("appInfoRow")
+        row_layout = QHBoxLayout(row)
+        row_layout.setContentsMargins(0, 0, 0, 0)
+        row_layout.setSpacing(12)
+
+        label = QLabel(label_text)
+        label.setObjectName("appInfoRowLabel")
+        label.setMinimumWidth(112)
+        row_layout.addWidget(label, 0)
+
+        value = QLabel(str(value_text))
+        value.setObjectName("appInfoRowValue")
+        value.setWordWrap(True)
+        value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        row_layout.addWidget(value, 1)
+
+        layout.addWidget(row)
+
+    def _start_update_check_from_info_dialog(self, dialog: QDialog) -> None:
+        dialog.accept()
+        self._start_update_check(manual=True)
 
     def _schedule_startup_update_check(self) -> None:
         if os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen":

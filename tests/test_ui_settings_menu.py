@@ -93,6 +93,59 @@ def test_help_menu_exposes_update_check_action(qapp):
 
 
 @pytest.mark.smoke
+def test_header_info_button_exposes_app_info_and_update_check(qapp, monkeypatch):
+    from PySide6.QtWidgets import QLabel, QPushButton
+    from PySide6.QtTest import QTest
+
+    from sst.version import APP_VERSION, UPDATE_MANIFEST_URL
+    from sst.ui.main_window import MainWindow
+
+    window = MainWindow(worker_client=_FakeWorkerClient())
+    window.show()
+    QTest.qWait(20)
+
+    assert window._header_info_button.isVisible()
+    assert window._header_info_button.text() == "i"
+
+    class _FakeDialog:
+        exec_called = False
+
+        def exec(self):
+            self.exec_called = True
+            return 0
+
+    fake_dialog = _FakeDialog()
+    monkeypatch.setattr(window, "_create_application_info_dialog", lambda: fake_dialog)
+    window._header_info_button.click()
+    QTest.qWait(20)
+    assert fake_dialog.exec_called
+
+    monkeypatch.undo()
+    update_checks: list[bool] = []
+    monkeypatch.setattr(
+        window,
+        "_start_update_check",
+        lambda *, manual: update_checks.append(bool(manual)),
+    )
+
+    dialog = window._create_application_info_dialog()
+    labels = [label.text() for label in dialog.findChildren(QLabel)]
+    assert APP_VERSION in labels
+    assert UPDATE_MANIFEST_URL in labels
+
+    update_button = next(
+        button
+        for button in dialog.findChildren(QPushButton)
+        if "Check for Updates" in button.text()
+    )
+    update_button.click()
+    assert update_checks == [True]
+
+    dialog.close()
+    window.close()
+
+
+@pytest.mark.smoke
 def test_settings_menu_rule_weight_max_defaults_to_1000_and_is_adjustable(
     qapp, monkeypatch
 ):

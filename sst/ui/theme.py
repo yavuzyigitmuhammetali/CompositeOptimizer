@@ -630,6 +630,7 @@ QStatusBar::item {{
 
 QFrame#headerTitleBlock,
 QFrame#headerSummaryStrip,
+QFrame#headerUtilityGroup,
 QFrame#statusSurface {{
     background: transparent;
     border: none;
@@ -712,6 +713,50 @@ QFrame#headerActionGroup {{
     background-color: {soft_surface};
     border: 1px solid {c.border};
     border-radius: 12px;
+}}
+
+QDialog#appInfoDialog {{
+    background-color: {c.background};
+}}
+
+QFrame#appInfoHero {{
+    background-color: {soft_surface};
+    border: 1px solid {c.border};
+    border-radius: 10px;
+}}
+
+QFrame#appInfoPanel {{
+    background-color: {c.surface};
+    border: 1px solid {c.border};
+    border-radius: 10px;
+}}
+
+QFrame#appInfoRow {{
+    background: transparent;
+    border: none;
+}}
+
+QLabel#appInfoTitle {{
+    color: {c.text_primary};
+    font-size: {f.title_px + 3}px;
+    font-weight: 700;
+}}
+
+QLabel#appInfoSubtitle,
+QLabel#appInfoNote {{
+    color: {c.text_secondary};
+    font-size: {f.body_px}px;
+}}
+
+QLabel#appInfoRowLabel {{
+    color: {c.text_muted};
+    font-size: {f.small_px}px;
+    font-weight: 700;
+}}
+
+QLabel#appInfoRowValue {{
+    color: {c.text_primary};
+    font-size: {f.small_px}px;
 }}
 
 QFrame[metricCard="true"] {{
