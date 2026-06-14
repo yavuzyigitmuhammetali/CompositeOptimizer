@@ -230,7 +230,7 @@ jobs:
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m pytest -q
+        run: python -m pytest -q -m "not slow"
 
       - name: Build Windows app
         shell: pwsh

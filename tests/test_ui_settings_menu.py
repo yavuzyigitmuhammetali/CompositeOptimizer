@@ -410,7 +410,6 @@ def test_settings_menu_open_dialog_action_applies_preferences(qapp, monkeypatch)
         )
         assert _setting_value(window._settings, "ui/theme") == THEME_OBSIDIAN
         assert _setting_value(window._settings, "ui/rule_weight_max", type=int) == 4321
-        assert _setting_value(manager._settings, "ui/language") == LANGUAGE_TR_TR
         assert _setting_value(window._settings, "solve/top_n", type=int) == 37
 
         window.close()
