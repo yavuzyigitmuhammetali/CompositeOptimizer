@@ -70,3 +70,4 @@ def test_render_downloads_site_preserves_versions_and_latest(tmp_path, monkeypat
     assert "Windows x64" in html
     assert "Linux x64" in html
     assert "Previous stable" in html
+    assert "Open Anyway / Yine de Aç" in html
