@@ -60,7 +60,9 @@ def test_basic_mode_golden_summary_table2():
     ]
     run_request["solve"] = {
         "mode": "single_best",
-        "time_limit_s": 2.0,
+        # This golden test checks feasibility/shape, not solver speed. Keep the
+        # budget roomy enough for loaded Windows CI runners.
+        "time_limit_s": 8.0,
         "slice_time_s": 0.2,
         "deterministic": True,
         "num_search_workers": 1,
