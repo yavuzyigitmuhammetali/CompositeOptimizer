@@ -11,6 +11,7 @@ from importlib import metadata
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import QApplication
 
+from sst.version import APP_NAME, APP_VERSION
 from sst.ui.i18n import get_translation_manager
 from sst.ui.main_window import MainWindow
 from sst.ui.theme import DEFAULT_THEME, apply_theme_to_app, normalize_theme_id
@@ -49,9 +50,9 @@ def run_app() -> int:
     _log_runtime_versions()
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, True)
     app = QApplication(sys.argv)
-    app.setApplicationName("SST Composite Optimizer")
+    app.setApplicationName(APP_NAME)
     app.setOrganizationName("Turkish Aerospace Industries - TUSAŞ")
-    app.setApplicationVersion("1.0.0")
+    app.setApplicationVersion(APP_VERSION)
     theme_value = QSettings().value("ui/theme", DEFAULT_THEME)
     theme_id = normalize_theme_id(str(theme_value or DEFAULT_THEME))
     apply_theme_to_app(app, theme_id)

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 import uuid
 from datetime import datetime
@@ -38,6 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sst.version import APP_VERSION
 from sst.ui.panels.rule_panel import (
     ABSOLUTE_RULE_WEIGHT_MAX,
     DEFAULT_RULE_WEIGHT_MAX,
@@ -64,7 +66,7 @@ from sst.ui.i18n import (
     TranslationManager,
     get_translation_manager,
 )
-from sst.ui.platform import open_path_in_file_manager
+from sst.ui.platform import open_path_in_file_manager, open_url
 from sst.ui.profiles import (
     PROFILE_SCOPE_BASIC_INPUTS,
     PROFILE_SCOPE_RULE_SET,
@@ -85,6 +87,11 @@ from sst.ui.theme import (
     available_theme_ids,
     normalize_theme_id,
     polish_window_surface,
+)
+from sst.ui.update_checker import (
+    UpdateCheckResult,
+    UpdateInfo,
+    check_for_update,
 )
 from sst.ui.widgets import MetricCard as _MetricCard
 from sst.ui.widgets import WorkflowStepper
@@ -112,6 +119,7 @@ class MainWindow(QMainWindow):
     solution_received = Signal(dict)
     progress_received = Signal(dict)
     run_event_received = Signal(dict)
+    update_check_finished = Signal(object, bool)
     _FORCE_STOP_TIMEOUT_MS = 2000
     _FORCE_STOP_RESTART_TIMEOUT_MS = 8000
 
@@ -203,6 +211,7 @@ class MainWindow(QMainWindow):
         self._workflow_stepper: Optional[WorkflowStepper] = None
         self._workflow_stack: Optional[QStackedWidget] = None
         self._test_lab_dialog: Optional[TestPipelineDialog] = None
+        self._update_check_in_progress: bool = False
 
         app = QApplication.instance()
         self._translation_manager: Optional[TranslationManager] = translation_manager
@@ -210,6 +219,7 @@ class MainWindow(QMainWindow):
             self._translation_manager = get_translation_manager(app)
 
         self.run_event_received.connect(self._on_run_event)
+        self.update_check_finished.connect(self._on_update_check_finished)
         worker = worker_client if worker_client is not None else _QtWorkerClient(self)
         self._run_controller = RunController(
             worker=worker, emit=self.run_event_received.emit
@@ -224,6 +234,7 @@ class MainWindow(QMainWindow):
         self._connect_signals()
         self._load_ui_profiles()
         self._apply_adaptive_layout(force=True)
+        self._schedule_startup_update_check()
 
     def _detect_workflow_variant(self) -> str:
         env_value = str(os.getenv("SST_UI_WORKFLOW_VARIANT", "") or "").strip().lower()
@@ -875,6 +886,13 @@ class MainWindow(QMainWindow):
 
         # Help menu
         self._help_menu = menubar.addMenu(self.tr("&Help"))
+
+        self._check_updates_action = QAction(self.tr("Check for Updates..."), self)
+        self._check_updates_action.triggered.connect(
+            lambda: self._start_update_check(manual=True)
+        )
+        self._help_menu.addAction(self._check_updates_action)
+        self._help_menu.addSeparator()
 
         self._about_action = QAction(self.tr("&About"), self)
         self._about_action.triggered.connect(self._on_about)
@@ -2441,6 +2459,7 @@ class MainWindow(QMainWindow):
         self._theme_menu.setTitle(self.tr("Theme"))
         self._language_menu.setTitle(self.tr("&Language"))
         self._help_menu.setTitle(self.tr("&Help"))
+        self._check_updates_action.setText(self.tr("Check for Updates..."))
         self._about_action.setText(self.tr("&About"))
 
         self._refresh_language_menu_checks()
@@ -3574,6 +3593,118 @@ class MainWindow(QMainWindow):
                     self.tr("Unable to open artifacts folder."),
                 )
 
+    def _schedule_startup_update_check(self) -> None:
+        if os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen":
+            return
+        QTimer.singleShot(2500, lambda: self._start_update_check(manual=False))
+
+    def _start_update_check(self, *, manual: bool) -> None:
+        if self._update_check_in_progress:
+            if manual:
+                QMessageBox.information(
+                    self,
+                    self.tr("Update Check"),
+                    self.tr("An update check is already running."),
+                )
+            return
+
+        self._update_check_in_progress = True
+        if hasattr(self, "_check_updates_action"):
+            self._check_updates_action.setEnabled(False)
+        if manual:
+            self._log("Checking for updates...")
+
+        thread = threading.Thread(
+            target=self._run_update_check,
+            args=(bool(manual),),
+            name="sst-update-check",
+            daemon=True,
+        )
+        thread.start()
+
+    def _run_update_check(self, manual: bool) -> None:
+        result = check_for_update(current_version=APP_VERSION)
+        self.update_check_finished.emit(result, manual)
+
+    @Slot(object, bool)
+    def _on_update_check_finished(self, result: object, manual: bool) -> None:
+        self._update_check_in_progress = False
+        if hasattr(self, "_check_updates_action"):
+            self._check_updates_action.setEnabled(True)
+        if not isinstance(result, UpdateCheckResult):
+            if manual:
+                QMessageBox.warning(
+                    self,
+                    self.tr("Update Check Failed"),
+                    self.tr("Unable to read the update check result."),
+                )
+            return
+
+        if result.error:
+            self._log(f"Update check failed: {result.error}")
+            if manual:
+                QMessageBox.warning(
+                    self,
+                    self.tr("Update Check Failed"),
+                    self.tr("Unable to check for updates.\n\n{error}").format(
+                        error=result.error
+                    ),
+                )
+            return
+
+        if result.update_available and result.info is not None:
+            self._log(f"Update available: {result.info.version}")
+            self._show_update_available(result.info)
+            return
+
+        self._log("No updates available.")
+        if manual:
+            QMessageBox.information(
+                self,
+                self.tr("No Updates Available"),
+                self.tr(
+                    "You are already running the latest version ({version})."
+                ).format(version=APP_VERSION),
+            )
+
+    def _show_update_available(self, info: UpdateInfo) -> None:
+        message = QMessageBox(self)
+        message.setIcon(QMessageBox.Icon.Information)
+        message.setWindowTitle(self.tr("Update Available"))
+        message.setText(
+            self.tr("A new version of SST Composite Optimizer is available.")
+        )
+        details = [
+            self.tr("Current version: {version}").format(version=APP_VERSION),
+            self.tr("Latest version: {version}").format(version=info.version),
+        ]
+        if info.notes:
+            details.append("")
+            details.append(info.notes)
+        message.setInformativeText("\n".join(details))
+        download_button = message.addButton(
+            self.tr("Download Latest"), QMessageBox.ButtonRole.AcceptRole
+        )
+        all_versions_button = message.addButton(
+            self.tr("All Versions"), QMessageBox.ButtonRole.ActionRole
+        )
+        message.addButton(self.tr("Later"), QMessageBox.ButtonRole.RejectRole)
+        message.exec()
+
+        clicked = message.clickedButton()
+        if clicked is download_button:
+            self._open_update_url(info.download_url or info.release_url)
+        elif clicked is all_versions_button:
+            self._open_update_url(info.all_versions_url)
+
+    def _open_update_url(self, url: str) -> None:
+        if not open_url(url):
+            QMessageBox.warning(
+                self,
+                self.tr("Open Link Failed"),
+                self.tr("Unable to open the update link."),
+            )
+
     @Slot()
     def _on_about(self) -> None:
         """Show about dialog."""
@@ -3582,7 +3713,7 @@ class MainWindow(QMainWindow):
             self.tr("About SST Composite Optimizer"),
             self.tr(
                 "<h3>SST Composite Optimizer</h3>"
-                "<p>Version 1.0.0</p>"
+                f"<p>Version {APP_VERSION}</p>"
                 "<p>A production-ready desktop application for composite laminate optimization.</p>"
                 "<p><b>Turkish Aerospace Industries - TUSAŞ</b></p>"
                 "<p>This software uses advanced constraint programming to find optimal "

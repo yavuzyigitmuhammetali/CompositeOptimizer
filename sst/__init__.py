@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import List, Sequence
 
+from sst.version import APP_VERSION as __version__
+
 
 def generate_staggered_drop_mask(T: Sequence[int]) -> List[List[bool]]:
     """Generate a simple monotone DROP mask (active=True, drop=False).
@@ -21,4 +23,4 @@ def generate_staggered_drop_mask(T: Sequence[int]) -> List[List[bool]]:
     return mask
 
 
-__all__ = ["generate_staggered_drop_mask"]
+__all__ = ["__version__", "generate_staggered_drop_mask"]
