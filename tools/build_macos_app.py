@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import certifi
+
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
@@ -103,6 +105,7 @@ def sha256_file(path: Path) -> str:
 def _spec_text(version: str) -> str:
     project = repr(str(PROJECT_DIR))
     bundle_identifier = repr(APP_BUNDLE_IDENTIFIER)
+    certifi_cacert = repr(certifi.where())
     return f"""# -*- mode: python ; coding: utf-8 -*-
 
 from pathlib import Path
@@ -113,6 +116,7 @@ DATA_FILES = [
     (str(PROJECT_DIR / "i18n" / "sst_en_US.qm"), "i18n"),
     (str(PROJECT_DIR / "i18n" / "sst_tr_TR.qm"), "i18n"),
     (str(PROJECT_DIR / "sst" / "ui" / "assets"), "sst/ui/assets"),
+    ({certifi_cacert}, "certifi"),
 ]
 
 a = Analysis(

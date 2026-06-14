@@ -93,6 +93,7 @@ from sst.ui.update_checker import (
     UpdateInfo,
     check_for_update,
     current_update_platform,
+    versions_page_url,
 )
 from sst.ui.widgets import MetricCard as _MetricCard
 from sst.ui.widgets import WorkflowStepper
@@ -3656,7 +3657,9 @@ class MainWindow(QMainWindow):
         self._add_app_info_row(
             info_layout, self.tr("Update channel"), current_update_platform()
         )
-        self._add_app_info_row(info_layout, self.tr("Downloads"), ALL_VERSIONS_URL)
+        self._add_app_info_row(
+            info_layout, self.tr("Downloads"), self._current_versions_page_url()
+        )
         self._add_app_info_row(
             info_layout, self.tr("Update manifest"), UPDATE_MANIFEST_URL
         )
@@ -3703,6 +3706,13 @@ class MainWindow(QMainWindow):
         close_button.clicked.connect(dialog.reject)
         button_row.addWidget(close_button)
 
+        all_versions_button = QPushButton(self.tr("All Versions"))
+        all_versions_button.setProperty("role", "secondary")
+        all_versions_button.clicked.connect(
+            lambda: self._open_versions_page_from_info_dialog(dialog)
+        )
+        button_row.addWidget(all_versions_button)
+
         update_button = QPushButton(self.tr("Check for Updates..."))
         update_button.setProperty("role", "primary")
         update_button.clicked.connect(
@@ -3734,6 +3744,13 @@ class MainWindow(QMainWindow):
         row_layout.addWidget(value, 1)
 
         layout.addWidget(row)
+
+    def _current_versions_page_url(self, base_url: str = ALL_VERSIONS_URL) -> str:
+        return versions_page_url(current_version=APP_VERSION, base_url=base_url)
+
+    def _open_versions_page_from_info_dialog(self, dialog: QDialog) -> None:
+        dialog.accept()
+        self._open_update_url(self._current_versions_page_url())
 
     def _start_update_check_from_info_dialog(self, dialog: QDialog) -> None:
         dialog.accept()
@@ -3841,7 +3858,9 @@ class MainWindow(QMainWindow):
         if clicked is download_button:
             self._open_update_url(info.download_url or info.release_url)
         elif clicked is all_versions_button:
-            self._open_update_url(info.all_versions_url)
+            self._open_update_url(
+                self._current_versions_page_url(info.all_versions_url)
+            )
 
     def _open_update_url(self, url: str) -> None:
         if not open_url(url):

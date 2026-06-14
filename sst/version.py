@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 APP_NAME = "SST Composite Optimizer"
-APP_VERSION = "1.0.2"
+APP_VERSION = "1.0.3"
 APP_BUNDLE_IDENTIFIER = "com.tusas.sst-composite-optimizer"
 
 DOWNLOADS_REPO_OWNER = "yavuzyigitmuhammetali"
