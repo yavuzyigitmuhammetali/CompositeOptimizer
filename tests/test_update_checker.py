@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import tomllib
+import urllib.error
 
 import pytest
 
@@ -116,6 +117,46 @@ def test_update_checker_uses_platform_manifest_when_url_not_provided(monkeypatch
     assert result.platform_key == "windows-x64"
     assert result.update_available is True
     assert captured["url"] == update_manifest_url("windows-x64")
+
+
+def test_update_checker_treats_missing_platform_manifest_as_unavailable(monkeypatch):
+    from sst.ui import update_checker
+
+    def fake_fetch_json(url: str, *, timeout_sec: float):
+        raise update_checker.UpdateManifestNotFound
+
+    monkeypatch.setattr(update_checker, "_fetch_json", fake_fetch_json)
+
+    result = update_checker.check_for_update(
+        current_version="1.0.4",
+        platform_key="windows-x64",
+    )
+
+    assert result.error == ""
+    assert result.platform_key == "windows-x64"
+    assert result.update_available is False
+    assert result.manifest_missing is True
+
+
+def test_fetch_json_maps_http_404_to_missing_manifest(monkeypatch):
+    from sst.ui import update_checker
+
+    def fake_urlopen(*args, **kwargs):
+        raise urllib.error.HTTPError(
+            url="https://example.test/updates/windows-x64.json",
+            code=404,
+            msg="Not Found",
+            hdrs=None,
+            fp=None,
+        )
+
+    monkeypatch.setattr(update_checker.urllib.request, "urlopen", fake_urlopen)
+
+    with pytest.raises(update_checker.UpdateManifestNotFound):
+        update_checker._fetch_json(
+            "https://example.test/updates/windows-x64.json",
+            timeout_sec=0.1,
+        )
 
 
 def test_versions_page_url_includes_current_version_and_platform():

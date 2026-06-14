@@ -41,6 +41,11 @@ class UpdateCheckResult:
     update_available: bool
     info: UpdateInfo | None = None
     error: str = ""
+    manifest_missing: bool = False
+
+
+class UpdateManifestNotFound(RuntimeError):
+    """Raised when the public manifest has not been published for a platform."""
 
 
 def current_update_platform() -> str:
@@ -76,6 +81,13 @@ def check_for_update(
     try:
         payload = _fetch_json(url, timeout_sec=timeout_sec)
         info = _parse_update_info(payload)
+    except UpdateManifestNotFound:
+        return UpdateCheckResult(
+            current_version=current_version,
+            platform_key=platform_id,
+            update_available=False,
+            manifest_missing=True,
+        )
     except Exception as exc:
         return UpdateCheckResult(
             current_version=current_version,
@@ -133,6 +145,12 @@ def _fetch_json(url: str, *, timeout_sec: float) -> Mapping[str, Any]:
             request, timeout=timeout_sec, context=context
         ) as response:
             raw = response.read()
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            raise UpdateManifestNotFound(
+                "No update manifest has been published for this platform yet."
+            ) from exc
+        raise RuntimeError(f"Unable to check for updates: {exc.reason}") from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(f"Unable to check for updates: {exc.reason}") from exc
 

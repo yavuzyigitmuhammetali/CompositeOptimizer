@@ -2036,6 +2036,18 @@ Do you want to save anyway?</source>
 {error}</translation>
     </message>
     <message>
+        <source>Update Channel Not Available</source>
+        <translation>Güncelleme Kanalı Kullanılamıyor</translation>
+    </message>
+    <message>
+        <source>No update channel has been published for {platform} yet.</source>
+        <translation>{platform} için henüz güncelleme kanalı yayınlanmadı.</translation>
+    </message>
+    <message>
+        <source>You can open the public downloads page to see available versions.</source>
+        <translation>Mevcut sürümleri görmek için public indirme sayfasını açabilirsiniz.</translation>
+    </message>
+    <message>
         <source>No Updates Available</source>
         <translation>Güncelleme Yok</translation>
     </message>

@@ -2043,6 +2043,18 @@ Do you want to save anyway?</translation>
 {error}</translation>
     </message>
     <message>
+        <source>Update Channel Not Available</source>
+        <translation>Update Channel Not Available</translation>
+    </message>
+    <message>
+        <source>No update channel has been published for {platform} yet.</source>
+        <translation>No update channel has been published for {platform} yet.</translation>
+    </message>
+    <message>
+        <source>You can open the public downloads page to see available versions.</source>
+        <translation>You can open the public downloads page to see available versions.</translation>
+    </message>
+    <message>
         <source>No Updates Available</source>
         <translation>No Updates Available</translation>
     </message>

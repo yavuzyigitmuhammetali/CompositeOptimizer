@@ -211,6 +211,52 @@ def test_header_info_dialog_uses_active_language(qapp):
 
 
 @pytest.mark.smoke
+def test_missing_update_manifest_opens_channel_unavailable_flow(qapp, monkeypatch):
+    from PySide6.QtTest import QTest
+
+    from sst.ui.main_window import MainWindow
+    from sst.ui.update_checker import UpdateCheckResult
+
+    window = MainWindow(worker_client=_FakeWorkerClient())
+    window.show()
+    QTest.qWait(20)
+
+    shown_platforms: list[str] = []
+    monkeypatch.setattr(
+        window,
+        "_show_update_channel_unavailable",
+        lambda platform_key: shown_platforms.append(platform_key),
+    )
+
+    window._on_update_check_finished(
+        UpdateCheckResult(
+            current_version="1.0.4",
+            platform_key="windows-x64",
+            update_available=False,
+            manifest_missing=True,
+        ),
+        True,
+    )
+
+    assert shown_platforms == ["windows-x64"]
+
+    shown_platforms.clear()
+    window._on_update_check_finished(
+        UpdateCheckResult(
+            current_version="1.0.4",
+            platform_key="windows-x64",
+            update_available=False,
+            manifest_missing=True,
+        ),
+        False,
+    )
+
+    assert shown_platforms == []
+
+    window.close()
+
+
+@pytest.mark.smoke
 def test_settings_menu_rule_weight_max_defaults_to_1000_and_is_adjustable(
     qapp, monkeypatch
 ):

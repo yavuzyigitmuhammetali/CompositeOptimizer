@@ -3811,6 +3811,14 @@ class MainWindow(QMainWindow):
                 )
             return
 
+        if result.manifest_missing:
+            self._log(
+                f"Update manifest is not published for platform: {result.platform_key}"
+            )
+            if manual:
+                self._show_update_channel_unavailable(result.platform_key)
+            return
+
         if result.error:
             self._log(f"Update check failed: {result.error}")
             if manual:
@@ -3837,6 +3845,27 @@ class MainWindow(QMainWindow):
                     "You are already running the latest version ({version})."
                 ).format(version=APP_VERSION),
             )
+
+    def _show_update_channel_unavailable(self, platform_key: str) -> None:
+        message = QMessageBox(self)
+        message.setIcon(QMessageBox.Icon.Information)
+        message.setWindowTitle(self.tr("Update Channel Not Available"))
+        message.setText(
+            self.tr("No update channel has been published for {platform} yet.").format(
+                platform=str(platform_key or "unknown")
+            )
+        )
+        message.setInformativeText(
+            self.tr("You can open the public downloads page to see available versions.")
+        )
+        all_versions_button = message.addButton(
+            self.tr("All Versions"), QMessageBox.ButtonRole.ActionRole
+        )
+        message.addButton(self.tr("OK"), QMessageBox.ButtonRole.AcceptRole)
+        message.exec()
+
+        if message.clickedButton() is all_versions_button:
+            self._open_update_url(self._current_versions_page_url())
 
     def _show_update_available(self, info: UpdateInfo) -> None:
         message = QMessageBox(self)
