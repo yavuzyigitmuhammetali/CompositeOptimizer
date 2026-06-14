@@ -97,3 +97,4 @@ artifacts/basic_mode_images/*
 sst/artifacts/
 sst/artifacts/**
 /output/
+/tmp/
