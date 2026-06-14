@@ -98,6 +98,7 @@ def test_header_info_button_exposes_app_info_and_update_check(qapp, monkeypatch)
     from PySide6.QtTest import QTest
 
     from sst.version import APP_VERSION, UPDATE_MANIFEST_URL
+    from sst.ui.update_checker import current_update_platform
     from sst.ui.main_window import MainWindow
 
     window = MainWindow(worker_client=_FakeWorkerClient())
@@ -149,7 +150,7 @@ def test_header_info_button_exposes_app_info_and_update_check(qapp, monkeypatch)
     all_versions_button.click()
     assert opened_urls == [
         f"https://yavuzyigitmuhammetali.github.io/CompositeOptimizer-downloads/?"
-        f"current={APP_VERSION}&platform=macos-arm64"
+        f"current={APP_VERSION}&platform={current_update_platform()}"
     ]
 
     dialog = window._create_application_info_dialog()
