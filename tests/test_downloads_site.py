@@ -71,6 +71,9 @@ def test_render_downloads_site_preserves_versions_and_latest(tmp_path, monkeypat
     ]
     assert latest_manifest["download_url"] == "https://example.test/new.zip"
     assert latest_manifest["all_versions_url"] == "https://example.test/downloads/"
+    assert '<table class="downloads-table">' in html
+    assert 'data-label="macOS arm64"' in html
+    assert "@media (max-width: 760px)" in html
     assert "Windows x64" in html
     assert "Linux x64" in html
     assert "Previous stable" in html
