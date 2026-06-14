@@ -97,7 +97,7 @@ def test_header_info_button_exposes_app_info_and_update_check(qapp, monkeypatch)
     from PySide6.QtWidgets import QLabel, QPushButton
     from PySide6.QtTest import QTest
 
-    from sst.version import APP_VERSION, UPDATE_MANIFEST_URL
+    from sst.version import APP_VERSION, update_manifest_url
     from sst.ui.update_checker import current_update_platform
     from sst.ui.main_window import MainWindow
 
@@ -135,7 +135,7 @@ def test_header_info_button_exposes_app_info_and_update_check(qapp, monkeypatch)
     dialog = window._create_application_info_dialog()
     labels = [label.text() for label in dialog.findChildren(QLabel)]
     assert APP_VERSION in labels
-    assert UPDATE_MANIFEST_URL in labels
+    assert update_manifest_url(current_update_platform()) in labels
     assert any(f"current={APP_VERSION}" in label for label in labels)
     assert "Application developer" in labels
     assert "Muhammet Ali YAVUZYİĞİT" in labels

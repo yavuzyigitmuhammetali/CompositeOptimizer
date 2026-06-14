@@ -17,8 +17,10 @@ import certifi
 
 from sst.version import (
     ALL_VERSIONS_URL,
-    UPDATE_MANIFEST_URL,
+    UPDATE_PLATFORM_LINUX_X64,
     UPDATE_PLATFORM_MACOS_ARM64,
+    UPDATE_PLATFORM_WINDOWS_X64,
+    update_manifest_url,
 )
 
 
@@ -48,9 +50,9 @@ def current_update_platform() -> str:
     if sys.platform == "darwin":
         return "macos-x64"
     if sys.platform.startswith("win"):
-        return "windows-x64"
+        return UPDATE_PLATFORM_WINDOWS_X64
     if sys.platform.startswith("linux"):
-        return "linux-x64"
+        return UPDATE_PLATFORM_LINUX_X64
     return "unsupported"
 
 
@@ -65,13 +67,14 @@ def is_newer_version(candidate: str, current: str) -> bool:
 def check_for_update(
     *,
     current_version: str,
-    manifest_url: str = UPDATE_MANIFEST_URL,
+    manifest_url: str | None = None,
     platform_key: str | None = None,
     timeout_sec: float = 5.0,
 ) -> UpdateCheckResult:
     platform_id = platform_key or current_update_platform()
+    url = manifest_url or update_manifest_url(platform_id)
     try:
-        payload = _fetch_json(manifest_url, timeout_sec=timeout_sec)
+        payload = _fetch_json(url, timeout_sec=timeout_sec)
         info = _parse_update_info(payload)
     except Exception as exc:
         return UpdateCheckResult(

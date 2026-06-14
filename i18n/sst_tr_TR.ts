@@ -2000,8 +2000,8 @@ Do you want to save anyway?</source>
         <translation>Test ve dökümantasyon</translation>
     </message>
     <message>
-        <source>Update checks read the public release manifest and open the download page when a newer macOS build is available.</source>
-        <translation>Güncelleme kontrolleri public yayın manifestini okur ve daha yeni bir macOS build'i mevcut olduğunda indirme sayfasını açar.</translation>
+        <source>Update checks read the public release manifest and open the download page when a newer desktop build is available.</source>
+        <translation>Güncelleme kontrolleri public yayın manifestini okur ve daha yeni bir masaüstü build'i mevcut olduğunda indirme sayfasını açar.</translation>
     </message>
     <message>
         <source>Close</source>

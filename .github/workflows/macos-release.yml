@@ -1,4 +1,4 @@
-name: macOS release
+name: desktop release
 
 on:
   pull_request:
@@ -24,9 +24,13 @@ env:
   DOWNLOADS_PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/CompositeOptimizer-downloads
 
 jobs:
-  build-macos-arm64:
-    runs-on: macos-15
-    timeout-minutes: 90
+  release-metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      notes: ${{ steps.release_notes.outputs.notes }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -38,21 +42,17 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements-dev.txt
-
       - name: Resolve release version
         id: version
         shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version || '' }}
         run: |
           app_version="$(python - <<'PY'
           from sst.version import APP_VERSION
           print(APP_VERSION)
           PY
           )"
-          input_version="${{ inputs.version }}"
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             tag="${GITHUB_REF_NAME}"
             version="${tag#v}"
@@ -60,8 +60,8 @@ jobs:
               echo "::error::Tag ${tag} does not match app version ${app_version}."
               exit 1
             fi
-          elif [[ -n "${input_version}" ]]; then
-            version="${input_version#v}"
+          elif [[ -n "${INPUT_VERSION}" ]]; then
+            version="${INPUT_VERSION#v}"
           else
             version="${app_version}"
           fi
@@ -110,13 +110,37 @@ jobs:
             exit 1
           fi
 
+  build-macos-arm64:
+    needs: release-metadata
+    runs-on: macos-15
+    timeout-minutes: 90
+    outputs:
+      artifact_name: ${{ steps.package.outputs.artifact_name }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+      zip_name: ${{ steps.package.outputs.zip_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
       - name: Run tests
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -m pytest -q
 
       - name: Build macOS app
-        run: python tools/build_macos_app.py --version "${{ steps.version.outputs.version }}"
+        run: python tools/build_macos_app.py --version "${{ needs.release-metadata.outputs.version }}"
 
       - name: Verify bundle
         shell: bash
@@ -151,12 +175,14 @@ jobs:
         id: package
         shell: bash
         run: |
-          zip_path="dist/SST-Composite-Optimizer-v${{ steps.version.outputs.version }}-macOS-arm64.zip"
+          zip_path="dist/SST-Composite-Optimizer-v${{ needs.release-metadata.outputs.version }}-macOS-arm64.zip"
           if [[ ! -f "${zip_path}" ]]; then
             echo "::error::Expected package not found: ${zip_path}"
             exit 1
           fi
           sha256="$(shasum -a 256 "${zip_path}" | awk '{print $1}')"
+          artifact_name="SST-Composite-Optimizer-v${{ needs.release-metadata.outputs.version }}-macOS-arm64"
+          echo "artifact_name=${artifact_name}" >> "${GITHUB_OUTPUT}"
           echo "zip_path=${zip_path}" >> "${GITHUB_OUTPUT}"
           echo "zip_name=$(basename "${zip_path}")" >> "${GITHUB_OUTPUT}"
           echo "sha256=${sha256}" >> "${GITHUB_OUTPUT}"
@@ -164,40 +190,173 @@ jobs:
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SST-Composite-Optimizer-v${{ steps.version.outputs.version }}-macOS-arm64
+          name: ${{ steps.package.outputs.artifact_name }}
           path: ${{ steps.package.outputs.zip_path }}
           if-no-files-found: error
 
-      - name: Publish public release asset
-        if: github.ref_type == 'tag'
+  build-windows-x64:
+    needs: release-metadata
+    runs-on: windows-latest
+    timeout-minutes: 90
+    outputs:
+      artifact_name: ${{ steps.package.outputs.artifact_name }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+      zip_name: ${{ steps.package.outputs.zip_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          architecture: "x64"
+
+      - name: Verify Python architecture
+        shell: pwsh
+        run: |
+          python -c "import platform, sys; print(sys.version); print(platform.machine()); assert platform.machine().lower() in {'amd64', 'x86_64'}"
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      - name: Run tests
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q
+
+      - name: Build Windows app
+        shell: pwsh
+        run: python tools/build_windows_app.py --version "${{ needs.release-metadata.outputs.version }}"
+
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          $exe = "dist\SST Composite Optimizer\SST Composite Optimizer.exe"
+          if (!(Test-Path $exe)) {
+            throw "Expected executable not found: $exe"
+          }
+          python -c "from pathlib import Path; import struct; p=Path(r'$exe'); data=p.read_bytes(); e_lfanew=struct.unpack_from('<I', data, 0x3C)[0]; machine=struct.unpack_from('<H', data, e_lfanew + 4)[0]; print(hex(machine)); assert machine == 0x8664"
+
+      - name: Smoke test app startup
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $stdoutLog = Join-Path $env:RUNNER_TEMP "sst-app-smoke.out.log"
+          $stderrLog = Join-Path $env:RUNNER_TEMP "sst-app-smoke.err.log"
+          $exe = Resolve-Path "dist\SST Composite Optimizer\SST Composite Optimizer.exe"
+          $process = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
+          Start-Sleep -Seconds 8
+          if (!$process.HasExited) {
+            Stop-Process -Id $process.Id -Force
+            Wait-Process -Id $process.Id -ErrorAction SilentlyContinue
+            Write-Output "APP_STARTED_OK"
+          } else {
+            if (Test-Path $stdoutLog) { Get-Content $stdoutLog }
+            if (Test-Path $stderrLog) { Get-Content $stderrLog }
+            throw "App exited early with status $($process.ExitCode)."
+          }
+
+      - name: Collect package metadata
+        id: package
+        shell: pwsh
+        run: |
+          $zipPath = "dist\SST-Composite-Optimizer-v${{ needs.release-metadata.outputs.version }}-Windows-x64.zip"
+          if (!(Test-Path $zipPath)) {
+            throw "Expected package not found: $zipPath"
+          }
+          $sha256 = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $artifactName = "SST-Composite-Optimizer-v${{ needs.release-metadata.outputs.version }}-Windows-x64"
+          "artifact_name=$artifactName" >> $env:GITHUB_OUTPUT
+          "zip_path=$zipPath" >> $env:GITHUB_OUTPUT
+          "zip_name=$(Split-Path $zipPath -Leaf)" >> $env:GITHUB_OUTPUT
+          "sha256=$sha256" >> $env:GITHUB_OUTPUT
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.artifact_name }}
+          path: ${{ steps.package.outputs.zip_path }}
+          if-no-files-found: error
+
+  publish-public-release:
+    if: github.ref_type == 'tag'
+    needs:
+      - release-metadata
+      - build-macos-arm64
+      - build-windows-x64
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Download package artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+
+      - name: Locate release packages
+        id: packages
+        shell: bash
+        env:
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+        run: |
+          macos_zip="$(find release-assets -name "SST-Composite-Optimizer-v${VERSION}-macOS-arm64.zip" -print -quit)"
+          windows_zip="$(find release-assets -name "SST-Composite-Optimizer-v${VERSION}-Windows-x64.zip" -print -quit)"
+          if [[ -z "${macos_zip}" || -z "${windows_zip}" ]]; then
+            echo "::error::Expected macOS and Windows packages were not found."
+            find release-assets -maxdepth 3 -type f -print
+            exit 1
+          fi
+          echo "macos_zip=${macos_zip}" >> "${GITHUB_OUTPUT}"
+          echo "windows_zip=${windows_zip}" >> "${GITHUB_OUTPUT}"
+
+      - name: Publish public release assets
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.DOWNLOADS_REPO_TOKEN }}
-          TAG: ${{ steps.version.outputs.tag }}
-          ZIP_PATH: ${{ steps.package.outputs.zip_path }}
-          NOTES: ${{ steps.release_notes.outputs.notes }}
+          TAG: ${{ needs.release-metadata.outputs.tag }}
+          MACOS_ZIP: ${{ steps.packages.outputs.macos_zip }}
+          WINDOWS_ZIP: ${{ steps.packages.outputs.windows_zip }}
+          NOTES: ${{ needs.release-metadata.outputs.notes }}
         run: |
           if [[ -z "${GH_TOKEN}" ]]; then
             echo "::error::DOWNLOADS_REPO_TOKEN secret is required for tag releases."
             exit 1
           fi
           if gh release view "${TAG}" --repo "${DOWNLOADS_REPO}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "${ZIP_PATH}" --repo "${DOWNLOADS_REPO}" --clobber
+            gh release upload "${TAG}" "${MACOS_ZIP}" "${WINDOWS_ZIP}" --repo "${DOWNLOADS_REPO}" --clobber
             gh release edit "${TAG}" --repo "${DOWNLOADS_REPO}" --title "${TAG}" --notes "${NOTES}" --latest
           else
-            gh release create "${TAG}" "${ZIP_PATH}" --repo "${DOWNLOADS_REPO}" --title "${TAG}" --notes "${NOTES}" --latest
+            gh release create "${TAG}" "${MACOS_ZIP}" "${WINDOWS_ZIP}" --repo "${DOWNLOADS_REPO}" --title "${TAG}" --notes "${NOTES}" --latest
           fi
 
       - name: Update public downloads site
-        if: github.ref_type == 'tag'
         shell: bash
         env:
           DOWNLOADS_REPO_TOKEN: ${{ secrets.DOWNLOADS_REPO_TOKEN }}
-          TAG: ${{ steps.version.outputs.tag }}
-          VERSION: ${{ steps.version.outputs.version }}
-          ZIP_NAME: ${{ steps.package.outputs.zip_name }}
-          SHA256: ${{ steps.package.outputs.sha256 }}
-          NOTES: ${{ steps.release_notes.outputs.notes }}
+          TAG: ${{ needs.release-metadata.outputs.tag }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          MACOS_ZIP_NAME: ${{ needs.build-macos-arm64.outputs.zip_name }}
+          MACOS_SHA256: ${{ needs.build-macos-arm64.outputs.sha256 }}
+          WINDOWS_ZIP_NAME: ${{ needs.build-windows-x64.outputs.zip_name }}
+          WINDOWS_SHA256: ${{ needs.build-windows-x64.outputs.sha256 }}
+          NOTES: ${{ needs.release-metadata.outputs.notes }}
         run: |
           if [[ -z "${DOWNLOADS_REPO_TOKEN}" ]]; then
             echo "::error::DOWNLOADS_REPO_TOKEN secret is required for Pages updates."
@@ -215,24 +374,36 @@ jobs:
             cd "${GITHUB_WORKSPACE}"
           fi
 
-          download_url="https://github.com/${DOWNLOADS_REPO}/releases/download/${TAG}/${ZIP_NAME}"
           release_url="https://github.com/${DOWNLOADS_REPO}/releases/tag/${TAG}"
+          macos_download_url="https://github.com/${DOWNLOADS_REPO}/releases/download/${TAG}/${MACOS_ZIP_NAME}"
+          windows_download_url="https://github.com/${DOWNLOADS_REPO}/releases/download/${TAG}/${WINDOWS_ZIP_NAME}"
+
           python tools/render_downloads_site.py \
             --out-dir "${site_dir}" \
             --version "${VERSION}" \
-            --download-url "${download_url}" \
+            --platform macos-arm64 \
+            --download-url "${macos_download_url}" \
             --release-url "${release_url}" \
-            --sha256 "${SHA256}" \
+            --sha256 "${MACOS_SHA256}" \
+            --notes "${NOTES}" \
+            --pages-base-url "${DOWNLOADS_PAGES_BASE_URL}"
+          python tools/render_downloads_site.py \
+            --out-dir "${site_dir}" \
+            --version "${VERSION}" \
+            --platform windows-x64 \
+            --download-url "${windows_download_url}" \
+            --release-url "${release_url}" \
+            --sha256 "${WINDOWS_SHA256}" \
             --notes "${NOTES}" \
             --pages-base-url "${DOWNLOADS_PAGES_BASE_URL}"
 
           cd "${site_dir}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add README.md index.html versions.json updates/macos-arm64.json
+          git add README.md index.html versions.json updates/*.json
           if git diff --cached --quiet; then
             echo "No public downloads site changes."
           else
-            git commit -m "Publish ${TAG} macOS arm64 downloads"
+            git commit -m "Publish ${TAG} desktop downloads"
             git push origin HEAD:gh-pages
           fi

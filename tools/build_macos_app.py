@@ -110,8 +110,11 @@ def _spec_text(version: str) -> str:
 
 from pathlib import Path
 
+from PyInstaller.utils.hooks import collect_dynamic_libs
+
 
 PROJECT_DIR = Path({project})
+BINARIES = collect_dynamic_libs("ortools")
 DATA_FILES = [
     (str(PROJECT_DIR / "i18n" / "sst_en_US.qm"), "i18n"),
     (str(PROJECT_DIR / "i18n" / "sst_tr_TR.qm"), "i18n"),
@@ -122,7 +125,7 @@ DATA_FILES = [
 a = Analysis(
     [str(PROJECT_DIR / "sst" / "ui_main.py")],
     pathex=[str(PROJECT_DIR)],
-    binaries=[],
+    binaries=BINARIES,
     datas=DATA_FILES,
     hiddenimports=["sst.worker_main"],
     hookspath=[],

@@ -90,6 +90,34 @@ def test_update_checker_reports_invalid_manifest(tmp_path):
     assert "not valid JSON" in result.error
 
 
+def test_update_checker_uses_platform_manifest_when_url_not_provided(monkeypatch):
+    from sst.ui import update_checker
+    from sst.version import update_manifest_url
+
+    captured: dict[str, str] = {}
+
+    def fake_fetch_json(url: str, *, timeout_sec: float):
+        captured["url"] = url
+        assert timeout_sec == 5.0
+        return {
+            "version": "1.2.6",
+            "release_url": "https://example.test/releases/v1.2.6",
+            "download_url": "https://example.test/windows.zip",
+        }
+
+    monkeypatch.setattr(update_checker, "_fetch_json", fake_fetch_json)
+
+    result = update_checker.check_for_update(
+        current_version="1.0.1",
+        platform_key="windows-x64",
+    )
+
+    assert result.error == ""
+    assert result.platform_key == "windows-x64"
+    assert result.update_available is True
+    assert captured["url"] == update_manifest_url("windows-x64")
+
+
 def test_versions_page_url_includes_current_version_and_platform():
     from sst.ui.update_checker import versions_page_url
 

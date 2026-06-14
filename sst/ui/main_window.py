@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sst.version import ALL_VERSIONS_URL, APP_NAME, APP_VERSION, UPDATE_MANIFEST_URL
+from sst.version import ALL_VERSIONS_URL, APP_NAME, APP_VERSION, update_manifest_url
 from sst.ui.panels.rule_panel import (
     ABSOLUTE_RULE_WEIGHT_MAX,
     DEFAULT_RULE_WEIGHT_MAX,
@@ -3661,7 +3661,9 @@ class MainWindow(QMainWindow):
             info_layout, self.tr("Downloads"), self._current_versions_page_url()
         )
         self._add_app_info_row(
-            info_layout, self.tr("Update manifest"), UPDATE_MANIFEST_URL
+            info_layout,
+            self.tr("Update manifest"),
+            update_manifest_url(current_update_platform()),
         )
         root.addWidget(info_panel)
 
@@ -3689,7 +3691,7 @@ class MainWindow(QMainWindow):
         note = QLabel(
             self.tr(
                 "Update checks read the public release manifest and open the "
-                "download page when a newer macOS build is available."
+                "download page when a newer desktop build is available."
             )
         )
         note.setObjectName("appInfoNote")

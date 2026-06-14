@@ -2007,8 +2007,8 @@ Do you want to save anyway?</translation>
         <translation>Testing and documentation</translation>
     </message>
     <message>
-        <source>Update checks read the public release manifest and open the download page when a newer macOS build is available.</source>
-        <translation>Update checks read the public release manifest and open the download page when a newer macOS build is available.</translation>
+        <source>Update checks read the public release manifest and open the download page when a newer desktop build is available.</source>
+        <translation>Update checks read the public release manifest and open the download page when a newer desktop build is available.</translation>
     </message>
     <message>
         <source>Close</source>

@@ -16,15 +16,18 @@ if str(PROJECT_DIR) not in sys.path:
 
 from sst.version import (  # noqa: E402
     DOWNLOADS_PAGES_BASE_URL,
+    UPDATE_PLATFORM_LINUX_X64,
     UPDATE_PLATFORM_MACOS_ARM64,
+    UPDATE_PLATFORM_WINDOWS_X64,
 )
 
 
 PLATFORMS = [
-    ("macos-arm64", "macOS arm64"),
-    ("windows-x64", "Windows x64"),
-    ("linux-x64", "Linux x64"),
+    (UPDATE_PLATFORM_MACOS_ARM64, "macOS arm64"),
+    (UPDATE_PLATFORM_WINDOWS_X64, "Windows x64"),
+    (UPDATE_PLATFORM_LINUX_X64, "Linux x64"),
 ]
+PLATFORM_KEYS = {key for key, _label in PLATFORMS}
 
 
 def main() -> int:
@@ -34,6 +37,11 @@ def main() -> int:
     parser.add_argument("--download-url", required=True)
     parser.add_argument("--release-url", required=True)
     parser.add_argument("--sha256", required=True)
+    parser.add_argument(
+        "--platform",
+        choices=sorted(PLATFORM_KEYS),
+        default=UPDATE_PLATFORM_MACOS_ARM64,
+    )
     parser.add_argument("--notes", default="Latest stable release")
     parser.add_argument("--pages-base-url", default=DOWNLOADS_PAGES_BASE_URL)
     args = parser.parse_args()
@@ -48,6 +56,7 @@ def main() -> int:
         versions_payload,
         version=version,
         tag=tag,
+        platform_key=args.platform,
         notes=args.notes,
         release_url=args.release_url,
         download_url=args.download_url,
@@ -61,12 +70,15 @@ def main() -> int:
     versions_payload["latest"] = str(versions_payload["versions"][0]["version"])
 
     latest = versions_payload["versions"][0]
-    macos = latest.get("downloads", {}).get(UPDATE_PLATFORM_MACOS_ARM64, {})
+    latest_downloads = (
+        latest.get("downloads") if isinstance(latest.get("downloads"), dict) else {}
+    )
+    latest_platform_download = latest_downloads.get(args.platform, {})
     latest_manifest = {
         "version": latest["version"],
         "release_url": latest.get("release_url", ""),
-        "download_url": macos.get("url", ""),
-        "sha256": macos.get("sha256", ""),
+        "download_url": latest_platform_download.get("url", ""),
+        "sha256": latest_platform_download.get("sha256", ""),
         "notes": latest.get("notes", ""),
         "all_versions_url": args.pages_base_url.rstrip("/") + "/",
     }
@@ -74,7 +86,7 @@ def main() -> int:
     updates_dir = out_dir / "updates"
     updates_dir.mkdir(parents=True, exist_ok=True)
     _write_json(out_dir / "versions.json", versions_payload)
-    _write_json(updates_dir / f"{UPDATE_PLATFORM_MACOS_ARM64}.json", latest_manifest)
+    _write_json(updates_dir / f"{args.platform}.json", latest_manifest)
     (out_dir / "index.html").write_text(
         _render_index(versions_payload, pages_base_url=args.pages_base_url),
         encoding="utf-8",
@@ -113,29 +125,42 @@ def _upsert_version(
     *,
     version: str,
     tag: str,
+    platform_key: str,
     notes: str,
     release_url: str,
     download_url: str,
     sha256: str,
 ) -> dict[str, Any]:
     versions = [item for item in payload.get("versions", []) if isinstance(item, dict)]
+    existing = next(
+        (
+            item
+            for item in versions
+            if normalize_version(str(item.get("version", ""))) == version
+        ),
+        {},
+    )
     retained = [
         item
         for item in versions
         if normalize_version(str(item.get("version", ""))) != version
     ]
+    downloads = (
+        dict(existing.get("downloads", {}))
+        if isinstance(existing.get("downloads"), dict)
+        else {}
+    )
+    downloads[platform_key] = {
+        "url": download_url,
+        "sha256": sha256,
+    }
     retained.append(
         {
             "version": version,
             "tag": tag,
             "notes": notes,
             "release_url": release_url,
-            "downloads": {
-                UPDATE_PLATFORM_MACOS_ARM64: {
-                    "url": download_url,
-                    "sha256": sha256,
-                }
-            },
+            "downloads": downloads,
         }
     )
     payload["versions"] = retained
@@ -396,9 +421,14 @@ def _render_index(payload: dict[str, Any], *, pages_base_url: str) -> str:
         <li>Open the app again and confirm <strong>Open / Aç</strong>.</li>
       </ol>
     </section>
-    <p><small>Update manifest: <code>{escape(pages_base_url.rstrip("/") + "/updates/macos-arm64.json")}</code></small></p>
+    <p><small>Update manifests: <code>{escape(pages_base_url.rstrip("/") + "/updates/macos-arm64.json")}</code> · <code>{escape(pages_base_url.rstrip("/") + "/updates/windows-x64.json")}</code> · <code>{escape(pages_base_url.rstrip("/") + "/updates/linux-x64.json")}</code></small></p>
   </main>
   <script>
+    const platformLabels = {{
+      "macos-arm64": "macOS arm64",
+      "windows-x64": "Windows x64",
+      "linux-x64": "Linux x64",
+    }};
     const parseVersion = (value) => {{
       const match = String(value || "").trim().match(/^v?(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?/);
       return match ? match.slice(1).map((part) => Number(part || 0)) : null;
@@ -414,7 +444,8 @@ def _render_index(payload: dict[str, Any], *, pages_base_url: str) -> str:
     }};
     const params = new URLSearchParams(window.location.search);
     const current = params.get("current");
-    const platform = params.get("platform") || "macOS arm64";
+    const platform = params.get("platform") || "macos-arm64";
+    const platformLabel = platformLabels[platform] || platform;
     if (current) {{
       let newerCount = 0;
       document.querySelectorAll("tr[data-version]").forEach((row) => {{
@@ -427,8 +458,8 @@ def _render_index(payload: dict[str, Any], *, pages_base_url: str) -> str:
       if (context) {{
         context.style.display = "block";
         context.textContent = newerCount > 0
-          ? `Newer ${{platform}} version${{newerCount === 1 ? "" : "s"}} available for your current version ${{current}}.`
-          : `You are viewing downloads for your current version ${{current}}. No newer ${{platform}} version is listed.`;
+          ? `Newer ${{platformLabel}} version${{newerCount === 1 ? "" : "s"}} available for your current version ${{current}}.`
+          : `You are viewing downloads for your current version ${{current}}. No newer ${{platformLabel}} version is listed.`;
       }}
     }}
   </script>
