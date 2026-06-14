@@ -629,7 +629,7 @@ class MainWindow(QMainWindow):
         )
         utility_layout.addWidget(self._header_settings_button)
 
-        self._header_info_button = QPushButton("i")
+        self._header_info_button = QPushButton(self.tr("Info"))
         self._header_info_button.setObjectName("headerInfoButton")
         self._header_info_button.setToolTip(self.tr("Application information"))
         self._header_info_button.setAccessibleName(self.tr("Application information"))
@@ -2463,6 +2463,7 @@ class MainWindow(QMainWindow):
         self._exit_action.setText(self.tr("E&xit"))
         self._settings_menu.setTitle(self.tr("&Settings"))
         self._header_settings_button.setText(self.tr("Settings"))
+        self._header_info_button.setText(self.tr("Info"))
         self._header_info_button.setToolTip(self.tr("Application information"))
         self._header_info_button.setAccessibleName(self.tr("Application information"))
         self._open_settings_action.setText(self.tr("Open Settings..."))
@@ -3672,12 +3673,12 @@ class MainWindow(QMainWindow):
         credits_layout.addWidget(credits_title)
         self._add_app_info_row(
             credits_layout,
-            self.tr("Uygulama geliştirici"),
+            self.tr("Application developer"),
             "Muhammet Ali YAVUZYİĞİT",
         )
         self._add_app_info_row(
             credits_layout,
-            self.tr("Test ve dökümantasyon"),
+            self.tr("Testing and documentation"),
             "Elife Nur KARŞIN",
         )
         root.addWidget(credits_panel)

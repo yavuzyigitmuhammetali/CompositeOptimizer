@@ -1967,6 +1967,126 @@ Do you want to save anyway?</translation>
         <translation>&lt;h3&gt;SST Composite Optimizer&lt;/h3&gt;&lt;p&gt;Version 1.0.0&lt;/p&gt;&lt;p&gt;A production-ready desktop application for composite laminate optimization.&lt;/p&gt;&lt;p&gt;&lt;b&gt;Turkish Aerospace Industries - TUSAŞ&lt;/b&gt;&lt;/p&gt;&lt;p&gt;This software uses advanced constraint programming to find optimal stacking sequences for composite laminates while satisfying manufacturing and design rules.&lt;/p&gt;</translation>
     </message>
     <message>
+        <source>Info</source>
+        <translation>Info</translation>
+    </message>
+    <message>
+        <source>Application information</source>
+        <translation>Application information</translation>
+    </message>
+    <message>
+        <source>Desktop application for composite laminate optimization.</source>
+        <translation>Desktop application for composite laminate optimization.</translation>
+    </message>
+    <message>
+        <source>Version</source>
+        <translation>Version</translation>
+    </message>
+    <message>
+        <source>Update channel</source>
+        <translation>Update channel</translation>
+    </message>
+    <message>
+        <source>Downloads</source>
+        <translation>Downloads</translation>
+    </message>
+    <message>
+        <source>Update manifest</source>
+        <translation>Update manifest</translation>
+    </message>
+    <message>
+        <source>Credits</source>
+        <translation>Credits</translation>
+    </message>
+    <message>
+        <source>Application developer</source>
+        <translation>Application developer</translation>
+    </message>
+    <message>
+        <source>Testing and documentation</source>
+        <translation>Testing and documentation</translation>
+    </message>
+    <message>
+        <source>Update checks read the public release manifest and open the download page when a newer macOS build is available.</source>
+        <translation>Update checks read the public release manifest and open the download page when a newer macOS build is available.</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Check for Updates...</source>
+        <translation>Check for Updates...</translation>
+    </message>
+    <message>
+        <source>Update Check</source>
+        <translation>Update Check</translation>
+    </message>
+    <message>
+        <source>An update check is already running.</source>
+        <translation>An update check is already running.</translation>
+    </message>
+    <message>
+        <source>Update Check Failed</source>
+        <translation>Update Check Failed</translation>
+    </message>
+    <message>
+        <source>Unable to read the update check result.</source>
+        <translation>Unable to read the update check result.</translation>
+    </message>
+    <message>
+        <source>Unable to check for updates.
+
+{error}</source>
+        <translation>Unable to check for updates.
+
+{error}</translation>
+    </message>
+    <message>
+        <source>No Updates Available</source>
+        <translation>No Updates Available</translation>
+    </message>
+    <message>
+        <source>You are already running the latest version ({version}).</source>
+        <translation>You are already running the latest version ({version}).</translation>
+    </message>
+    <message>
+        <source>Update Available</source>
+        <translation>Update Available</translation>
+    </message>
+    <message>
+        <source>A new version of SST Composite Optimizer is available.</source>
+        <translation>A new version of SST Composite Optimizer is available.</translation>
+    </message>
+    <message>
+        <source>Current version: {version}</source>
+        <translation>Current version: {version}</translation>
+    </message>
+    <message>
+        <source>Latest version: {version}</source>
+        <translation>Latest version: {version}</translation>
+    </message>
+    <message>
+        <source>Download Latest</source>
+        <translation>Download Latest</translation>
+    </message>
+    <message>
+        <source>All Versions</source>
+        <translation>All Versions</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>Later</translation>
+    </message>
+    <message>
+        <source>Open Link Failed</source>
+        <translation>Open Link Failed</translation>
+    </message>
+    <message>
+        <source>Unable to open the update link.</source>
+        <translation>Unable to open the update link.</translation>
+    </message>
+    <message>
         <location filename="../sst/ui/main_window.py" line="3382"/>
         <source>Infeasible Result</source>
         <translation>Infeasible Result</translation>

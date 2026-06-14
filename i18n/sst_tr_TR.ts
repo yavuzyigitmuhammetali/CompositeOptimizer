@@ -1960,6 +1960,126 @@ Do you want to save anyway?</source>
         <translation>&lt;h3&gt;SST Composite Optimizer&lt;/h3&gt;&lt;p&gt;Sürüm 1.0.0&lt;/p&gt;&lt;p&gt;Kompozit laminat optimizasyonu için üretime hazır bir masaüstü uygulamasıdır.&lt;/p&gt;&lt;p&gt;&lt;b&gt;Turkish Aerospace Industries - TUSAŞ&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Bu yazılım, üretim ve tasarım kurallarını sağlarken kompozit laminatlar için en uygun dizilimleri bulmak amacıyla gelişmiş kısıt programlama yöntemleri kullanır.&lt;/p&gt;</translation>
     </message>
     <message>
+        <source>Info</source>
+        <translation>Bilgi</translation>
+    </message>
+    <message>
+        <source>Application information</source>
+        <translation>Uygulama bilgileri</translation>
+    </message>
+    <message>
+        <source>Desktop application for composite laminate optimization.</source>
+        <translation>Kompozit laminat optimizasyonu için masaüstü uygulaması.</translation>
+    </message>
+    <message>
+        <source>Version</source>
+        <translation>Sürüm</translation>
+    </message>
+    <message>
+        <source>Update channel</source>
+        <translation>Güncelleme kanalı</translation>
+    </message>
+    <message>
+        <source>Downloads</source>
+        <translation>İndirmeler</translation>
+    </message>
+    <message>
+        <source>Update manifest</source>
+        <translation>Güncelleme manifesti</translation>
+    </message>
+    <message>
+        <source>Credits</source>
+        <translation>Katkılar</translation>
+    </message>
+    <message>
+        <source>Application developer</source>
+        <translation>Uygulama geliştirici</translation>
+    </message>
+    <message>
+        <source>Testing and documentation</source>
+        <translation>Test ve dökümantasyon</translation>
+    </message>
+    <message>
+        <source>Update checks read the public release manifest and open the download page when a newer macOS build is available.</source>
+        <translation>Güncelleme kontrolleri public yayın manifestini okur ve daha yeni bir macOS build'i mevcut olduğunda indirme sayfasını açar.</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Kapat</translation>
+    </message>
+    <message>
+        <source>Check for Updates...</source>
+        <translation>Güncellemeleri Kontrol Et...</translation>
+    </message>
+    <message>
+        <source>Update Check</source>
+        <translation>Güncelleme Kontrolü</translation>
+    </message>
+    <message>
+        <source>An update check is already running.</source>
+        <translation>Güncelleme kontrolü zaten çalışıyor.</translation>
+    </message>
+    <message>
+        <source>Update Check Failed</source>
+        <translation>Güncelleme Kontrolü Başarısız</translation>
+    </message>
+    <message>
+        <source>Unable to read the update check result.</source>
+        <translation>Güncelleme kontrolü sonucu okunamadı.</translation>
+    </message>
+    <message>
+        <source>Unable to check for updates.
+
+{error}</source>
+        <translation>Güncellemeler kontrol edilemedi.
+
+{error}</translation>
+    </message>
+    <message>
+        <source>No Updates Available</source>
+        <translation>Güncelleme Yok</translation>
+    </message>
+    <message>
+        <source>You are already running the latest version ({version}).</source>
+        <translation>Zaten en güncel sürümü kullanıyorsunuz ({version}).</translation>
+    </message>
+    <message>
+        <source>Update Available</source>
+        <translation>Güncelleme Var</translation>
+    </message>
+    <message>
+        <source>A new version of SST Composite Optimizer is available.</source>
+        <translation>SST Composite Optimizer için yeni bir sürüm mevcut.</translation>
+    </message>
+    <message>
+        <source>Current version: {version}</source>
+        <translation>Mevcut sürüm: {version}</translation>
+    </message>
+    <message>
+        <source>Latest version: {version}</source>
+        <translation>Son sürüm: {version}</translation>
+    </message>
+    <message>
+        <source>Download Latest</source>
+        <translation>Son Sürümü İndir</translation>
+    </message>
+    <message>
+        <source>All Versions</source>
+        <translation>Tüm Sürümler</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>Daha Sonra</translation>
+    </message>
+    <message>
+        <source>Open Link Failed</source>
+        <translation>Bağlantı Açılamadı</translation>
+    </message>
+    <message>
+        <source>Unable to open the update link.</source>
+        <translation>Güncelleme bağlantısı açılamadı.</translation>
+    </message>
+    <message>
         <location filename="../sst/ui/main_window.py" line="3382"/>
         <source>Infeasible Result</source>
         <translation>Uygulanamaz Sonuç</translation>

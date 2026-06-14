@@ -1058,29 +1058,27 @@ QPushButton[helpBubble="true"]:hover {{
 }}
 
 QPushButton#headerInfoButton {{
-    min-width: 30px;
-    max-width: 30px;
+    min-width: 54px;
     min-height: 30px;
-    max-height: 30px;
-    padding: 0px;
+    padding: 0px 12px;
     border-radius: 15px;
-    border: 1px solid {c.info};
-    background-color: {c.surface};
-    color: {c.info};
-    font-size: {f.title_px}px;
-    font-weight: 800;
+    border: 1px solid {c.border_strong};
+    background-color: {c.surface_alt};
+    color: {c.text_secondary};
+    font-size: {f.small_px}px;
+    font-weight: 700;
 }}
 
 QPushButton#headerInfoButton:hover {{
-    background-color: {c.info};
-    border-color: {c.info_hover};
-    color: #ffffff;
+    background-color: {c.surface};
+    border-color: {c.text_muted};
+    color: {c.text_primary};
 }}
 
 QPushButton#headerInfoButton:pressed {{
-    background-color: {c.info_hover};
-    border-color: {c.info_hover};
-    color: #ffffff;
+    background-color: {soft_surface};
+    border-color: {c.border_strong};
+    color: {c.text_primary};
 }}
 
 QPushButton:disabled {{
