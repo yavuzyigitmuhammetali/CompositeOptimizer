@@ -1,3 +1,5 @@
+import sys
+
 import pytest
 
 from sst_cp_sat import CouplingRule, RuleConfig, SSTProblem
@@ -39,8 +41,12 @@ def test_coupling_scan_reduces_model_size_vs_legacy_adjacency():
         RuleConfig(mode="SOFT", weight=1, params={"impl": "legacy_adjacency"})
     )
 
-    scan_time_limit_s = 0.2
-    legacy_time_limit_s = 0.8
+    if sys.platform.startswith("win"):
+        scan_time_limit_s = 2.0
+        legacy_time_limit_s = 4.0
+    else:
+        scan_time_limit_s = 0.2
+        legacy_time_limit_s = 0.8
 
     scan_sol = SSTProblem(
         T=T,

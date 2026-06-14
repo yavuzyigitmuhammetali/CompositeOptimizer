@@ -755,7 +755,7 @@ class MainWindow(QMainWindow):
 
     def _on_dev_mode_toggled(self, enabled: bool) -> None:
         self._dev_mode_enabled = bool(enabled)
-        self._settings.setValue("ui/developer_mode", bool(self._dev_mode_enabled))
+        self._set_persistent_value("ui/developer_mode", bool(self._dev_mode_enabled))
         if hasattr(self, "_developer_mode_action"):
             self._developer_mode_action.blockSignals(True)
             self._developer_mode_action.setChecked(self._dev_mode_enabled)
@@ -2279,7 +2279,7 @@ class MainWindow(QMainWindow):
         if isinstance(app, QApplication):
             apply_theme_to_app(app, normalized)
         if persist:
-            self._settings.setValue("ui/theme", normalized)
+            self._set_persistent_value("ui/theme", normalized)
         self._refresh_theme_menu_checks()
         self._refresh_surface_widgets()
 
@@ -2305,6 +2305,10 @@ class MainWindow(QMainWindow):
         except Exception:
             candidate = int(DEFAULT_GLOBAL_TOP_N)
         return max(1, min(100, int(candidate)))
+
+    def _set_persistent_value(self, key: str, value: Any) -> None:
+        self._settings.setValue(key, value)
+        self._settings.sync()
 
     def _create_settings_dialog(self) -> SettingsDialog:
         current_language = (
@@ -2344,7 +2348,7 @@ class MainWindow(QMainWindow):
         self._global_top_n = normalized
         self._solve_mode_panel.set_global_top_n(normalized, emit_changed=True)
         if persist:
-            self._settings.setValue("solve/top_n", int(normalized))
+            self._set_persistent_value("solve/top_n", int(normalized))
 
     def _on_open_settings_action_triggered(self) -> None:
         dialog = self._create_settings_dialog()
@@ -2362,7 +2366,7 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         if persist:
-            self._settings.setValue("ui/rule_weight_max", normalized)
+            self._set_persistent_value("ui/rule_weight_max", normalized)
         self._refresh_rule_weight_max_menu_label()
 
     def _on_rule_weight_max_action_triggered(self) -> None:
@@ -2387,7 +2391,9 @@ class MainWindow(QMainWindow):
 
     def _on_log_dock_visibility_changed(self, visible: bool) -> None:
         self._console_visible_preference = bool(visible)
-        self._settings.setValue("ui/console_visible", self._console_visible_preference)
+        self._set_persistent_value(
+            "ui/console_visible", self._console_visible_preference
+        )
         if hasattr(self, "_console_visible_action"):
             self._console_visible_action.blockSignals(True)
             self._console_visible_action.setChecked(bool(visible))
@@ -3966,7 +3972,7 @@ class MainWindow(QMainWindow):
             if not normalized_cfg:
                 return
             encoded = json.dumps(normalized_cfg, ensure_ascii=False)
-            self._settings.setValue(SOLVE_LAST_CONFIG_SETTINGS_KEY, encoded)
+            self._set_persistent_value(SOLVE_LAST_CONFIG_SETTINGS_KEY, encoded)
         except Exception:
             return
 

@@ -117,6 +117,7 @@ class TranslationManager(QObject):
 
         if persist:
             self._settings.setValue("ui/language", normalized)
+            self._settings.sync()
 
         self.language_changed.emit(self._current_language, self._effective_locale)
         return bool(app_loaded)
