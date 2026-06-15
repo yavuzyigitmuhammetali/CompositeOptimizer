@@ -1,4 +1,4 @@
-# Public macOS Release ve Güncelleme Süreci
+# Public Desktop Release ve Güncelleme Süreci
 
 Bu proje kaynak kodu private `CompositeOptimizer` reposunda tutar ve yalnızca
 oluşturulmuş uygulama paketlerini public `CompositeOptimizer-downloads` reposuna
@@ -10,10 +10,13 @@ yayınlar.
 - Public dağıtım repo: `yavuzyigitmuhammetali/CompositeOptimizer-downloads`
 - Public indirme sayfası:
   `https://yavuzyigitmuhammetali.github.io/CompositeOptimizer-downloads/`
-- Public update manifest:
+- Public update manifestleri:
   `https://yavuzyigitmuhammetali.github.io/CompositeOptimizer-downloads/updates/macos-arm64.json`
-- Aktif platform: `macos-arm64`
+  `https://yavuzyigitmuhammetali.github.io/CompositeOptimizer-downloads/updates/windows-x64.json`
+- Aktif platformlar: `macos-arm64`, `windows-x64`
+- Hazır fakat şimdilik yayınlanmayan platform sütunu: `linux-x64`
 - İlk updater destekli sürüm: `v1.0.1`
+- İlk Windows destekli sürüm hedefi: `v1.0.4`
 
 Public repo kaynak kod içermez. Sadece GitHub Release ZIP dosyaları, update
 manifestleri, `versions.json`, `index.html` ve README gibi dağıtım dosyaları
@@ -46,7 +49,7 @@ taglenir.
 
 ## Yeni Sürüm Yayınlama
 
-Örnek sürüm: `1.0.2`
+Örnek sürüm: `1.0.4`
 
 1. Sürüm numarasını güncelle:
    - `sst/version.py` içindeki `APP_VERSION`
@@ -62,28 +65,31 @@ taglenir.
 
 4. `main`deki yayınlanacak commitleri `prod`a al. Tercih edilen yol PR'dır:
    `main -> prod`.
-5. PR `prod` hedefliyorsa `macOS release` workflow'u build/test/artifact
-   doğrulaması yapar.
+5. PR `prod` hedefliyorsa `desktop release` workflow'u macOS arm64 ve Windows
+   x64 için build/test/artifact doğrulaması yapar.
 6. `prod` güncel ve doğrulanmışsa tag oluştur:
 
    ```bash
    git fetch origin
    git checkout prod
    git pull --ff-only origin prod
-   git tag -a v1.0.2 -m "Release v1.0.2"
-   git push origin v1.0.2
+   git tag -a v1.0.4 -m "Release v1.0.4"
+   git push origin v1.0.4
    ```
 
 7. Tag push edilince `.github/workflows/macos-release.yml` çalışır ve şunları
    yapar:
    - macOS arm64 runner'da testleri çalıştırır.
    - PyInstaller ile `.app` üretir.
-   - `SST-Composite-Optimizer-v1.0.2-macOS-arm64.zip` oluşturur.
-   - SHA-256 hesaplar.
-   - Public `CompositeOptimizer-downloads` reposunda GitHub Release asset'i
+   - `SST-Composite-Optimizer-v1.0.4-macOS-arm64.zip` oluşturur.
+   - Windows x64 runner'da testleri çalıştırır.
+   - PyInstaller ile `SST Composite Optimizer.exe` içeren klasörü üretir.
+   - `SST-Composite-Optimizer-v1.0.4-Windows-x64.zip` oluşturur.
+   - Her iki ZIP için SHA-256 hesaplar.
+   - Public `CompositeOptimizer-downloads` reposunda iki GitHub Release asset'i
      yayınlar.
    - `gh-pages` branch'inde `index.html`, `versions.json` ve
-     `updates/macos-arm64.json` dosyalarını günceller.
+     `updates/macos-arm64.json`, `updates/windows-x64.json` dosyalarını günceller.
 
 ## Yayın Sonrası Kontroller
 
@@ -94,18 +100,27 @@ Release tamamlandıktan sonra şunları kontrol et:
 2. Public indirme sayfasında yeni sürüm tabloda görünüyor mu?
    `https://yavuzyigitmuhammetali.github.io/CompositeOptimizer-downloads/`
 3. Manifest yeni sürümü gösteriyor mu?
-   `updates/macos-arm64.json`
+   `updates/macos-arm64.json` ve `updates/windows-x64.json`
 4. ZIP indiriliyor mu?
 5. SHA-256 manifestteki değerle eşleşiyor mu?
 6. ZIP içindeki `.app` macOS arm64 cihazda açılıyor mu?
+7. ZIP içindeki `SST Composite Optimizer.exe` Windows x64 cihazda açılıyor mu?
 
 Yerel hızlı doğrulama örneği:
 
 ```bash
-shasum -a 256 SST-Composite-Optimizer-v1.0.2-macOS-arm64.zip
-unzip SST-Composite-Optimizer-v1.0.2-macOS-arm64.zip
+shasum -a 256 SST-Composite-Optimizer-v1.0.4-macOS-arm64.zip
+unzip SST-Composite-Optimizer-v1.0.4-macOS-arm64.zip
 file "SST Composite Optimizer.app/Contents/MacOS/SST Composite Optimizer"
 codesign --verify --deep --strict --verbose=1 "SST Composite Optimizer.app"
+```
+
+Windows hızlı doğrulama örneği:
+
+```powershell
+Get-FileHash .\SST-Composite-Optimizer-v1.0.4-Windows-x64.zip -Algorithm SHA256
+Expand-Archive .\SST-Composite-Optimizer-v1.0.4-Windows-x64.zip -DestinationPath .\sst-windows-test -Force
+& ".\sst-windows-test\SST Composite Optimizer\SST Composite Optimizer.exe"
 ```
 
 ## Kullanıcıya Ne Gönderilir?
@@ -116,17 +131,19 @@ veya doğrudan public release linki gönderilir:
 - Tüm sürümler:
   `https://yavuzyigitmuhammetali.github.io/CompositeOptimizer-downloads/`
 - Belirli release:
-  `https://github.com/yavuzyigitmuhammetali/CompositeOptimizer-downloads/releases/tag/v1.0.1`
+  `https://github.com/yavuzyigitmuhammetali/CompositeOptimizer-downloads/releases/tag/v1.0.4`
 
 Eski release'ler silinmediği sürece tabloda kalır. Kullanıcı gerekirse eski
 sürümü manuel indirip geri dönebilir.
 
 ## Uygulama İçi Güncelleme Kontrolü
 
-Uygulama açıldıktan kısa süre sonra public manifesti kontrol eder:
+Uygulama açıldıktan kısa süre sonra çalıştığı platformun public manifestini
+kontrol eder:
 
 ```text
 https://yavuzyigitmuhammetali.github.io/CompositeOptimizer-downloads/updates/macos-arm64.json
+https://yavuzyigitmuhammetali.github.io/CompositeOptimizer-downloads/updates/windows-x64.json
 ```
 
 Kullanıcı manuel olarak `Help > Check for Updates...` menüsünden de kontrol
@@ -139,8 +156,8 @@ başlatabilir. Yeni sürüm varsa dialog şunları gösterir:
 - `All Versions`
 - `Later`
 
-`Download Latest` public macOS arm64 ZIP linkini, `All Versions` ise public
-indirme tablosunu açar.
+`Download Latest` aktif platformun ZIP linkini, `All Versions` ise public indirme
+tablosunu açar.
 
 ## macOS İlk Açılış Notu
 
@@ -179,6 +196,9 @@ yapılmamalı; önce bu script güncellenmelidir. Aksi halde bir sonraki release
 HTML'i yeniden üretirken elle yapılan değişiklikleri ezebilir.
 
 Gerektiğinde mevcut public `versions.json` kullanılarak sayfa tekrar üretilebilir.
+Renderer aynı sürüm altında birden fazla platform download kaydını korur; örneğin
+önce `macos-arm64`, sonra `windows-x64` çağrılırsa `versions.json` içindeki iki
+download linki de aynı sürüm satırında kalır.
 
 ## Sorun Giderme
 
@@ -189,3 +209,5 @@ Gerektiğinde mevcut public `versions.json` kullanılarak sayfa tekrar üretileb
   ve Pages'in `gh-pages / root` ayarında olduğunu kontrol et.
 - Kullanıcı macOS'ta uygulamayı açamıyorsa `Privacy & Security > Open Anyway /
   Yine de Aç` adımını özellikle söyle.
+- Kullanıcı Windows'ta SmartScreen uyarısı görürse `More info > Run anyway`
+  seçmesi gerekebilir. Bu uyarının kalıcı çözümü Windows code signing eklemektir.

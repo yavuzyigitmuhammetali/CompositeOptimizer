@@ -2000,8 +2000,8 @@ Do you want to save anyway?</source>
         <translation>Test ve dökümantasyon</translation>
     </message>
     <message>
-        <source>Update checks read the public release manifest and open the download page when a newer macOS build is available.</source>
-        <translation>Güncelleme kontrolleri public yayın manifestini okur ve daha yeni bir macOS build'i mevcut olduğunda indirme sayfasını açar.</translation>
+        <source>Update checks read the public release manifest and open the download page when a newer desktop build is available.</source>
+        <translation>Güncelleme kontrolleri public yayın manifestini okur ve daha yeni bir masaüstü build'i mevcut olduğunda indirme sayfasını açar.</translation>
     </message>
     <message>
         <source>Close</source>
@@ -2034,6 +2034,18 @@ Do you want to save anyway?</source>
         <translation>Güncellemeler kontrol edilemedi.
 
 {error}</translation>
+    </message>
+    <message>
+        <source>Update Channel Not Available</source>
+        <translation>Güncelleme Kanalı Kullanılamıyor</translation>
+    </message>
+    <message>
+        <source>No update channel has been published for {platform} yet.</source>
+        <translation>{platform} için henüz güncelleme kanalı yayınlanmadı.</translation>
+    </message>
+    <message>
+        <source>You can open the public downloads page to see available versions.</source>
+        <translation>Mevcut sürümleri görmek için public indirme sayfasını açabilirsiniz.</translation>
     </message>
     <message>
         <source>No Updates Available</source>

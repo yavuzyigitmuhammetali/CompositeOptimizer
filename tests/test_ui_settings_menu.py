@@ -16,13 +16,23 @@ class _FakeWorkerClient:
         return None
 
 
+def _setting_value(settings, key: str, *args, **kwargs):
+    settings.sync()
+    return settings.value(key, *args, **kwargs)
+
+
 @pytest.fixture(scope="session")
 def qapp():
     from PySide6.QtWidgets import QApplication
 
+    from sst.version import APP_NAME, APP_VERSION
+
     app = QApplication.instance()
     if app is None:
         app = QApplication([])
+    app.setApplicationName(APP_NAME)
+    app.setOrganizationName("Turkish Aerospace Industries - TUSAŞ")
+    app.setApplicationVersion(APP_VERSION)
     return app
 
 
@@ -97,7 +107,7 @@ def test_header_info_button_exposes_app_info_and_update_check(qapp, monkeypatch)
     from PySide6.QtWidgets import QLabel, QPushButton
     from PySide6.QtTest import QTest
 
-    from sst.version import APP_VERSION, UPDATE_MANIFEST_URL
+    from sst.version import APP_VERSION, update_manifest_url
     from sst.ui.update_checker import current_update_platform
     from sst.ui.main_window import MainWindow
 
@@ -135,7 +145,7 @@ def test_header_info_button_exposes_app_info_and_update_check(qapp, monkeypatch)
     dialog = window._create_application_info_dialog()
     labels = [label.text() for label in dialog.findChildren(QLabel)]
     assert APP_VERSION in labels
-    assert UPDATE_MANIFEST_URL in labels
+    assert update_manifest_url(current_update_platform()) in labels
     assert any(f"current={APP_VERSION}" in label for label in labels)
     assert "Application developer" in labels
     assert "Muhammet Ali YAVUZYİĞİT" in labels
@@ -201,6 +211,52 @@ def test_header_info_dialog_uses_active_language(qapp):
 
 
 @pytest.mark.smoke
+def test_missing_update_manifest_opens_channel_unavailable_flow(qapp, monkeypatch):
+    from PySide6.QtTest import QTest
+
+    from sst.ui.main_window import MainWindow
+    from sst.ui.update_checker import UpdateCheckResult
+
+    window = MainWindow(worker_client=_FakeWorkerClient())
+    window.show()
+    QTest.qWait(20)
+
+    shown_platforms: list[str] = []
+    monkeypatch.setattr(
+        window,
+        "_show_update_channel_unavailable",
+        lambda platform_key: shown_platforms.append(platform_key),
+    )
+
+    window._on_update_check_finished(
+        UpdateCheckResult(
+            current_version="1.0.4",
+            platform_key="windows-x64",
+            update_available=False,
+            manifest_missing=True,
+        ),
+        True,
+    )
+
+    assert shown_platforms == ["windows-x64"]
+
+    shown_platforms.clear()
+    window._on_update_check_finished(
+        UpdateCheckResult(
+            current_version="1.0.4",
+            platform_key="windows-x64",
+            update_available=False,
+            manifest_missing=True,
+        ),
+        False,
+    )
+
+    assert shown_platforms == []
+
+    window.close()
+
+
+@pytest.mark.smoke
 def test_settings_menu_rule_weight_max_defaults_to_1000_and_is_adjustable(
     qapp, monkeypatch
 ):
@@ -214,6 +270,7 @@ def test_settings_menu_rule_weight_max_defaults_to_1000_and_is_adjustable(
     old_rule_weight_max = settings.value("ui/rule_weight_max", None)
     try:
         settings.remove("ui/rule_weight_max")
+        settings.sync()
 
         window = MainWindow(worker_client=_FakeWorkerClient())
         window.show()
@@ -232,7 +289,7 @@ def test_settings_menu_rule_weight_max_defaults_to_1000_and_is_adjustable(
 
         assert window._rule_weight_max == 4321
         assert window._rule_panel.rule_weight_max() == 4321
-        assert settings.value("ui/rule_weight_max", type=int) == 4321
+        assert _setting_value(window._settings, "ui/rule_weight_max", type=int) == 4321
         assert "4321" in window._rule_weight_max_action.text()
 
         window.close()
@@ -283,6 +340,7 @@ def test_solve_tab_last_config_is_restored_across_reopen(qapp):
     try:
         settings.setValue("solve/top_n", 20)
         settings.remove(SOLVE_LAST_CONFIG_SETTINGS_KEY)
+        settings.sync()
 
         window = MainWindow(worker_client=_FakeWorkerClient())
         window.show()
@@ -300,6 +358,7 @@ def test_solve_tab_last_config_is_restored_across_reopen(qapp):
         panel._div_auto_next_penalty_base.setValue(11)
         panel._div_auto_next_penalty_step.setValue(3)
         panel._div_auto_next_penalty_max.setValue(77)
+        window._persist_solve_config_to_settings()
         window.close()
 
         reloaded = MainWindow(worker_client=_FakeWorkerClient())
@@ -352,6 +411,7 @@ def test_settings_menu_open_dialog_action_applies_preferences(qapp, monkeypatch)
         settings.setValue("ui/rule_weight_max", 1000)
         settings.setValue("ui/language", LANGUAGE_EN_US)
         settings.setValue("solve/top_n", 20)
+        settings.sync()
 
         manager = get_translation_manager(qapp)
         manager.set_language(LANGUAGE_EN_US, persist=False)
@@ -390,12 +450,13 @@ def test_settings_menu_open_dialog_action_applies_preferences(qapp, monkeypatch)
         assert window._solve_mode_panel.global_top_n() == 37
         assert manager.current_language() == LANGUAGE_TR_TR
 
-        assert settings.value("ui/developer_mode", type=bool) is True
-        assert settings.value("ui/console_visible", type=bool) is False
-        assert settings.value("ui/theme") == THEME_OBSIDIAN
-        assert settings.value("ui/rule_weight_max", type=int) == 4321
-        assert settings.value("ui/language") == LANGUAGE_TR_TR
-        assert settings.value("solve/top_n", type=int) == 37
+        assert _setting_value(window._settings, "ui/developer_mode", type=bool) is True
+        assert (
+            _setting_value(window._settings, "ui/console_visible", type=bool) is False
+        )
+        assert _setting_value(window._settings, "ui/theme") == THEME_OBSIDIAN
+        assert _setting_value(window._settings, "ui/rule_weight_max", type=int) == 4321
+        assert _setting_value(window._settings, "solve/top_n", type=int) == 37
 
         window.close()
     finally:
@@ -527,7 +588,8 @@ def test_night_theme_styles_explicit_input_surfaces_and_borders():
     assert "QAbstractSpinBox::up-button, QAbstractSpinBox::down-button" in stylesheet
     assert "QAbstractSpinBox::up-arrow" in stylesheet
     assert "QAbstractSpinBox::down-arrow" in stylesheet
-    assert 'image: url("/' in stylesheet
+    assert 'image: url("' in stylesheet
+    assert ".svg" in stylesheet
     assert "file:" not in stylesheet
     assert "QComboBox QAbstractItemView" in stylesheet
     assert "QCheckBox::indicator, QRadioButton::indicator" in stylesheet

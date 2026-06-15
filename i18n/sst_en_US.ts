@@ -2007,8 +2007,8 @@ Do you want to save anyway?</translation>
         <translation>Testing and documentation</translation>
     </message>
     <message>
-        <source>Update checks read the public release manifest and open the download page when a newer macOS build is available.</source>
-        <translation>Update checks read the public release manifest and open the download page when a newer macOS build is available.</translation>
+        <source>Update checks read the public release manifest and open the download page when a newer desktop build is available.</source>
+        <translation>Update checks read the public release manifest and open the download page when a newer desktop build is available.</translation>
     </message>
     <message>
         <source>Close</source>
@@ -2041,6 +2041,18 @@ Do you want to save anyway?</translation>
         <translation>Unable to check for updates.
 
 {error}</translation>
+    </message>
+    <message>
+        <source>Update Channel Not Available</source>
+        <translation>Update Channel Not Available</translation>
+    </message>
+    <message>
+        <source>No update channel has been published for {platform} yet.</source>
+        <translation>No update channel has been published for {platform} yet.</translation>
+    </message>
+    <message>
+        <source>You can open the public downloads page to see available versions.</source>
+        <translation>You can open the public downloads page to see available versions.</translation>
     </message>
     <message>
         <source>No Updates Available</source>
